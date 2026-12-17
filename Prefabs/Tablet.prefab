@@ -14686,6 +14686,7 @@ MonoBehaviour:
   _maxResolution2160Toggle: {fileID: 8476955025375577332}
   _maxResolution4320Toggle: {fileID: 356924684321021373}
   _loadingIndicator: {fileID: 0}
+  _loadingIcon: {fileID: 0}
   _statusMessageText: {fileID: 0}
   _errorCopyField: {fileID: 0}
   _errorCopyLabel: {fileID: 0}

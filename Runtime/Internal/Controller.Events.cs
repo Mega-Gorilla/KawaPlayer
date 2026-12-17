@@ -46,11 +46,11 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoStopped()
     {
-      _errorRetryCount = 0;
-      _retryTargetTrack = null;
+      EndRetries();
 
       if (!_reloading)
       {
+        ClearReloadReason();
         _repeat = 0;
         SetUseFallback(false);
 
@@ -81,8 +81,8 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoReady()
     {
-      _errorRetryCount = 0;
-      _retryTargetTrack = null;
+      EndRetries();
+      ClearReloadReason();
       _lastCheckedVideoTime = -1f;
       _playingOnReady = true;
       if (SyncedState == PlayerState.Playing) ActiveHandler.Play();
@@ -117,6 +117,7 @@ namespace Yamadev.YamaStream
       if (_reloadAfterLoad)
       {
         _reloadAfterLoad = false;
+        _requestedReloadReason = _reloadAfterLoadReason;
         RequestReload();
       }
     }
@@ -191,33 +192,23 @@ namespace Yamadev.YamaStream
 
     private void HandleErrorRetry(VideoError videoError)
     {
+      // A reload that failed is retried as any load is, and shown as such.
+      ClearReloadReason();
+
       switch (videoError)
       {
         case VideoError.AccessDenied:
           PrintError("Access denied - no retry will be attempted");
-          _errorRetryCount = 0;
-          _retryTargetTrack = null;
+          EndRetries();
           _reloading = false;
           return;
         case VideoError.InvalidURL:
           PrintError("Invalid URL - no retry will be attempted");
-          _errorRetryCount = 0;
-          _retryTargetTrack = null;
+          EndRetries();
           _reloading = false;
           return;
         case VideoError.PlayerError:
-          if (_useFallbackAfterErrors > 0 && _errorRetryCount == _useFallbackAfterErrors - 1)
-          {
-            if (Utilities.IsValid(Handler.FallbackHandler))
-            {
-              SetUseFallback(true);
-              PrintLog($"Switching to fallback handler: {Handler.FallbackHandler.Type.GetString()}");
-            }
-          }
-          else
-          {
-            SetUseFallback(false);
-          }
+          ChooseRetryPlayer();
           break;
       }
 
@@ -228,31 +219,81 @@ namespace Yamadev.YamaStream
 
         var nextSafeRetryTime = _lastLoadTime + SAFETY_RETRY_INTERVAL;
         var delay = Time.time >= nextSafeRetryTime ? 0 : nextSafeRetryTime - Time.time;
+        _retryWaiting = true;
+        _retryAt = Time.time + delay;
+        _retryEventsScheduled++;
         SendCustomEventDelayedSeconds(nameof(ErrorRetry), delay);
         PrintLog($"Scheduling retry {_errorRetryCount}/{_maxErrorRetry} in {delay} seconds");
       }
       else
       {
-        _errorRetryCount = 0;
-        _retryTargetTrack = null;
+        EndRetries();
         _reloading = false;
         PrintError($"Maximum retry count ({_maxErrorRetry}) reached. Stopping retry attempts.");
       }
     }
 
+    // The player the retry after a Player Error uses. A YouTube video is
+    // retried on AVPro only (issue #384): Unity reads YouTube at 360p and no
+    // live stream (#139, #166), so going over to it lost the quality a retry
+    // on AVPro gets back, and a live stream's try. One on Unity goes over to
+    // AVPro at its first error and stays there. Any other video goes over to
+    // the other player at the _useFallbackAfterErrors-th error, and back for
+    // the next.
+    private void ChooseRetryPlayer()
+    {
+      var fallback = Handler.FallbackHandler;
+      bool youTube = TrackProviderUtils.IsYouTubeTrack(Track);
+      bool useFallback = youTube
+        ? Handler.Type != VideoPlayerType.AVProVideoPlayer && Utilities.IsValid(fallback) && fallback.Type == VideoPlayerType.AVProVideoPlayer
+        : _useFallbackAfterErrors > 0 && _errorRetryCount == _useFallbackAfterErrors - 1 && Utilities.IsValid(fallback);
+      if (useFallback && !_useFallback) PrintLog($"Switching to fallback handler: {fallback.Type.GetString()}");
+      SetUseFallback(useFallback);
+    }
+
+    // No retry waits or loads any more: the video got ready, stopped or
+    // loads anew, or the retries ended.
+    private void EndRetries()
+    {
+      _errorRetryCount = 0;
+      _retryTargetTrack = null;
+      _retryWaiting = false;
+      _mergedReloadReason = string.Empty;
+    }
+
+    // ErrorRetry events not run yet. One scheduled for an earlier load, which
+    // a new track has since replaced, runs before the one now waiting (each
+    // runs 5.1 s after its load), and is left for it: loading then would
+    // come within 5 s of the last load.
+    private int _retryEventsScheduled;
+
     public void ErrorRetry()
     {
+      if (_retryEventsScheduled > 0) _retryEventsScheduled--;
+      if (_retryEventsScheduled > 0 || !_retryWaiting) return;
+      _retryWaiting = false;
+
       if (_retryTargetTrack == null || !TrackUtils.Equals(_retryTargetTrack, Track))
       {
-        _errorRetryCount = 0;
-        _retryTargetTrack = null;
+        EndRetries();
         PrintLog("Retry cancelled: track has changed.");
         return;
       }
 
-      if (IsPlaying || !ActiveHandler.IsValidTrack(Track))
+      if (IsPlaying)
       {
-        _retryTargetTrack = null;
+        EndRetries();
+        return;
+      }
+
+      // The error then stays, as after the last retry, and its details say no
+      // other try came.
+      if (!ActiveHandler.IsValidTrack(Track))
+      {
+        EndRetries();
+        if (_errorCount > 0) _errorNextPlayers[ErrorSlot(0)] = -1;
+        PrintError($"Retry cancelled: {ActiveHandler.Type.GetString()} cannot load the track.");
+        SendCustomVideoEvent(RetryChangedEvent);
         return;
       }
 

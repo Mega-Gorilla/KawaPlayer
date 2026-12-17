@@ -31,5 +31,10 @@ namespace Yamadev.YamaStream
     }
 
     public static bool IsYouTube(object[] track) => GetProvider(track) == ProviderYouTube;
+
+    // A YouTube video, told by its URL or, for a URL that names no site, by
+    // its provider: what the error's YouTube line, the retry's player
+    // (issue #384) and the name on the screen go by.
+    public static bool IsYouTubeTrack(object[] track) => UrlUtils.IsYouTubeUrl(TrackUtils.GetUrl(track).Get()) || IsYouTube(track);
   }
 }

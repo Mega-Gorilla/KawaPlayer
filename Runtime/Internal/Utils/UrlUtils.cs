@@ -60,6 +60,24 @@ namespace Yamadev.YamaStream
       return rest.Substring(slashIndex);
     }
 
+    // The translation key of the name of a site whose videos played when last
+    // tried (the guide's list of sites that play), which the screen names
+    // while it loads one (issue #384), or empty for any other URL.
+    public static string GetSiteKey(string url)
+    {
+      if (IsYouTubeUrl(url)) return "site.youtube";
+      string host = GetHostFromUrl(url);
+      if (string.IsNullOrEmpty(host)) return string.Empty;
+      if (host.StartsWith("www.") || host.StartsWith("m.")) host = host.Substring(host.IndexOf('.') + 1);
+      if (host == "twitch.tv" || host == "clips.twitch.tv") return "site.twitch";
+      if (host == "twitcasting.tv") return "site.twitcasting";
+      if (host == "facebook.com" || host == "fb.watch") return "site.facebook";
+      if (host == "x.com" || host == "twitter.com" || host == "mobile.twitter.com") return "site.x";
+      if (host == "soundcloud.com" || host == "on.soundcloud.com") return "site.soundcloud";
+      if (host == "mixcloud.com") return "site.mixcloud";
+      return string.Empty;
+    }
+
     // The translation key of the name of a site not supported, as its videos
     // failed when tried on VRChat (issue #361), or empty for any other URL. Only
     // the forms of URL that were tried: it is read after a video has failed, so
