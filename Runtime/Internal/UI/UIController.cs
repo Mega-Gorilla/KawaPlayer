@@ -346,6 +346,7 @@ namespace Yamadev.YamaStream.UI
       // The events of a track change come several to a frame, and to a UI
       // that may not show: the view is brought up to date once, here.
       if (_uiUpdateWaiting) UpdateUI();
+      if (_countingDown && Time.time >= _nextRecoveryTick) UpdateRecoveryTime();
       if (_tracksRedrawWaiting && IsTracksPageVisible()) GeneratePlaylistTracks();
       if (Utilities.IsValid(_volumeTooltipText) && _volumeTooltipText.gameObject.activeInHierarchy) UpdateVolumeTooltip();
       if (IsProgressShown() && !_playbackStopped && !_playbackLoading) UpdateProgressView();
@@ -1537,6 +1538,12 @@ namespace Yamadev.YamaStream.UI
 
     private void UpdateLoadingView()
     {
+      if (ShowRecovery()) return;
+      if (_controller.FailedHere && _controller.ErrorLogCount > 0)
+      {
+        UpdateErrorView(_controller.GetVideoError(0));
+        return;
+      }
       if (!string.IsNullOrEmpty(_siteMessage))
       {
         ShowErrorScreen();
@@ -1676,7 +1683,7 @@ namespace Yamadev.YamaStream.UI
       SetSoundOnly(false);
       if (_uiUpdateWaiting) UpdateUI();
       ReadPlaybackState();
-      UpdateErrorView(videoError);
+      if (!ShowRecovery()) UpdateErrorView(videoError);
       // Stop clears an error, so it stays pressable after one.
       UpdateControlsView();
       UpdateReloadButton();

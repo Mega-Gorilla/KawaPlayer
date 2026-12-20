@@ -24,6 +24,8 @@ namespace Yamadev.YamaStream
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoPlayed();
       }
+      if (NeedsReports) _AskWhoIsPlaying();
+      ReportIfChanged();
       PrintLog($"{_handler.Type.GetString()}: Video play.");
     }
 
@@ -41,11 +43,14 @@ namespace Yamadev.YamaStream
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoPaused();
       }
+      ResetReports();
       PrintLog($"{_handler.Type.GetString()}: Video pause.");
     }
 
     public override void AfterVideoStopped()
     {
+      _failedHere = false;
+      if (!_reloading) ResetReports();
       _errorRetryCount = 0;
       _retryTargetTrack = null;
 
@@ -87,7 +92,9 @@ namespace Yamadev.YamaStream
     {
       // A ready peer is still waiting. Keep the owner's retry count until
       // playback really starts: Ready followed by an error is not success.
-      if (!IsStarting) _errorRetryCount = 0;
+      if (!IsStarting && !_skipFailedTracks) _errorRetryCount = 0;
+      _failedHere = false;
+      if (ManagesPlayback) CancelSkip();
       _retryTargetTrack = null;
       _lastCheckedVideoTime = -1f;
       _playingOnReady = true;
@@ -127,6 +134,14 @@ namespace Yamadev.YamaStream
         RequestSerialization();
       }
       _errorRetryCount = 0;
+      _failedHere = false;
+      _personalLoad = false;
+      if (ManagesPlayback)
+      {
+        CancelSkip();
+        ResetFailedRun();
+      }
+      ReportIfChanged();
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
@@ -161,6 +176,7 @@ namespace Yamadev.YamaStream
       // The peer may reach the end just before it becomes owner. It won't
       // get another end event when the old owner goes to sleep.
       _endedLocally = true;
+      ReportIfChanged();
       if (_isLocal || (IsObjectOwner && !_claimingOwnership)) FinishTrack();
 
       int len = _listeners.Length;
@@ -179,8 +195,14 @@ namespace Yamadev.YamaStream
 
       HandleErrorRetry(videoError);
       RecordErrorRetry();
-      if (_retryTargetTrack == null && IsStarting && Networking.IsOwner(gameObject))
-        EndFailedStart();
+      if (_skipFailedTracks)
+      {
+        _failedHere = _retryTargetTrack == null;
+        ReportIfChanged();
+        if (_failedHere && ManagesPlayback) DecideFailure();
+        if (!SkipAnnounced) _AskWhoIsPlaying();
+      }
+      else if (_retryTargetTrack == null && IsStarting && IsObjectOwner) StopAfterFailure();
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
@@ -227,10 +249,11 @@ namespace Yamadev.YamaStream
         _errorRetryCount++;
         _retryTargetTrack = Track;
 
-        var nextSafeRetryTime = _lastLoadTime + SAFETY_RETRY_INTERVAL;
-        var delay = Time.time >= nextSafeRetryTime ? 0 : nextSafeRetryTime - Time.time;
-        SendCustomEventDelayedSeconds(nameof(ErrorRetry), delay);
-        PrintLog($"Scheduling retry {_errorRetryCount}/{_maxErrorRetry} in {delay} seconds");
+        _retryRequested = false;
+        _retryFrom = Time.time;
+        SetRetryDeadline();
+        SendCustomEventDelayedSeconds(nameof(ErrorRetry), RetryRemaining);
+        PrintLog($"Scheduling retry {_errorRetryCount}/{_maxErrorRetry} in {RetryRemaining} seconds");
       }
       else
       {
@@ -243,17 +266,30 @@ namespace Yamadev.YamaStream
 
     public void ErrorRetry()
     {
-      if (SyncedState == PlayerState.Idle || _retryTargetTrack == null || !TrackUtils.Equals(_retryTargetTrack, Track))
+      // Delayed Udon events cannot be cancelled. Only consume the current
+      // request once, even after selecting the same URL or extending a wait.
+      if (_retryTargetTrack == null) return;
+      if (SyncedState == PlayerState.Idle || !TrackUtils.Equals(_retryTargetTrack, Track))
       {
         _errorRetryCount = 0;
         _retryTargetTrack = null;
-        PrintLog("Retry cancelled: track has changed.");
         return;
       }
-
-      if (IsPlaying || !ActiveHandler.IsValidTrack(Track))
+      if (RetryRemaining > 0f || SkipAnnounced)
       {
-        _retryTargetTrack = null;
+        SendCustomEventDelayedSeconds(nameof(ErrorRetry), Mathf.Max(RetryRemaining, SkipAnnounced ? Mathf.Max(SkipRemaining, 0.25f) : 0f));
+        return;
+      }
+      _retryTargetTrack = null;
+      if (IsPlaying) return;
+      if (!ActiveHandler.IsValidTrack(Track))
+      {
+        if (_skipFailedTracks)
+        {
+          _failedHere = true;
+          DecideFailure();
+          NotifyRecovery();
+        }
         return;
       }
 
@@ -271,10 +307,13 @@ namespace Yamadev.YamaStream
     // Peers must leave the wait screen even when the owner never started.
     // Keep the owner's error and its details visible. A failed local reload
     // of an already playing video never gets here.
-    private void EndFailedStart()
+    private void StopAfterFailure()
     {
       _syncedState = (byte)PlayerState.Idle;
-      RequestSerialization();
+      _skipAtMs = 0;
+      ResetReports();
+      if (!_isLocal) RequestSerialization();
+      NotifyRecovery();
     }
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
@@ -283,6 +322,12 @@ namespace Yamadev.YamaStream
       if (!_isLocal)
       {
         ObserveOwner();
+        ParticipantsChanged();
+        if (_skipFailedTracks)
+        {
+          if (IsObjectOwner) CancelSkip();
+          NotifyRecovery();
+        }
         if (Utilities.IsValid(player) && player.isLocal && IsObjectOwner)
         {
           // Let queue, history and dynamic slots take ownership first.
@@ -307,9 +352,11 @@ namespace Yamadev.YamaStream
       if (_isLocal || !IsObjectOwner || _claimingOwnership) return;
       if (_forwardAtMs != 0) AutoForward();
       else if (_endedLocally && SyncedState == PlayerState.Playing) FinishTrack();
-      else if (IsStarting && _retryTargetTrack == null)
+      else if (_skipFailedTracks && _failedHere) DecideFailure();
+      else if (_skipFailedTracks && IsPlaying && SyncedState == PlayerState.Playing) ResetFailedRun();
+      else if (IsStarting && !_waitingToLoad && _retryTargetTrack == null)
       {
-        if (IsError) EndFailedStart();
+        if (IsError) StopAfterFailure();
         else ApplySyncedState();
       }
     }

@@ -76,6 +76,8 @@
   "settings.playlist.shuffle.tooltip": "Cuando está activado, las pistas de la lista se reproducirán en orden aleatorio.",
   "settings.playlist.interval": "Intervalo",
   "settings.playlist.interval.tooltip": "Segundos de espera desde que termina una pista hasta que empieza la siguiente (0-60). Con 0, pasa a la siguiente de inmediato.",
+  "settings.playlist.skipFailed": "Saltar pistas con error",
+  "settings.playlist.skipFailed.tooltip": "Desactivado por defecto. Con el avance automático, si el responsable de la sincronización agota los reintentos, todos avanzan en 3 segundos, incluso quienes pueden reproducir la pista. La reproducción se detiene cuando no quedan pistas sin probar en la cola o la lista.",
   "settings.playlist.interval.unit": "seg",
   "settings.playlist.noPlaylist": "No se encontraron listas de reproducción.",
   "settings.player.label": "Configuración del reproductor de video",

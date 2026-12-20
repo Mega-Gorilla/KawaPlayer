@@ -78,6 +78,8 @@
   "settings.playlist.shuffle.tooltip": "有効にすると、プレイリストの曲がランダムな順番で再生されます。",
   "settings.playlist.interval": "再生間隔",
   "settings.playlist.interval.tooltip": "曲が終わってから、次の曲を始めるまでの秒数（0〜60）。0 なら、すぐ次の曲に進む。",
+  "settings.playlist.skipFailed": "再生失敗時に次の曲へ",
+  "settings.playlist.skipFailed.tooltip": "既定はオフ。自動送りが有効なとき、同期元が再試行しても再生できなければ、再生中の人も含めて全員が3秒後に次の曲へ進みます。キューとプレイリストに未試行の曲がなければ停止します。",
   "settings.playlist.interval.unit": "秒",
   "settings.playlist.noPlaylist": "プレイリストはありません。",
   "settings.player.label": "動画プレイヤー設定",

@@ -28,6 +28,7 @@ namespace Yamadev.YamaStream.Editor
     private SerializedProperty _loop;
     private SerializedProperty _shuffle;
     private SerializedProperty _maxErrorRetry;
+    private SerializedProperty _skipFailedTracks;
     private SerializedProperty _useFallbackAfterErrors;
     private SerializedProperty _forwardInterval;
     private SerializedProperty _screenTypes;
@@ -81,6 +82,7 @@ namespace Yamadev.YamaStream.Editor
         _loop = _controllerSerializedObject.FindProperty("_loop");
         _shuffle = _controllerSerializedObject.FindProperty("_shuffle");
         _maxErrorRetry = _controllerSerializedObject.FindProperty("_maxErrorRetry");
+        _skipFailedTracks = _controllerSerializedObject.FindProperty("_skipFailedTracks");
         _useFallbackAfterErrors = _controllerSerializedObject.FindProperty("_useFallbackAfterErrors");
         _forwardInterval = _controllerSerializedObject.FindProperty("_forwardInterval");
         _screenTypes = _controllerSerializedObject.FindProperty("_screenTypes");
@@ -293,6 +295,9 @@ namespace Yamadev.YamaStream.Editor
         var unit = new GUIContent(EditorLocalization.Get("settings.playlist.interval.unit"));
         EditorGUILayout.LabelField(unit, GUILayout.Width(EditorStyles.label.CalcSize(unit).x));
       }
+      EditorGUILayout.PropertyField(_skipFailedTracks, EditorLocalization.GetLayout("settings.playlist.skipFailed", "settings.playlist.skipFailed.tooltip"));
+      if (_skipFailedTracks.boolValue)
+        EditorGUILayout.HelpBox(EditorLocalization.Get("settings.playlist.skipFailed.tooltip"), MessageType.Info);
       if (GUILayout.Button(EditorLocalization.Get("settings.playlist.edit")))
       {
         PlaylistEditorWindow.ShowPlaylistEditorWindow(_target);

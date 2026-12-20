@@ -282,6 +282,7 @@ namespace Yamadev.YamaStream.UI
     private void UpdateTranslation()
     {
       UpdateErrorDetailsTranslation();
+      _RefreshRecovery();
       if (Utilities.IsValid(_inputUrlLabel)) _inputUrlLabel.text = GetTranslation("label.inputUrl");
       if (Utilities.IsValid(_loopLabel)) _loopLabel.text = GetTranslation("label.loop");
       if (Utilities.IsValid(_loopLabel2)) _loopLabel2.text = GetTranslation("label.loop");

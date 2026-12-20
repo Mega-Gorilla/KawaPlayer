@@ -59,9 +59,15 @@ namespace Yamadev.YamaStream
 
     // Membership settles after OnPlayerLeft. Re-elect on joins, departures
     // and suspension changes even when the previous candidate is now asleep.
-    public override void OnPlayerJoined(VRCPlayerApi player) => ScheduleOwnerCheck();
-    public override void OnPlayerLeft(VRCPlayerApi player) => ScheduleOwnerCheck();
-    public override void OnPlayerSuspendChanged(VRCPlayerApi player) => ScheduleOwnerCheck();
+    public override void OnPlayerJoined(VRCPlayerApi player) => MembershipChanged();
+    public override void OnPlayerLeft(VRCPlayerApi player) => MembershipChanged();
+    public override void OnPlayerSuspendChanged(VRCPlayerApi player) => MembershipChanged();
+
+    private void MembershipChanged()
+    {
+      ScheduleOwnerCheck();
+      ParticipantsChanged();
+    }
 
     private void ObserveOwner()
     {
