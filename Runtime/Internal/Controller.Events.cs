@@ -157,21 +157,11 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoEnded()
     {
-      if (IsStarting) return;
-      if (Networking.IsOwner(gameObject) || _isLocal)
-      {
-        if (_forwardInterval >= 0)
-        {
-          _autoForward = true;
-          SendCustomEventDelayedSeconds(nameof(AutoForward), _forwardInterval);
-        }
-        else
-        {
-          ClearPlaylistIndexes();
-        }
-        _syncedState = (byte)PlayerState.Idle;
-        ActiveHandler.Stop();
-      }
+      if (SyncedState != PlayerState.Playing || _endedLocally) return;
+      // The peer may reach the end just before it becomes owner. It won't
+      // get another end event when the old owner goes to sleep.
+      _endedLocally = true;
+      if (_isLocal || (IsObjectOwner && !_claimingOwnership)) FinishTrack();
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
@@ -289,14 +279,16 @@ namespace Yamadev.YamaStream
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
     {
-      if (IsStarting)
+      _claimingOwnership = false;
+      if (!_isLocal)
       {
-        if (Networking.IsOwner(gameObject))
+        ObserveOwner();
+        if (Utilities.IsValid(player) && player.isLocal && IsObjectOwner)
         {
-          // A button may be taking ownership to stop or replace the track.
-          SendCustomEventDelayedFrames(nameof(_ResumePendingStart), 1);
+          // Let queue, history and dynamic slots take ownership first.
+          SendCustomEventDelayedFrames(nameof(_ResumePlaybackAfterTransfer), 1);
         }
-        else if (_startRequested)
+        else if (IsStarting && _startRequested)
         {
           _startRequested = false;
           ActiveHandler.Pause();
@@ -310,12 +302,16 @@ namespace Yamadev.YamaStream
       }
     }
 
-    public void _ResumePendingStart()
+    public void _ResumePlaybackAfterTransfer()
     {
-      if (!IsStarting || !Networking.IsOwner(gameObject)) return;
-      if (_retryTargetTrack != null) return;
-      if (IsError) EndFailedStart();
-      else ApplySyncedState();
+      if (_isLocal || !IsObjectOwner || _claimingOwnership) return;
+      if (_forwardAtMs != 0) AutoForward();
+      else if (_endedLocally && SyncedState == PlayerState.Playing) FinishTrack();
+      else if (IsStarting && _retryTargetTrack == null)
+      {
+        if (IsError) EndFailedStart();
+        else ApplySyncedState();
+      }
     }
   }
 }

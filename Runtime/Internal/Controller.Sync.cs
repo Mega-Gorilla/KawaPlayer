@@ -51,12 +51,12 @@ namespace Yamadev.YamaStream
       switch (SyncedState)
       {
         case PlayerState.Starting:
-          if (!Networking.IsOwner(gameObject) || _startRequested) return;
+          if (!Networking.IsOwner(gameObject) || _claimingOwnership || _startRequested) return;
           _startRequested = true;
           ActiveHandler.Play();
           break;
         case PlayerState.Playing:
-          if (IsPlaying) return;
+          if (_endedLocally || IsPlaying) return;
           ActiveHandler.Play();
           break;
         case PlayerState.Paused:
@@ -165,6 +165,9 @@ namespace Yamadev.YamaStream
 
     public override void OnDeserialization()
     {
+      ObserveOwner();
+      if (_syncedServerTimeMs != _appliedSyncedServerTimeMs || SyncedState != PlayerState.Playing)
+        _endedLocally = false;
       int handlerIndex = SyncedHandlerIndex();
       object[] track = BuildSyncedTrack(handlerIndex);
 
