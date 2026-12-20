@@ -76,6 +76,8 @@
   "settings.playlist.shuffle.tooltip": "활성화하면 재생목록의 트랙이 무작위 순서로 재생됩니다.",
   "settings.playlist.interval": "재생 간격",
   "settings.playlist.interval.tooltip": "곡이 끝난 뒤 다음 곡을 시작하기까지의 초(0~60). 0이면 바로 다음 곡으로 넘어갑니다.",
+  "settings.playlist.skipFailed": "재생 실패 시 다음 곡으로",
+  "settings.playlist.skipFailed.tooltip": "기본값은 꺼짐입니다. 자동 넘김이 켜져 있고 동기화 담당 기기에서 재시도 후에도 재생할 수 없으면 재생 중인 사람도 포함해 모두 3초 후에 다음 곡으로 넘어갑니다. 대기열과 재생 목록에 시도하지 않은 곡이 없으면 정지합니다.",
   "settings.playlist.interval.unit": "초",
   "settings.playlist.noPlaylist": "재생목록이 없습니다.",
   "settings.player.label": "비디오 플레이어 설정",

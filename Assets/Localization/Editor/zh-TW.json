@@ -76,6 +76,8 @@
   "settings.playlist.shuffle.tooltip": "啟用後，播放清單曲目將隨機播放。",
   "settings.playlist.interval": "播放間隔",
   "settings.playlist.interval.tooltip": "曲目結束後到下一曲開始前的秒數（0～60）。為 0 時立即播放下一曲。",
+  "settings.playlist.skipFailed": "播放失敗時跳到下一首",
+  "settings.playlist.skipFailed.tooltip": "預設關閉。開啟自動切歌後，如果同步端重試後仍無法播放，所有人（包括正在正常播放的人）都會在 3 秒後切換到下一首。佇列和播放清單中沒有尚未嘗試的曲目時停止播放。",
   "settings.playlist.interval.unit": "秒",
   "settings.playlist.noPlaylist": "沒有找到播放清單。",
   "settings.player.label": "影片播放器設定",

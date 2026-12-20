@@ -97,9 +97,9 @@ namespace Yamadev.YamaStream
     public bool IsLocal => _isLocal;
     public PlayerState SyncedState => (PlayerState)_syncedState;
     public bool IsStarting => SyncedState == PlayerState.Starting;
-    public bool IsLoading => ActiveHandler.IsLoading;
+    public bool IsLoading => _waitingToLoad || ActiveHandler.IsLoading;
     public bool Paused => ActiveHandler.IsPaused;
-    public bool Stopped => ActiveHandler.IsStopped;
+    public bool Stopped => !_waitingToLoad && ActiveHandler.IsStopped;
     public bool IsPlaying => ActiveHandler.IsPlaying;
     public bool IsError => ActiveHandler.IsError;
     public float Duration => ActiveHandler.Duration;
@@ -123,6 +123,7 @@ namespace Yamadev.YamaStream
 
     public void SendCustomVideoEvent(string eventName)
     {
+      OnRecoveryListChanged(eventName);
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
@@ -349,6 +350,7 @@ namespace Yamadev.YamaStream
 
     public void Stop(bool force = false)
     {
+      CancelSkip();
       if (_forwardAtMs != 0)
       {
         _forwardAtMs = 0;
@@ -356,16 +358,24 @@ namespace Yamadev.YamaStream
         if (!_isLocal && IsObjectOwner) RequestSerialization();
       }
       _reloading = false;
-      if (Stopped && !IsError && !IsStarting && !force) return;
+      if (Stopped && !IsError && !IsStarting && !force && _retryTargetTrack == null) return;
       _syncedState = (byte)PlayerState.Idle;
       ClearPlaylistIndexes();
+      StopSharedTrack();
+    }
+
+    private void StopSharedTrack()
+    {
+      // A deferred load or a stopped fallback has no native stop callback.
+      bool deferred = _waitingToLoad;
       StopLocal();
-      // A pending retry may already have switched to a stopped fallback.
-      if (IsError || _retryTargetTrack != null) AfterVideoStopped();
+      if (deferred || IsError || _retryTargetTrack != null) AfterVideoStopped();
     }
 
     private void StopLocal()
     {
+      _waitingToLoad = false;
+      _failedHere = false;
       _endedLocally = false;
       _startRequested = false;
       ActiveHandler.Stop();
@@ -373,7 +383,7 @@ namespace Yamadev.YamaStream
 
     // Whether reloading would do anything now: the video is shared as playing
     // or paused, and this player is not in a load that may still finish.
-    public bool CanReload => SyncedState != PlayerState.Idle && !(IsLoading && Time.time - _lastLoadTime < RELOAD_WAIT_WHILE_LOADING);
+    public bool CanReload => !_waitingToLoad && SyncedState != PlayerState.Idle && !(IsLoading && Time.time - _lastLoadTime < RELOAD_WAIT_WHILE_LOADING);
 
     // Reloads this player's video, and only this player's: it also brings
     // back a video that stopped on an error or is stuck loading, which it did
@@ -404,6 +414,7 @@ namespace Yamadev.YamaStream
     private void MarkLoadStarted()
     {
       _startRequested = false;
+      _hasLoaded = true;
       _lastLoadTime = Time.time;
       _reloadAfterLoad = false;
     }
@@ -413,6 +424,28 @@ namespace Yamadev.YamaStream
     // while it waits make one reload, of whatever is shared when it runs.
     private void RequestReload()
     {
+      if (_waitingToLoad) return;
+      if (WaitingToRetry)
+      {
+        // Bring the same attempt forward, preserving its chosen handler.
+        float earliest = Mathf.Max(Time.time, _lastLoadTime + SAFETY_RETRY_INTERVAL);
+        if (earliest < _retryAt && !SkipAnnounced)
+        {
+          _retryRequested = true;
+          _retryAt = earliest;
+          NotifyRecovery();
+          SendCustomEventDelayedSeconds(nameof(ErrorRetry), RetryRemaining);
+        }
+        return;
+      }
+      if (_skipFailedTracks)
+      {
+        if (ManagesPlayback) CancelSkip();
+        _personalLoad = true;
+        _retryTargetTrack = null;
+        _failedHere = false;
+        NotifyRecovery();
+      }
       _reloadRequestedAt = Time.time;
       RunRequestedReload();
     }
@@ -430,7 +463,7 @@ namespace Yamadev.YamaStream
     // load may have begun meanwhile.
     private void RunRequestedReload()
     {
-      if (_lastLoadTime >= _reloadRequestedAt || SyncedState == PlayerState.Idle) return;
+      if (_waitingToLoad || WaitingToRetry || _lastLoadTime >= _reloadRequestedAt || SyncedState == PlayerState.Idle) return;
       float wait = _lastLoadTime + SAFETY_RETRY_INTERVAL - Time.time;
       if (wait > 0)
       {
@@ -660,6 +693,7 @@ namespace Yamadev.YamaStream
         Stop();
       }
 
+      ClearSkipped();
       ClearPlaylistIndexes();
 
       ResolveAndLoadTrack(track);
@@ -667,6 +701,7 @@ namespace Yamadev.YamaStream
 
     private void ResolveAndLoadTrack(object[] track)
     {
+      CancelSkip();
       _reloading = false;
 
       int index = ResolveHandlerIndexForTrack(track);
@@ -697,6 +732,7 @@ namespace Yamadev.YamaStream
     private void LoadTrackLocal(object[] track, bool isReload)
     {
       _reloading = isReload;
+      _personalLoad = isReload;
       StopLocal();
 
       if (!isReload)
@@ -705,10 +741,13 @@ namespace Yamadev.YamaStream
         SetUseFallback(false);
         _errorRetryCount = 0;
         _retryTargetTrack = null;
+        _reloadRequestedAt = 0f;
         Track = track;
+        ResetReports();
+        _failureList = _skipFailedTracks && Utilities.IsValid(ActivePlaylist) ? ActivePlaylist.Tracks : null;
       }
-      ActiveHandler.LoadTrack(track);
-      MarkLoadStarted();
+      else ReportIfChanged();
+      LoadSelectedTrack();
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)

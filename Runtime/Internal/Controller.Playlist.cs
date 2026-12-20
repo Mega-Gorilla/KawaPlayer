@@ -81,8 +81,10 @@ namespace Yamadev.YamaStream
     public void PlayTrackFromQueue()
     {
       if (!Utilities.IsValid(_queue) || _queue.TrackCount == 0) return;
-      PlayQueueTrack(_shuffle ? GetRandomIndex(_queue.TrackCount) : 0);
+      PlayQueueTrack(NextQueueIndex());
     }
+
+    private int NextQueueIndex() => _shuffle ? GetRandomIndex(_queue.TrackCount) : 0;
 
     // Plays the queue's track at index and takes it out of the queue: the
     // next one, or the one a player pressed in the queue (#354).
@@ -104,7 +106,9 @@ namespace Yamadev.YamaStream
       PlayTrack(track);
     }
 
-    public void PlayTrack(Playlist playlist, int index)
+    public void PlayTrack(Playlist playlist, int index) => SelectPlaylistTrack(playlist, index, false);
+
+    private void SelectPlaylistTrack(Playlist playlist, int index, bool automatic)
     {
       if (!Utilities.IsValid(playlist) || index < 0 || index >= playlist.TrackCount) return;
 
@@ -123,6 +127,7 @@ namespace Yamadev.YamaStream
         Stop();
       }
 
+      if (!automatic) ClearSkipped();
       _activePlaylistIndex = Array.IndexOf(_playlists, playlist);
       _playingTrackIndex = index;
 
@@ -169,6 +174,7 @@ namespace Yamadev.YamaStream
         return;
       }
       _endedLocally = false;
+      CancelSkip();
       if (_forwardInterval >= 0)
       {
         _forwardAtMs = Networking.GetServerTimeInMilliseconds() + Mathf.RoundToInt(_forwardInterval * 1000f);
@@ -200,30 +206,63 @@ namespace Yamadev.YamaStream
         return;
       }
       _forwardAtMs = 0;
-      Forward();
+      Advance(false);
       if (!_isLocal && SyncedState == PlayerState.Idle) RequestSerialization();
     }
 
     public void Forward()
     {
+      Advance(false);
+    }
+
+    private bool Advance(bool failed)
+    {
       if (Utilities.IsValid(_queue) && _queue.TrackCount > 0)
       {
-        PlayTrackFromQueue();
-        return;
+        int index = NextQueueIndex();
+        var track = _queue.GetTrack(index);
+        if (failed && (!Utilities.IsValid(track) || ResolveHandlerIndexForTrack(track) < 0)) return false;
+        PlayQueueTrack(index);
+        return true;
       }
 
-      if (!Utilities.IsValid(ActivePlaylist) || _playingTrackIndex < 0 || ActivePlaylist.TrackCount == 0) return;
+      int next = NextPlaylistIndex(failed, true);
+      if (next < 0) return false;
+      if (failed)
+      {
+        int count = ActivePlaylist.TrackCount;
+        if (_skipped.Length != count) _skipped = new byte[count];
+        if (_playingTrackIndex < count) _skipped[_playingTrackIndex] = 1;
+      }
+      SelectPlaylistTrack(ActivePlaylist, next, failed);
+      return true;
+    }
 
-      int next;
-      if (_shuffle)
+    private int NextPlaylistIndex(bool failed, bool choose)
+    {
+      var playlist = ActivePlaylist;
+      if (!Utilities.IsValid(playlist) || _playingTrackIndex < 0) return -1;
+      int count = playlist.TrackCount;
+      if (count == 0) return -1;
+      if (!failed)
+        return _shuffle ? GetRandomIndex(count, _playingTrackIndex) : (_playingTrackIndex + 1 < count ? _playingTrackIndex + 1 : 0);
+
+      // One bounded pass, including shuffle. Reservoir sampling gives each
+      // remaining position an equal chance without allocating a candidate list.
+      int next = -1;
+      int candidates = 0;
+      int index = _playingTrackIndex;
+      for (int i = 0; i < count; i++)
       {
-        next = GetRandomIndex(ActivePlaylist.TrackCount, _playingTrackIndex);
+        index = index + 1 < count ? index + 1 : 0;
+        if (index == _playingTrackIndex || (_skipped.Length == count && _skipped[index] != 0)) continue;
+        var track = playlist.GetTrack(index);
+        if (!Utilities.IsValid(track) || ResolveHandlerIndexForTrack(track) < 0) continue;
+        if (!choose || !_shuffle) return index;
+        candidates++;
+        if (UnityEngine.Random.Range(0, candidates) == 0) next = index;
       }
-      else
-      {
-        next = _playingTrackIndex + 1 < ActivePlaylist.TrackCount ? _playingTrackIndex + 1 : 0;
-      }
-      PlayTrack(ActivePlaylist, next);
+      return next;
     }
   }
 }

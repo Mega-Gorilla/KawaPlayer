@@ -43,8 +43,7 @@ namespace Yamadev.YamaStream
       if (SyncedState == PlayerState.Idle)
       {
         if (Stopped && !IsError && _retryTargetTrack == null) return;
-        StopLocal();
-        if (IsError || _retryTargetTrack != null) AfterVideoStopped();
+        StopSharedTrack();
         return;
       }
       if (Stopped || IsLoading || !ActiveHandler.IsReady) return;
@@ -179,6 +178,7 @@ namespace Yamadev.YamaStream
       }
 
       bool trackChanged = _trackVersion != _appliedTrackVersion;
+      if (_skipFailedTracks && (trackChanged || SyncedState != PlayerState.Playing)) ResetReports();
       _appliedTrackVersion = _trackVersion;
 
       // Switching the player tells the listeners; the same player now chosen,
@@ -197,6 +197,12 @@ namespace Yamadev.YamaStream
       bool newSharedTime = _syncedServerTimeMs != _appliedSyncedServerTimeMs;
       _appliedSyncedServerTimeMs = _syncedServerTimeMs;
       EnsureVideoTime(newSharedTime);
+      if (_skipFailedTracks)
+      {
+        if (NeedsReports) _AskWhoIsPlaying();
+        ReportIfChanged();
+        NotifyRecovery();
+      }
     }
   }
 }
