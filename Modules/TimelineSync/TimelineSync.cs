@@ -114,7 +114,11 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     public override void AfterVideoReady()
     {
       UpdateCurrentTimeline();
-      if (Utilities.IsValid(_controller) && _controller.SyncedState == PlayerState.Playing) PlayTimeline(_pendingTime);
+      // The owner's Play already started the timeline in AfterVideoPlayed.
+      // Other clients stay paused until the shared start reaches them.
+      if (!Utilities.IsValid(_controller)) return;
+      if (_controller.IsStarting && Networking.IsOwner(_controller.gameObject)) return;
+      if (_controller.SyncedState == PlayerState.Playing) PlayTimeline(_pendingTime);
       else PauseTimeline(_pendingTime);
     }
 

@@ -178,6 +178,7 @@ namespace Yamadev.YamaStream.UI
     // from the video player itself, a call out of Udon that makes none.
     private bool _playbackStopped = true;
     private bool _playbackLoading;
+    private bool _waitingForStart;
     private bool _playbackLive;
     private bool _playbackImage;
     private float _playbackDuration;
@@ -396,6 +397,8 @@ namespace Yamadev.YamaStream.UI
     {
       _playbackStopped = _controller.Stopped;
       _playbackLoading = _controller.IsLoading;
+      _waitingForStart = _controller.IsStarting && !_playbackLoading && !_playbackStopped;
+      _playbackLoading = _playbackLoading || _waitingForStart;
       _playbackImage = _controller.Handler.Type == VideoPlayerType.ImageViewer;
       _playbackLive = _controller.IsLive;
       _playbackDuration = _playbackLive ? 0f : _controller.Duration;
@@ -425,8 +428,8 @@ namespace Yamadev.YamaStream.UI
       bool inPlaylist = Utilities.IsValid(playlist) && _controller.PlayingTrackIndex >= 0 && playlist.TrackCount > 0;
       var queue = _controller.Queue;
       bool queued = Utilities.IsValid(queue) && queue.TrackCount > 0;
-      SetPressable(_playButton, !stopped);
-      SetPressable(_stopButton, !stopped || _controller.IsError);
+      SetPressable(_playButton, !stopped && !_controller.IsStarting);
+      SetPressable(_stopButton, !stopped || _controller.IsError || _controller.IsStarting);
       SetPressable(_backwardButton, inPlaylist);
       SetPressable(_forwardButton, inPlaylist || queued);
       if (Utilities.IsValid(_urlInputField))
@@ -823,6 +826,7 @@ namespace Yamadev.YamaStream.UI
 
     public void Play()
     {
+      if (_controller.IsStarting) return;
       if (!InvokeBeforeEvent("BeforeUserPlayTrack"))
       {
         UpdateUI();
@@ -835,6 +839,7 @@ namespace Yamadev.YamaStream.UI
 
     public void Pause()
     {
+      if (_controller.IsStarting) return;
       if (!InvokeBeforeEvent("BeforeUserPauseVideo"))
       {
         UpdateUI();
@@ -862,7 +867,7 @@ namespace Yamadev.YamaStream.UI
     public void SetTime()
     {
       _progressDrag = false;
-      if (!_progressSlider || _controller.Stopped) return;
+      if (!_progressSlider || _controller.Stopped || _controller.IsStarting) return;
       if (!InvokeBeforeEvent("BeforeUserSetTime"))
       {
         UpdateUI();
@@ -875,7 +880,7 @@ namespace Yamadev.YamaStream.UI
 
     public void SetTimeByHelper()
     {
-      if (!_progressSliderHelper) return;
+      if (!_progressSliderHelper || _controller.IsStarting) return;
       if (!InvokeBeforeEvent("BeforeUserSetTime"))
       {
         UpdateUI();
@@ -1061,7 +1066,7 @@ namespace Yamadev.YamaStream.UI
     public void SetSpeed()
     {
       if (!Utilities.IsValid(_speedSlider)) return;
-      if (_controller.SyncedState != PlayerState.Idle && (_controller.Stopped || _controller.IsLoading))
+      if (_controller.IsStarting || (_controller.SyncedState != PlayerState.Idle && (_controller.Stopped || _controller.IsLoading)))
       {
         UpdateUI();
         return;
@@ -1539,9 +1544,10 @@ namespace Yamadev.YamaStream.UI
         SetErrorDetailsButtonShown(true);
         return;
       }
-      if (Utilities.IsValid(_loadingIndicator)) _loadingIndicator.SetActive(_controller.IsLoading);
-      if (Utilities.IsValid(_userUIAnimator)) _userUIAnimator.SetBool("Loading", _controller.IsLoading);
-      if (Utilities.IsValid(_statusMessageText)) _statusMessageText.text = GetTranslation("msg.videoLoading");
+      if (Utilities.IsValid(_loadingIndicator)) _loadingIndicator.SetActive(_playbackLoading);
+      if (Utilities.IsValid(_userUIAnimator)) _userUIAnimator.SetBool("Loading", _playbackLoading);
+      if (Utilities.IsValid(_statusMessageText))
+        _statusMessageText.text = GetTranslation(_waitingForStart ? "msg.waitingForStart" : "msg.videoLoading");
       SetErrorDetailsButtonShown(false);
       // UpdateUI and a retry after an error both come here.
       UpdateIdleScreenShown(false);
@@ -1613,7 +1619,7 @@ namespace Yamadev.YamaStream.UI
     // either shows, the logo and name give way and the background stays.
     private void UpdateIdleScreenShown(bool error)
     {
-      bool message = error || _controller.IsLoading;
+      bool message = error || _playbackLoading;
       if (Utilities.IsValid(_idleScreenLogo))
         _idleScreenLogo.SetActive(Utilities.IsValid(_idleScreenSprite) && _idleScreenSprite == _defaultIdleScreenSprite && !message);
       if (Utilities.IsValid(_idleScreenImage) && Utilities.IsValid(_idleScreenSprite))
@@ -1732,6 +1738,8 @@ namespace Yamadev.YamaStream.UI
     // playlist's own sync, so the card, back and next follow every sync too.
     public override void AfterTrackSynced()
     {
+      // A paused first snapshot may not produce a local play/pause event.
+      if (_waitingForStart && !_controller.IsStarting) RequestUpdateUI();
       UpdateTrackView();
       UpdateControlsView();
     }

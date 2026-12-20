@@ -82,6 +82,8 @@ namespace Yamadev.YamaStream
 
     public virtual void Pause() { }
 
+    public virtual void AbortPendingLoad() { }
+
     public virtual void Stop() { }
 
     public virtual Texture Texture { get; }

@@ -7,6 +7,7 @@ namespace Yamadev.YamaStream
   {
     #region Core Events
 
+    public virtual void BeforeDeferredVideoLoad() { }
     public virtual void AfterVideoReady() { }
     public virtual void AfterVideoStarted() { }
     public virtual void AfterVideoErrorOccurred(VideoError videoError) { }

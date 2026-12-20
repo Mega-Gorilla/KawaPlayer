@@ -10,6 +10,7 @@ namespace Yamadev.YamaStream
     Idle,
     Playing,
     Paused,
+    Starting,
   }
 
   [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
@@ -51,7 +52,7 @@ namespace Yamadev.YamaStream
     private bool _checkRepeatRunning = false;
     private string _uiLanguage = string.Empty;
 
-    private const float SAFETY_RETRY_INTERVAL = 5.1f;
+    public const float SAFETY_RETRY_INTERVAL = 5.1f;
     // A reload while loading waits this long, so a load that is only slow is
     // not restarted: normal loads took up to 8.1 s in VRChat, resolving the
     // URL alone 3 to 5 s (issue #232). An error can be reloaded at once. The
@@ -95,6 +96,7 @@ namespace Yamadev.YamaStream
     public string TimeFormat => _timeFormat;
     public bool IsLocal => _isLocal;
     public PlayerState SyncedState => (PlayerState)_syncedState;
+    public bool IsStarting => SyncedState == PlayerState.Starting;
     public bool IsLoading => ActiveHandler.IsLoading;
     public bool Paused => ActiveHandler.IsPaused;
     public bool Stopped => ActiveHandler.IsStopped;
@@ -333,14 +335,14 @@ namespace Yamadev.YamaStream
 
     public void Play(bool force = false)
     {
-      if ((Stopped || IsPlaying) && !force) return;
+      if (IsStarting || ((Stopped || IsPlaying) && !force)) return;
       _syncedState = (byte)PlayerState.Playing;
       ActiveHandler.Play();
     }
 
     public void Pause(bool force = false)
     {
-      if ((Stopped || Paused) && !force) return;
+      if (IsStarting || ((Stopped || Paused) && !force)) return;
       _syncedState = (byte)PlayerState.Paused;
       ActiveHandler.Pause();
     }
@@ -349,16 +351,18 @@ namespace Yamadev.YamaStream
     {
       _autoForward = false;
       _reloading = false;
-      if (Stopped && !IsError && !force) return;
+      if (Stopped && !IsError && !IsStarting && !force) return;
       _syncedState = (byte)PlayerState.Idle;
       ClearPlaylistIndexes();
       StopLocal();
-      if (IsError) AfterVideoStopped();
+      // A pending retry may already have switched to a stopped fallback.
+      if (IsError || _retryTargetTrack != null) AfterVideoStopped();
     }
 
     private void StopLocal()
     {
       _autoForward = false;
+      _startRequested = false;
       ActiveHandler.Stop();
     }
 
@@ -394,6 +398,7 @@ namespace Yamadev.YamaStream
     // an error's retry would otherwise be loaded again once ready.
     private void MarkLoadStarted()
     {
+      _startRequested = false;
       _lastLoadTime = Time.time;
       _reloadAfterLoad = false;
     }
@@ -464,6 +469,7 @@ namespace Yamadev.YamaStream
       // one switched from, reports a stop, which otherwise reads as the owner
       // stopping the video, clearing the track and the shared time.
       _reloading = true;
+      if (IsLoading) ActiveHandler.AbortPendingLoad();
       SetUseFallback(false);
       if (IsValidHandlerIndex(handlerIndex) && _videoPlayerHandlers[handlerIndex] != Handler) SwitchToHandlerIndex(handlerIndex);
       LoadTrackLocal(track, true);
@@ -502,7 +508,7 @@ namespace Yamadev.YamaStream
         UpdateSpeed();
         if (Networking.IsOwner(gameObject) && !_isLocal)
         {
-          UpdateSyncedVideoTime(VideoTime);
+          if (!IsStarting) UpdateSyncedVideoTime(VideoTime);
           RequestSerialization();
         }
         int len = _listeners.Length;
@@ -574,7 +580,7 @@ namespace Yamadev.YamaStream
 
     public void SetTime(float time)
     {
-      if (IsLive || Time.frameCount == _lastSetTimeFrame) return;
+      if (IsStarting || IsLive || Time.frameCount == _lastSetTimeFrame) return;
       _lastSetTimeFrame = Time.frameCount;
 
       ActiveHandler.Time = time;
@@ -651,13 +657,12 @@ namespace Yamadev.YamaStream
 
       ClearPlaylistIndexes();
 
-      _syncedState = (byte)PlayerState.Playing;
       ResolveAndLoadTrack(track);
     }
 
-    private void ResolveAndLoadTrack(object[] track, bool isReload = false)
+    private void ResolveAndLoadTrack(object[] track)
     {
-      _reloading = isReload;
+      _reloading = false;
 
       int index = ResolveHandlerIndexForTrack(track);
       if (index >= 0)
@@ -667,18 +672,21 @@ namespace Yamadev.YamaStream
         SwitchToHandlerIndex(index);
       }
 
-      LoadTrackLocal(track, isReload);
-
-      if (Networking.IsOwner(gameObject) && !_isLocal && !isReload)
+      // Only synced video has an owner start to wait for. Images loaded
+      // with LoadUrl have no OnVideoStart event.
+      if (_isLocal || Handler.Type == VideoPlayerType.ImageViewer)
+        _syncedState = (byte)PlayerState.Playing;
+      else
+        _syncedState = (byte)PlayerState.Starting;
+      bool share = !_isLocal && Networking.IsOwner(gameObject);
+      if (share)
       {
         _trackVersion++;
         _appliedTrackVersion = _trackVersion;
-        // A new track goes out with no shared time, which its owner starts
-        // when it is ready (AfterVideoReady). Stopping the last track clears
-        // it too, but a track that ended in an error was stopped without.
         ResetSyncedVideoTime();
-        RequestSerialization();
       }
+      LoadTrackLocal(track, false);
+      if (share) RequestSerialization();
     }
 
     private void LoadTrackLocal(object[] track, bool isReload)
@@ -686,7 +694,13 @@ namespace Yamadev.YamaStream
       _reloading = isReload;
       StopLocal();
 
-      if (!isReload) Track = track;
+      if (!isReload)
+      {
+        SetUseFallback(false);
+        _errorRetryCount = 0;
+        _retryTargetTrack = null;
+        Track = track;
+      }
       ActiveHandler.LoadTrack(track);
       MarkLoadStarted();
 

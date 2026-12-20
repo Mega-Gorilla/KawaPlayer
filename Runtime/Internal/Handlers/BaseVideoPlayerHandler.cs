@@ -30,6 +30,13 @@ namespace Yamadev.YamaStream
     private bool _stopped = true;
     private bool _isError;
 
+    // Ready/Error carry no URL. Stopping a video does not cancel VRChat's
+    // URL resolution. Keep at most one native LoadURL outstanding and
+    // remember only the latest requested track while discarding its result.
+    private bool _loadInFlight;
+    private bool _discardLoad;
+    private float _loadStartedAt;
+
     private void Start()
     {
       if (!Utilities.IsValid(_baseVideoPlayer)) _baseVideoPlayer = GetComponent<BaseVRCVideoPlayer>();
@@ -212,22 +219,62 @@ namespace Yamadev.YamaStream
     {
       if (!Utilities.IsValid(_baseVideoPlayer)) return;
 
-      // VRChat refuses an embed code from inside LoadURL, so its error would come
-      // before the load had finished, and the load's end would wipe it. It fails
-      // a frame later instead, like any other URL (issue #361).
-      if (UrlUtils.IsVimeoEmbedCode(url.Get())) SendCustomEventDelayedFrames(nameof(_RefuseUrl), 1);
-      else _baseVideoPlayer.LoadURL(url);
       _loadedUrl = url;
       _stopped = false;
       _loading = true;
       _isError = false;
+      if (!_loadInFlight) BeginLoad();
+    }
+
+    private void BeginLoad()
+    {
+      // Report a rejected embed code after the load has been recorded (#361).
+      if (UrlUtils.IsVimeoEmbedCode(_loadedUrl.Get()))
+      {
+        SendCustomEventDelayedFrames(nameof(_RefuseUrl), 1);
+        return;
+      }
+      _loadInFlight = true;
+      _loadStartedAt = UnityEngine.Time.time;
+      _baseVideoPlayer.LoadURL(_loadedUrl);
+    }
+
+    private bool DiscardSupersededLoad()
+    {
+      _loadInFlight = false;
+      if (!_discardLoad) return false;
+      _discardLoad = false;
+      _baseVideoPlayer.Stop();
+      if (_loading)
+      {
+        float wait = _loadStartedAt + Controller.SAFETY_RETRY_INTERVAL - UnityEngine.Time.time;
+        SendCustomEventDelayedSeconds(nameof(_LoadReplacement), Mathf.Max(0f, wait));
+      }
+      return true;
+    }
+
+    public void _LoadReplacement()
+    {
+      if (!_loading || _loadInFlight) return;
+      if (Utilities.IsValid(_listener)) _listener.BeforeDeferredVideoLoad();
+      BeginLoad();
+    }
+
+    // A deliberate ReSync after the loading timeout must still be able
+    // to recover a backend that never sent either callback (#232).
+    public override void AbortPendingLoad()
+    {
+      if (!_loadInFlight) return;
+      _loadInFlight = false;
+      _discardLoad = false;
+      _baseVideoPlayer.Stop();
     }
 
     // Only if the embed code is still what is loading: it may have been stopped,
     // or another URL loaded, in the frame it waited.
     public void _RefuseUrl()
     {
-      if (_loading && Utilities.IsValid(_loadedUrl) && UrlUtils.IsVimeoEmbedCode(_loadedUrl.Get())) OnVideoError(VideoError.InvalidURL);
+      if (_loading && !_loadInFlight && Utilities.IsValid(_loadedUrl) && UrlUtils.IsVimeoEmbedCode(_loadedUrl.Get())) OnVideoError(VideoError.InvalidURL);
     }
 
     public override void Play()
@@ -248,7 +295,8 @@ namespace Yamadev.YamaStream
     {
       if (!Utilities.IsValid(_baseVideoPlayer) || _stopped) return;
 
-      _baseVideoPlayer.Stop();
+      if (_loadInFlight) _discardLoad = true;
+      else _baseVideoPlayer.Stop();
       _loadedUrl = VRCUrl.Empty;
       _loading = false;
       _stopped = true;
@@ -291,6 +339,7 @@ namespace Yamadev.YamaStream
     #region VRChat Video Events
     public override void OnVideoReady()
     {
+      if (DiscardSupersededLoad()) return;
       _loading = false;
       if (_stopped)
       {
@@ -308,17 +357,19 @@ namespace Yamadev.YamaStream
 
     public override void OnVideoStart()
     {
+      if (_stopped || _loading) return;
       if (Utilities.IsValid(_listener)) _listener.AfterVideoStarted();
     }
 
     public override void OnVideoEnd()
     {
-      if (IsLive || Duration == 0) return;
+      if (_stopped || _loading || IsLive || Duration == 0) return;
       if (Utilities.IsValid(_listener)) _listener.AfterVideoEnded();
     }
 
     public override void OnVideoError(VideoError videoError)
     {
+      if (DiscardSupersededLoad() || _stopped) return;
       _loading = false;
       _stopped = true;
       _isError = true;
@@ -327,6 +378,7 @@ namespace Yamadev.YamaStream
 
     public override void OnVideoLoop()
     {
+      if (_stopped || _loading) return;
       if (Utilities.IsValid(_listener)) _listener.AfterVideoLooped();
     }
     #endregion

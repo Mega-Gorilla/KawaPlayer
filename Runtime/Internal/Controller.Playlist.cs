@@ -123,7 +123,6 @@ namespace Yamadev.YamaStream
       _activePlaylistIndex = Array.IndexOf(_playlists, playlist);
       _playingTrackIndex = index;
 
-      _syncedState = (byte)PlayerState.Playing;
       ResolveAndLoadTrack(track);
     }
 

@@ -6,13 +6,13 @@ namespace Yamadev.YamaStream
 {
   public partial class Controller
   {
-    // Set while AfterVideoReady starts the video: that is not the owner
-    // pressing play, and AfterVideoReady decides itself what to share.
+    // A load following an existing clock must not publish a new one
+    // when Play calls back synchronously.
     private bool _playingOnReady;
 
     public override void AfterVideoPlayed()
     {
-      if (Networking.IsOwner(gameObject) && !_isLocal && !_reloading && !_playingOnReady)
+      if (Networking.IsOwner(gameObject) && !_isLocal && !_reloading && !_playingOnReady && !IsStarting)
       {
         UpdateSyncedVideoTime(VideoTime);
         RequestSerialization();
@@ -29,7 +29,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPaused()
     {
-      if (Networking.IsOwner(gameObject) && !_isLocal && !_reloading)
+      if (Networking.IsOwner(gameObject) && !_isLocal && !_reloading && !IsStarting)
       {
         UpdateSyncedVideoTime(VideoTime);
         RequestSerialization();
@@ -79,30 +79,25 @@ namespace Yamadev.YamaStream
       PrintLog($"{_handler.Type.GetString()}: Video stop.");
     }
 
+    // Retry and ReSync intervals run from the actual native load, which
+    // may be later than the selection when another URL was still resolving.
+    public override void BeforeDeferredVideoLoad() => _lastLoadTime = Time.time;
+
     public override void AfterVideoReady()
     {
-      _errorRetryCount = 0;
+      // A ready peer is still waiting. Keep the owner's retry count until
+      // playback really starts: Ready followed by an error is not success.
+      if (!IsStarting) _errorRetryCount = 0;
       _retryTargetTrack = null;
       _lastCheckedVideoTime = -1f;
       _playingOnReady = true;
-      if (SyncedState == PlayerState.Playing) ActiveHandler.Play();
-      if (SyncedState == PlayerState.Idle) ActiveHandler.Stop();
+      ApplySyncedState();
       _playingOnReady = false;
       CheckRepeat();
 
-      // The owner starts the shared time only when there is none: the track it
-      // has just started. Any other load -- a reload, a retry after an error,
-      // or one an owner took over while it was loading -- is placed by the
-      // time already shared. Sharing 0 then sent everyone back to the start
-      // (issue #234). That placing is exact: the margin of the check made
-      // once a second is for drift, and a client that got ready later than
-      // the owner would otherwise stay behind by up to that margin.
-      if (Networking.IsOwner(gameObject) && !_isLocal && !HasSyncedVideoTime)
-      {
-        UpdateSyncedVideoTime(0f);
-        RequestSerialization();
-      }
-      else EnsureVideoTime(true);
+      // A late joiner or reload follows the established clock exactly.
+      // Never publish zero over a running track on takeover (#234).
+      EnsureVideoTime(true);
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
@@ -123,6 +118,16 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoStarted()
     {
+      if (IsStarting)
+      {
+        if (!_startRequested || !Networking.IsOwner(gameObject)) return;
+        _startRequested = false;
+        _syncedState = (byte)PlayerState.Playing;
+        UpdateSyncedVideoTime(IsLive ? 0f : VideoTime);
+        RequestSerialization();
+      }
+      _errorRetryCount = 0;
+
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
@@ -134,6 +139,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoLooped()
     {
+      if (IsStarting) return;
       if (Networking.IsOwner(gameObject) && !_isLocal)
       {
         UpdateSyncedVideoTime(0f);
@@ -151,6 +157,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoEnded()
     {
+      if (IsStarting) return;
       if (Networking.IsOwner(gameObject) || _isLocal)
       {
         if (_forwardInterval >= 0)
@@ -177,10 +184,13 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoErrorOccurred(VideoError videoError)
     {
+      _startRequested = false;
       RecordError(videoError);
 
       HandleErrorRetry(videoError);
       RecordErrorRetry();
+      if (_retryTargetTrack == null && IsStarting && Networking.IsOwner(gameObject))
+        EndFailedStart();
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
@@ -206,6 +216,7 @@ namespace Yamadev.YamaStream
           _reloading = false;
           return;
         case VideoError.PlayerError:
+          if (_errorRetryCount >= _maxErrorRetry) break;
           if (_useFallbackAfterErrors > 0 && _errorRetryCount == _useFallbackAfterErrors - 1)
           {
             if (Utilities.IsValid(Handler.FallbackHandler))
@@ -242,7 +253,7 @@ namespace Yamadev.YamaStream
 
     public void ErrorRetry()
     {
-      if (_retryTargetTrack == null || !TrackUtils.Equals(_retryTargetTrack, Track))
+      if (SyncedState == PlayerState.Idle || _retryTargetTrack == null || !TrackUtils.Equals(_retryTargetTrack, Track))
       {
         _errorRetryCount = 0;
         _retryTargetTrack = null;
@@ -267,14 +278,44 @@ namespace Yamadev.YamaStream
       }
     }
 
+    // Peers must leave the wait screen even when the owner never started.
+    // Keep the owner's error and its details visible. A failed local reload
+    // of an already playing video never gets here.
+    private void EndFailedStart()
+    {
+      _syncedState = (byte)PlayerState.Idle;
+      RequestSerialization();
+    }
+
     public override void OnOwnershipTransferred(VRCPlayerApi player)
     {
+      if (IsStarting)
+      {
+        if (Networking.IsOwner(gameObject))
+        {
+          // A button may be taking ownership to stop or replace the track.
+          SendCustomEventDelayedFrames(nameof(_ResumePendingStart), 1);
+        }
+        else if (_startRequested)
+        {
+          _startRequested = false;
+          ActiveHandler.Pause();
+        }
+      }
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterOwnerChanged();
       }
+    }
+
+    public void _ResumePendingStart()
+    {
+      if (!IsStarting || !Networking.IsOwner(gameObject)) return;
+      if (_retryTargetTrack != null) return;
+      if (IsError) EndFailedStart();
+      else ApplySyncedState();
     }
   }
 }

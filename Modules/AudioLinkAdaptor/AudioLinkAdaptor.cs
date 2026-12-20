@@ -92,13 +92,13 @@ namespace Yamadev.YamaStream.Modules.AudioLinkAdaptor
       {
         _audioLink.SetMediaPlaying(MediaPlaying.Stopped);
       }
+      else if (_controller.IsLoading || _controller.IsStarting)
+      {
+        _audioLink.SetMediaPlaying(MediaPlaying.Loading);
+      }
       else if (_controller.Paused)
       {
         _audioLink.SetMediaPlaying(MediaPlaying.Paused);
-      }
-      else if (_controller.IsLoading)
-      {
-        _audioLink.SetMediaPlaying(MediaPlaying.Loading);
       }
       else if (_controller.IsLive)
       {

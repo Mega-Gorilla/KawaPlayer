@@ -34,18 +34,27 @@ namespace Yamadev.YamaStream
     private int _appliedSyncedServerTimeMs = 0;
     private float _localDelay = 0;
 
+    // A load can finish before or after the owner's state arrives. Both
+    // paths use this decision, as does a new owner already ready to start.
+    private bool _startRequested;
+
     private void ApplySyncedState()
     {
       if (SyncedState == PlayerState.Idle)
       {
-        if (Stopped && !IsError) return;
+        if (Stopped && !IsError && _retryTargetTrack == null) return;
         StopLocal();
-        if (IsError) AfterVideoStopped();
+        if (IsError || _retryTargetTrack != null) AfterVideoStopped();
         return;
       }
-      if (!ActiveHandler.IsReady) return;
+      if (Stopped || IsLoading || !ActiveHandler.IsReady) return;
       switch (SyncedState)
       {
+        case PlayerState.Starting:
+          if (!Networking.IsOwner(gameObject) || _startRequested) return;
+          _startRequested = true;
+          ActiveHandler.Play();
+          break;
         case PlayerState.Playing:
           if (IsPlaying) return;
           ActiveHandler.Play();
@@ -96,7 +105,7 @@ namespace Yamadev.YamaStream
 
     private void EnsureVideoTime(bool force = false)
     {
-      if (IsLive || Stopped || !HasSyncedVideoTime)
+      if (!HasSyncedVideoTime || Stopped || IsLoading || IsLive || Duration <= 0f)
       {
         _lastSync = Time.time;
         return;

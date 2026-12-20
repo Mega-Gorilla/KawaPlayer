@@ -45,6 +45,7 @@
   "button.confirmAddQueue": "Añadir a la cola",
   "button.confirmPlayUrl": "Reproducir",
   "button.remove": "Eliminar",
+  "msg.waitingForStart": "Esperando el inicio de la reproducción...",
   "msg.videoLoading": "Cargando video...",
   "msg.confirmChangePlayer": "¿Deseas cambiar el reproductor de video?",
   "msg.confirmChangePlayerDetail": "Cambiar el reproductor de video detendrá el video que se está reproduciendo actualmente.",
