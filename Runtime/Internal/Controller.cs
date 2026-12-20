@@ -349,7 +349,12 @@ namespace Yamadev.YamaStream
 
     public void Stop(bool force = false)
     {
-      _autoForward = false;
+      if (_forwardAtMs != 0)
+      {
+        _forwardAtMs = 0;
+        ClearPlaylistIndexes();
+        if (!_isLocal && IsObjectOwner) RequestSerialization();
+      }
       _reloading = false;
       if (Stopped && !IsError && !IsStarting && !force) return;
       _syncedState = (byte)PlayerState.Idle;
@@ -361,7 +366,7 @@ namespace Yamadev.YamaStream
 
     private void StopLocal()
     {
-      _autoForward = false;
+      _endedLocally = false;
       _startRequested = false;
       ActiveHandler.Stop();
     }
@@ -696,6 +701,7 @@ namespace Yamadev.YamaStream
 
       if (!isReload)
       {
+        _forwardAtMs = 0;
         SetUseFallback(false);
         _errorRetryCount = 0;
         _retryTargetTrack = null;

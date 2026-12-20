@@ -14,7 +14,10 @@ namespace Yamadev.YamaStream
     [SerializeField, UdonSynced, FieldChangeCallback(nameof(ShufflePlay))] private bool _shuffle = false;
     [UdonSynced] private int _activePlaylistIndex = -1;
     [UdonSynced] private int _playingTrackIndex = -1;
-    private bool _autoForward = false;
+    // Zero means no automatic advance. The deadline belongs to this track
+    // and survives the Idle snapshot sent between tracks.
+    [UdonSynced] private int _forwardAtMs;
+    private bool _endedLocally;
 
     public Playlist[] Playlists => _playlists;
 
@@ -155,10 +158,50 @@ namespace Yamadev.YamaStream
       PlayTrack(playlist, index);
     }
 
+    private void FinishTrack()
+    {
+      // The lists and the controller can be reassigned in either order.
+      // Keep the end pending until we can write the history entry.
+      if (!_isLocal && Utilities.IsValid(_history) && !Networking.IsOwner(_history.gameObject))
+      {
+        _history.TakeOwnership();
+        SendCustomEventDelayedSeconds(nameof(_ResumePlaybackAfterTransfer), 1f);
+        return;
+      }
+      _endedLocally = false;
+      if (_forwardInterval >= 0)
+      {
+        _forwardAtMs = Networking.GetServerTimeInMilliseconds() + Mathf.RoundToInt(_forwardInterval * 1000f);
+        if (_forwardAtMs == 0) _forwardAtMs = 1;
+        SendCustomEventDelayedSeconds(nameof(AutoForward), _forwardInterval);
+      }
+      else ClearPlaylistIndexes();
+      _syncedState = (byte)PlayerState.Idle;
+      ActiveHandler.Stop();
+    }
+
     public void AutoForward()
     {
-      if (!_autoForward) return;
+      if (_forwardAtMs == 0 || SyncedState != PlayerState.Idle || _claimingOwnership ||
+          (!_isLocal && !IsObjectOwner)) return;
+
+      // A delayed event cannot be cancelled. Even if it belonged to a
+      // different owner or track, it may only consume the current due item.
+      int remaining = _forwardAtMs - Networking.GetServerTimeInMilliseconds();
+      if (remaining > 0)
+      {
+        SendCustomEventDelayedSeconds(nameof(AutoForward), remaining * 0.001f);
+        return;
+      }
+      if (!_isLocal && Utilities.IsValid(_queue) && !Networking.IsOwner(_queue.gameObject))
+      {
+        _queue.TakeOwnership();
+        SendCustomEventDelayedSeconds(nameof(AutoForward), 1f);
+        return;
+      }
+      _forwardAtMs = 0;
       Forward();
+      if (!_isLocal && SyncedState == PlayerState.Idle) RequestSerialization();
     }
 
     public void Forward()
