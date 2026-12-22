@@ -103,6 +103,15 @@ namespace Yamadev.YamaStream
     public bool IsStarting => SyncedState == PlayerState.Starting;
     private bool RetryWaiting => _retryAt > 0f;
     public bool IsLoading => ActiveHandler.IsLoading;
+    // Whether there is a video here to play, pause or seek. One still loading
+    // has no place of its own yet: sharing it sent everyone to the start.
+    public bool CanControl => !IsStarting && !IsLoading && !Stopped;
+    // Nothing plays here, and nothing is about to: no owner's start, nor a
+    // retry after an error, is waited for.
+    public bool IsIdle => Stopped && !IsStarting && !RetryWaiting;
+    // Whether something may start by itself. What this player has stopped,
+    // or cannot load, may be playing for everyone else.
+    public bool CanAutoStart => _isLocal ? IsIdle : SyncedState == PlayerState.Idle;
     public bool Paused => ActiveHandler.IsPaused;
     public bool Stopped => ActiveHandler.IsStopped;
     public bool IsPlaying => ActiveHandler.IsPlaying;
@@ -340,14 +349,14 @@ namespace Yamadev.YamaStream
 
     public void Play(bool force = false)
     {
-      if (IsStarting || ((Stopped || IsPlaying) && !force)) return;
+      if (IsStarting || IsLoading || ((Stopped || IsPlaying) && !force)) return;
       _syncedState = (byte)PlayerState.Playing;
       ActiveHandler.Play();
     }
 
     public void Pause(bool force = false)
     {
-      if (IsStarting || ((Stopped || Paused) && !force)) return;
+      if (IsStarting || IsLoading || ((Stopped || Paused) && !force)) return;
       _syncedState = (byte)PlayerState.Paused;
       ActiveHandler.Pause();
     }
@@ -406,17 +415,14 @@ namespace Yamadev.YamaStream
       RequestReload();
     }
 
-    // A load starting now takes the speed and resolution as they are, so a
-    // reload waiting for the load before it to be ready is no longer needed:
-    // an error's retry would otherwise be loaded again once ready. Called
-    // before the load: VRChat turns one away within the call that asks for it
-    // (RateLimited), and the retry made for that must be left waiting.
+    // Called before each load is asked for. The handler may answer it with a
+    // load under way already, so what a new load alone changes is in
+    // BeforeVideoLoad.
     private void MarkLoadStarted()
     {
       _startRequested = false;
       _lastLoadTime = Time.time;
       _retryAt = 0f;
-      _reloadAfterLoad = false;
     }
 
     // Asks for a reload. It runs once this Controller's last load is 5.1 s
@@ -518,13 +524,11 @@ namespace Yamadev.YamaStream
       get => _speed;
       set
       {
+        bool share = Networking.IsOwner(gameObject) && !_isLocal;
+        if (share) CloseSyncedVideoTime();
         _speed = value;
         UpdateSpeed();
-        if (Networking.IsOwner(gameObject) && !_isLocal)
-        {
-          if (!IsStarting) UpdateSyncedVideoTime(VideoTime);
-          RequestSerialization();
-        }
+        if (share) RequestSerialization();
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
         {
@@ -594,7 +598,7 @@ namespace Yamadev.YamaStream
 
     public void SetTime(float time)
     {
-      if (IsStarting || IsLive || Time.frameCount == _lastSetTimeFrame) return;
+      if (!CanControl || IsLive || Time.frameCount == _lastSetTimeFrame) return;
       _lastSetTimeFrame = Time.frameCount;
 
       ActiveHandler.Time = time;

@@ -342,7 +342,7 @@ def fig_reload():
     W, H = 820, 400
     L, R = 210, 790
     b = [text(24, 30, "ReSync を押したときに、いつ読み込むか", "t1 f14"),
-         text(24, 50, "VRChat は、1 人が新しく読み込めるのを 5 秒に 1 回に限る。KawaPlayer は前の読み込みから 5.1 秒あけ、読み込み中は 15 秒待つ", "t2 f12")]
+         text(24, 50, "VRChat は、1 人が新しく読み込めるのを 5 秒に 1 回に限る。KawaPlayer は前の読み込みから 5.1 秒あける", "t2 f12")]
 
     # (a) spacing the loads
     xmax = 12.0
@@ -369,31 +369,32 @@ def fig_reload():
     b.append(text(sx(6.0), yp + 4, "待つあいだに何回押しても、1 回にまとめる", "t2 f12"))
 
     # (b) a load under way
-    xmax2 = 20.0
+    xmax2 = 36.0
     sx2 = lambda t: L + (R - L) * t / xmax2
     top2 = 236
-    b.append(text(24, top2 + 14, "(b) 読み込み中の 15 秒", "t1 f13"))
+    b.append(text(24, top2 + 14, "(b) 読み込みが進まないとき", "t1 f13"))
     lanes2 = {"load": top2 + 50, "btn": top2 + 92}
-    for t in range(0, 21, 2):
+    for t in range(0, 37, 3):
         b.append(f'<line class="grid" x1="{sx2(t):.1f}" x2="{sx2(t):.1f}" y1="{top2 + 28}" y2="{top2 + 108}"/>')
         b.append(text(sx2(t), top2 + 126, f"{t}", "tm f12 num", "middle"))
     b.append(text(24, lanes2["load"] + 4, "自分の画面", "t2 f12"))
     b.append(text(24, lanes2["btn"] + 4, "ReSync のボタン", "t2 f12"))
     y = lanes2["load"]
-    b.append(f'<rect class="w1" x="{sx2(0):.1f}" y="{y - 13}" width="{sx2(17) - sx2(0):.1f}" height="26" rx="4"/>')
+    b.append(f'<rect class="w1" x="{sx2(0):.1f}" y="{y - 13}" width="{sx2(30) - sx2(0):.1f}" height="26" rx="4"/>')
     b.append(f'<circle class="d1" cx="{sx2(0):.1f}" cy="{y}" r="6"/>')
-    b.append(text(sx2(0) + 10, y + 4, "読み込みを始めたが、進まない", "t2 f12"))
-    b.append(f'<circle class="d2" cx="{sx2(17):.1f}" cy="{y}" r="6"/>')
-    b.append(text(sx2(17) - 10, y - 18, "押すと、すぐ読み直す", "t2 f12", "end"))
+    b.append(text(sx2(0) + 10, y + 4, "始めたが、進まない。途中で終われば、それを使う", "t2 f12"))
+    b.append(f'<circle class="d2" cx="{sx2(30):.1f}" cy="{y}" r="6"/>')
+    b.append(text(sx2(36), y - 18, "30 秒で終わっていなければ、止めて読み直す", "t2 f12", "end"))
     yb = lanes2["btn"]
     b.append(f'<rect class="wash" x="{sx2(0):.1f}" y="{yb - 11}" width="{sx2(15) - sx2(0):.1f}" height="22" rx="4"/>')
-    b.append(text((sx2(0) + sx2(15)) / 2, yb + 4, "押せない（遅いだけの読み込みを最初からにしない）", "t2 f12", "middle"))
-    b.append(f'<rect class="w2" x="{sx2(15):.1f}" y="{yb - 11}" width="{sx2(20) - sx2(15):.1f}" height="22" rx="4"/>')
-    b.append(text((sx2(15) + sx2(20)) / 2, yb + 4, "押せる", "t2 f12", "middle"))
-    b.append(f'<line class="press" x1="{sx2(17):.1f}" x2="{sx2(17):.1f}" y1="{yb - 11}" y2="{y + 8}"/>')
+    b.append(text((sx2(0) + sx2(15)) / 2, yb + 4, "押せない（遅いだけかもしれない）", "t2 f12", "middle"))
+    b.append(f'<rect class="w2" x="{sx2(15):.1f}" y="{yb - 11}" width="{sx2(36) - sx2(15):.1f}" height="22" rx="4"/>')
+    b.append(text(sx2(18), yb + 4, "押せる。17 秒に押すと、30 秒まで待つ", "t2 f12"))
+    b.append(f'<line class="press" x1="{sx2(17):.1f}" x2="{sx2(17):.1f}" y1="{yb - 9}" y2="{yb + 9}"/>')
+    b.append(f'<path class="lead" d="M{sx2(17):.1f},{yb - 11} Q{(sx2(17) + sx2(30)) / 2:.1f},{yb - 24} {sx2(30) - 4:.1f},{y + 8}"/>')
     b.append(text((L + R) / 2, H - 8, "経過時間（秒）", "tm f12", "middle"))
     return svg(W, H, "ReSync を押したときに、いつ読み込むか",
-               "前の読み込みから5.1秒たつまでは待ち、そのあいだに押した回数は1回の読み込みにまとめる。読み込み中は、始めてから15秒たつまでボタンを押せない。", "".join(b))
+               "前の読み込みから5.1秒たつまでは待ち、そのあいだに押した回数は1回の読み込みにまとめる。読み込み中は、始めてから15秒たつまでボタンを押せない。そのあとに押すと、続いている読み込みの結果を待ち、30秒たっても終わらなければ止めて読み直す。", "".join(b))
 
 
 os.makedirs(OUT, exist_ok=True)

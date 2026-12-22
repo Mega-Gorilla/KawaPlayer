@@ -99,6 +99,7 @@ namespace Yamadev.YamaStream
 
     public override void LoadUrl(VRCUrl url)
     {
+      if (Utilities.IsValid(_listener)) _listener.BeforeVideoLoad();
       ImageDownloader.DownloadImage(url, null, (IUdonEventReceiver)this);
       _loadedUrl = url;
       _playImmediately = false;

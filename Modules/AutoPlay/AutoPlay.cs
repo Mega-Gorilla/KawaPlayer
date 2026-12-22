@@ -36,7 +36,7 @@ namespace Yamadev.YamaStream.Modules.AutoPlay
     {
       // After the delay, someone may have selected a track that is still
       // loading, waiting for its owner or paused: it is left alone.
-      if (!Utilities.IsValid(_controller) || _controller.SyncedState != PlayerState.Idle) return;
+      if (!Utilities.IsValid(_controller) || !_controller.CanAutoStart) return;
       switch (_autoPlayMode)
       {
         case AutoPlayMode.FromTrack:

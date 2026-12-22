@@ -428,7 +428,7 @@ namespace Yamadev.YamaStream.UI
       bool inPlaylist = Utilities.IsValid(playlist) && _controller.PlayingTrackIndex >= 0 && playlist.TrackCount > 0;
       var queue = _controller.Queue;
       bool queued = Utilities.IsValid(queue) && queue.TrackCount > 0;
-      SetPressable(_playButton, !stopped && !_controller.IsStarting);
+      SetPressable(_playButton, _controller.CanControl);
       SetPressable(_stopButton, !stopped || _controller.IsError || _controller.IsStarting);
       SetPressable(_backwardButton, inPlaylist);
       SetPressable(_forwardButton, inPlaylist || queued);
@@ -826,7 +826,7 @@ namespace Yamadev.YamaStream.UI
 
     public void Play()
     {
-      if (_controller.IsStarting) return;
+      if (!_controller.CanControl) return;
       if (!InvokeBeforeEvent("BeforeUserPlayTrack"))
       {
         UpdateUI();
@@ -839,7 +839,7 @@ namespace Yamadev.YamaStream.UI
 
     public void Pause()
     {
-      if (_controller.IsStarting) return;
+      if (!_controller.CanControl) return;
       if (!InvokeBeforeEvent("BeforeUserPauseVideo"))
       {
         UpdateUI();
@@ -867,7 +867,7 @@ namespace Yamadev.YamaStream.UI
     public void SetTime()
     {
       _progressDrag = false;
-      if (!_progressSlider || _controller.Stopped || _controller.IsStarting) return;
+      if (!_progressSlider || !_controller.CanControl) return;
       if (!InvokeBeforeEvent("BeforeUserSetTime"))
       {
         UpdateUI();
@@ -880,7 +880,7 @@ namespace Yamadev.YamaStream.UI
 
     public void SetTimeByHelper()
     {
-      if (!_progressSliderHelper || _controller.IsStarting) return;
+      if (!_progressSliderHelper || !_controller.CanControl) return;
       if (!InvokeBeforeEvent("BeforeUserSetTime"))
       {
         UpdateUI();
@@ -954,6 +954,14 @@ namespace Yamadev.YamaStream.UI
         _controller.TakeOwnership();
         RepeatUtils.TurnOff(repeat);
         _controller.Repeat = RepeatUtils.GetPackedData(repeat);
+        return;
+      }
+
+      // A range is worked out from the video's length, which one still
+      // loading does not have: 0 to 0 would hold everyone at the start.
+      if (!_controller.CanControl)
+      {
+        UpdateUI();
         return;
       }
 

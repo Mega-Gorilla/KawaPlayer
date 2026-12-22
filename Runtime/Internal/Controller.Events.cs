@@ -80,9 +80,15 @@ namespace Yamadev.YamaStream
       PrintLog($"{_handler.Type.GetString()}: Video stop.");
     }
 
-    // Retry and ReSync intervals run from the actual native load, which
-    // may be later than the selection when another URL was still resolving.
-    public override void BeforeDeferredVideoLoad() => _lastLoadTime = Time.time;
+    // A load really begins, which may be later than the selection when another
+    // URL was still resolving. Retry and ReSync intervals run from here. It
+    // takes the speed and resolution as they are, so the reload that waited
+    // for the load before it to be ready is no longer needed.
+    public override void BeforeVideoLoad()
+    {
+      _lastLoadTime = Time.time;
+      _reloadAfterLoad = false;
+    }
 
     public override void AfterVideoReady()
     {
@@ -199,6 +205,11 @@ namespace Yamadev.YamaStream
       RecordErrorRetry();
       if (!RetryWaiting && IsStarting && Networking.IsOwner(gameObject))
         EndFailedStart();
+      NotifyError(videoError);
+    }
+
+    private void NotifyError(VideoError videoError)
+    {
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
@@ -310,8 +321,16 @@ namespace Yamadev.YamaStream
     {
       if (!IsStarting || !Networking.IsOwner(gameObject)) return;
       if (RetryWaiting) return;
-      if (IsError) EndFailedStart();
-      else ApplySyncedState();
+      if (!IsError)
+      {
+        ApplySyncedState();
+        return;
+      }
+      // Its video had failed while the start was still someone else's to give.
+      // Told once more, now that all have stopped, the listeners stop too, and
+      // the error stays on the screen.
+      EndFailedStart();
+      NotifyError(GetVideoError(0));
     }
   }
 }

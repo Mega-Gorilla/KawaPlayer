@@ -88,8 +88,29 @@ namespace Yamadev.YamaStream
     private void UpdateSyncedVideoTime(float time)
     {
       _syncedVideoTime = Mathf.Clamp(time - _localDelay, 0f, Duration);
+      _syncedServerTimeMs = SharedClockNow();
+    }
+
+    // Before the speed changes: the time shared so far ran at the old one. An
+    // owner whose own video is still loading, or failed, has no place to
+    // read, and moves the shared time on instead.
+    private void CloseSyncedVideoTime()
+    {
+      if (CanControl)
+      {
+        UpdateSyncedVideoTime(VideoTime);
+        return;
+      }
+      if (!HasSyncedVideoTime || SyncedState != PlayerState.Playing) return;
+      _syncedVideoTime += SecondsSinceSyncedVideoTime() * _speed;
+      _syncedServerTimeMs = SharedClockNow();
+    }
+
+    // 0 means that there is no shared time.
+    private int SharedClockNow()
+    {
       int now = Networking.GetServerTimeInMilliseconds();
-      _syncedServerTimeMs = now == 0 ? 1 : now;
+      return now == 0 ? 1 : now;
     }
 
     private void ResetSyncedVideoTime()
@@ -188,14 +209,21 @@ namespace Yamadev.YamaStream
         if (Utilities.IsValid(listener)) listener.AfterTrackSynced();
       }
 
-      bool trackChanged = _trackVersion != _appliedTrackVersion;
+      // The URL and the player as well: two selections made in the same
+      // millisecond can still have the same version (NextTrackVersion keeps
+      // seven bits of the player's number). No URL here means that this
+      // player stopped its own video, which stays stopped until the next track.
+      bool handlerChanged = _videoPlayerHandlers[handlerIndex] != Handler;
+      string currentUrl = TrackUtils.GetUrl(Track).Get();
+      bool otherTrack = !string.IsNullOrEmpty(currentUrl)
+        && (handlerChanged || TrackUtils.GetUrl(track).Get() != currentUrl);
+      bool trackChanged = _trackVersion != _appliedTrackVersion || otherTrack;
       _appliedTrackVersion = _trackVersion;
 
       // Switching the player tells the listeners; the same player now chosen,
       // or now switched to by a track, has to be told on its own.
       bool fromTrackChanged = _handlerFromTrack != _appliedHandlerFromTrack;
       _appliedHandlerFromTrack = _handlerFromTrack;
-      bool handlerChanged = _videoPlayerHandlers[handlerIndex] != Handler;
       SwitchToHandlerIndex(handlerIndex);
       if (fromTrackChanged && !handlerChanged) NotifyPlayerHandlerChanged();
       if (SyncedState != PlayerState.Idle && trackChanged)

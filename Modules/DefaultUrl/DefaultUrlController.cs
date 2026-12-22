@@ -42,7 +42,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     {
       if (_controller == null || _playlistLoader == null) return null;
       if (!Utilities.IsValid(url) || string.IsNullOrEmpty(url.Get())) return null;
-      if (!_controller.Stopped) return null;
+      if (!_controller.CanAutoStart) return null;
       if (!_playlistLoader.IsOwnPlaylistUrl(url.Get())) return null;
       // IsLoading is this player's own download. It says the save loads
       // nothing only where the load would run: on the master, or on every
@@ -76,7 +76,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
 
       if (!Utilities.IsValid(_defaultUrl)) return;
       if (string.IsNullOrEmpty(_defaultUrl.Get())) return;
-      if (!_controller.Stopped) return;
+      if (!_controller.CanAutoStart) return;
 
       // Strict playlist-URL check (issue #82). When the loader is absent,
       // classify with the default VHub host and an empty pool: any

@@ -42,6 +42,14 @@ namespace Yamadev.YamaStream
     // (measured 2026-12). What has no answer after this long is opening, which
     // Stop does end, so another load can no longer be mistaken for it.
     private const float ANSWER_LIMIT = 30f;
+    // Between that stop and the next load: an answer the old one still gave
+    // as it was stopped comes while no load is in flight, and is ignored.
+    private const float SETTLE_TIME = 0.5f;
+    // VRChat turns some loads away within the call that asks for them
+    // (RateLimited). That error is told a frame later, as every other answer
+    // comes, once those who asked have heard that the load began (#361).
+    private bool _asking;
+    private int _refusal;
 
     private void Start()
     {
@@ -217,6 +225,9 @@ namespace Yamadev.YamaStream
       if (!Utilities.IsValid(_baseVideoPlayer)) return;
 
       _baseVideoPlayer.PlayURL(url);
+      _loadInFlight = true;
+      _inFlightUrl = url.Get();
+      _loadStartedAt = UnityEngine.Time.time;
       _loadedUrl = url;
       _stopped = false;
       _loading = true;
@@ -238,23 +249,37 @@ namespace Yamadev.YamaStream
 
     private void BeginLoad()
     {
-      // Report a rejected embed code after the load has been recorded (#361).
-      if (UrlUtils.IsVimeoEmbedCode(_loadedUrl.Get()))
-      {
-        SendCustomEventDelayedFrames(nameof(_RefuseUrl), 1);
-        return;
-      }
+      if (Utilities.IsValid(_listener)) _listener.BeforeVideoLoad();
       _loadInFlight = true;
       _inFlightUrl = _loadedUrl.Get();
       _loadStartedAt = UnityEngine.Time.time;
+      // No player can play an embed code, so VRChat is not asked (#361).
+      if (UrlUtils.IsVimeoEmbedCode(_inFlightUrl))
+      {
+        Refuse(VideoError.InvalidURL);
+        return;
+      }
+      _asking = true;
       _baseVideoPlayer.LoadURL(_loadedUrl);
+      _asking = false;
     }
+
+    private void Refuse(VideoError videoError)
+    {
+      _refusal = (int)videoError;
+      SendCustomEventDelayedFrames(nameof(_ReportRefusal), 1);
+    }
+
+    // The load is still in flight: nothing else answers it, and no other
+    // begins before it is answered.
+    public void _ReportRefusal() => OnVideoError((VideoError)_refusal);
 
     // Takes the answer to the load in flight, and says whether it is for a URL
     // no longer wanted. The one wanted then loads, 5.1 s after that one did.
     private bool IsAnswerForAnother()
     {
-      if (!_loadInFlight) return false;
+      // Left over from a load given up, while the one wanted has yet to begin.
+      if (!_loadInFlight) return _loading;
       _loadInFlight = false;
       if (!_loading || _inFlightUrl == _loadedUrl.Get()) return false;
       _baseVideoPlayer.Stop();
@@ -266,7 +291,6 @@ namespace Yamadev.YamaStream
     public void _LoadReplacement()
     {
       if (!_loading || _loadInFlight) return;
-      if (Utilities.IsValid(_listener)) _listener.BeforeDeferredVideoLoad();
       BeginLoad();
     }
 
@@ -278,14 +302,7 @@ namespace Yamadev.YamaStream
       if (!_loading || !_loadInFlight || UnityEngine.Time.time < _loadStartedAt + ANSWER_LIMIT - Controller.RETRY_TIME_MARGIN) return;
       _loadInFlight = false;
       _baseVideoPlayer.Stop();
-      _LoadReplacement();
-    }
-
-    // Only if the embed code is still what is loading: it may have been stopped,
-    // or another URL loaded, in the frame it waited.
-    public void _RefuseUrl()
-    {
-      if (_loading && !_loadInFlight && Utilities.IsValid(_loadedUrl) && UrlUtils.IsVimeoEmbedCode(_loadedUrl.Get())) OnVideoError(VideoError.InvalidURL);
+      SendCustomEventDelayedSeconds(nameof(_LoadReplacement), SETTLE_TIME);
     }
 
     public override void Play()
@@ -387,6 +404,11 @@ namespace Yamadev.YamaStream
 
     public override void OnVideoError(VideoError videoError)
     {
+      if (_asking)
+      {
+        Refuse(videoError);
+        return;
+      }
       if (IsAnswerForAnother() || _stopped) return;
       _loading = false;
       _stopped = true;
