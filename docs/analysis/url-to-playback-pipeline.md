@@ -189,17 +189,16 @@ LoadTrack(track, isReload = false)
 #### BaseVideoPlayerHandler (動画再生)
 
 ```csharp
-// BaseVideoPlayerHandler.cs:252-266
+// BaseVideoPlayerHandler.cs
 LoadUrl(url)
     │
-    ├── UseFallbackHandler の場合:
-    │   └── _fallbackHandler.LoadUrl(url)   フォールバックに委譲
+    ├── BeginLoad(url)                      URLを渡す前に、読み込み中にする
+    │   ├── _loadedUrl = url
+    │   ├── _stopped = false
+    │   ├── _loading = true
+    │   └── _isError = false
     │
-    ├── _baseVideoPlayer.LoadURL(url)       VRChat SDK API呼び出し
-    ├── _loadedUrl = url
-    ├── _stopped = false
-    ├── _loading = true
-    └── _isError = false
+    └── _baseVideoPlayer.LoadURL(url)       VRChat SDK API呼び出し
 
     [VRChat SDK 内部処理]
     ├── URL解決 (YouTube → ストリームURL変換)
@@ -594,8 +593,7 @@ PlayerHandler (abstract)                     PlayerHandler.cs
 ├── PlayUrl(url)  / LoadUrl(url)             Play即時 / Load後Play
 ├── Play() / Pause() / Stop()
 ├── Time, Duration, IsPlaying, IsLive...
-├── FallbackHandler                          フォールバック先
-└── UseFallbackHandler                       フォールバック有効フラグ
+└── FallbackHandler                          フォールバック先
     │
     ├── BaseVideoPlayerHandler (sealed)      BaseVideoPlayerHandler.cs
     │   ├── _baseVideoPlayer (BaseVRCVideoPlayer)
@@ -620,15 +618,14 @@ YamaPlayer は `LoadUrl` を使い、再生制御を Controller に集約して�
 
 ### フォールバックハンドラー
 
-AVPro と Unity のハンドラーは、互いを `_fallbackHandler` に持つ。
+AVPro と Unity のハンドラーは、互いを `_fallbackHandler` に持つ。どちらを使うかはハンドラーではなく Controller が決め、読み込みも再生も `ActiveHandler` に対して行う。
 
 ```
-AVProHandler (primary)
+Controller.SetUseFallback(true / false)      (Controller.cs)
     │
-    ├── _fallbackHandler = UnityHandler
-    │
-    └── UseFallbackHandler = true のあいだ、全操作を _fallbackHandler に委譲
-        └── LoadUrl(url) → UnityHandler.LoadUrl(url)
+    └── ActiveHandler
+        ├── _useFallback = true  → Handler.FallbackHandler
+        └── _useFallback = false → Handler
 ```
 
 いつ切り替え、いつ戻すかは、[再生の同期](playback-sync.md#エラーとリトライ) の「フォールバック」にある。
