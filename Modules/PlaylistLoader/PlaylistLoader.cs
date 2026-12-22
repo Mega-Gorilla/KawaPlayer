@@ -573,7 +573,6 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
           && !PlaylistUrlUtils.IsResolveUrl(slot.SourceUrl.Get()))
         sourceUrl = slot.SourceUrl;
 
-      _controller.TakeOwnership();
       slot.Fill(sourceUrl, sourceKey, playlistName, tracks, NextSequence(), addedOrder);
 
       // 自動再生仕様:
@@ -591,6 +590,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       bool mayStart = _feedbackUi == null ? _controller.CanAutoStart : _controller.IsIdle;
       if (_playWhenStopped && mayStart)
       {
+        _controller.TakeOwnership();
         if (_controller.ShufflePlay) _controller.PlayRandomTrack(slot.Playlist);
         else _controller.PlayTrack(slot.Playlist, 0);
       }

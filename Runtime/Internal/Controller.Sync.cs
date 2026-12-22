@@ -26,7 +26,12 @@ namespace Yamadev.YamaStream
     [UdonSynced] private int _syncedServerTimeMs = 0;
     // Which selection of a track this is; only compared for being the same.
     [UdonSynced] private int _trackVersion = 0;
+    // The track last taken from what is shared, or shared from here. Not what
+    // plays here: a player may have stopped that, which stays stopped until
+    // the next track.
     private int _appliedTrackVersion = 0;
+    private string _appliedUrl = string.Empty;
+    private int _appliedHandlerIndex = 0;
     private float _lastSync = 0;
     // Where the video was at the last check, or where it was sent by a seek.
     private float _lastCheckedVideoTime = -1f;
@@ -172,11 +177,34 @@ namespace Yamadev.YamaStream
       EnsureVideoTime();
     }
 
+    // What is shared changes only when the owner selects a track or stops,
+    // not with what plays here: whoever takes the owner's place, for whatever
+    // reason, passes on the track that everyone has.
+    private void ShareTrack(object[] track)
+    {
+      _title = TrackUtils.GetTitle(track);
+      _url = TrackUtils.GetUrl(track);
+      _trackExtension = TrackUtils.GetExtension(track);
+      MarkSharedTrackApplied();
+    }
+
+    private void MarkSharedTrackApplied()
+    {
+      _appliedTrackVersion = _trackVersion;
+      _appliedUrl = SharedUrl;
+      _appliedHandlerIndex = _handlerIndex;
+    }
+
+    private string SharedUrl => Utilities.IsValid(_url) ? _url.Get() : string.Empty;
+
+    private bool HasSharedTrack => !string.IsNullOrEmpty(SharedUrl);
+
+    private bool IsSharedTrackHere => TrackUtils.GetUrl(Track).Get() == SharedUrl;
+
+    // A title can be found after its track was shared.
     public override void OnPreSerialization()
     {
-      _title = TrackUtils.GetTitle(Track);
-      _url = TrackUtils.GetUrl(Track);
-      _trackExtension = TrackUtils.GetExtension(Track);
+      if (HasSharedTrack && IsSharedTrackHere) _title = TrackUtils.GetTitle(Track);
     }
 
     // The player the owner shares, or the one in use when the shared index
@@ -211,22 +239,19 @@ namespace Yamadev.YamaStream
 
       // The URL and the player as well: two selections made in the same
       // millisecond can still have the same version (NextTrackVersion keeps
-      // seven bits of the player's number). No URL here means that this
-      // player stopped its own video, which stays stopped until the next track.
-      bool handlerChanged = _videoPlayerHandlers[handlerIndex] != Handler;
-      string currentUrl = TrackUtils.GetUrl(Track).Get();
-      bool otherTrack = !string.IsNullOrEmpty(currentUrl)
-        && (handlerChanged || TrackUtils.GetUrl(track).Get() != currentUrl);
-      bool trackChanged = _trackVersion != _appliedTrackVersion || otherTrack;
-      _appliedTrackVersion = _trackVersion;
+      // seven bits of the player's number).
+      bool trackChanged = _trackVersion != _appliedTrackVersion
+        || SharedUrl != _appliedUrl || _handlerIndex != _appliedHandlerIndex;
+      MarkSharedTrackApplied();
 
       // Switching the player tells the listeners; the same player now chosen,
       // or now switched to by a track, has to be told on its own.
+      bool handlerChanged = _videoPlayerHandlers[handlerIndex] != Handler;
       bool fromTrackChanged = _handlerFromTrack != _appliedHandlerFromTrack;
       _appliedHandlerFromTrack = _handlerFromTrack;
       SwitchToHandlerIndex(handlerIndex);
       if (fromTrackChanged && !handlerChanged) NotifyPlayerHandlerChanged();
-      if (SyncedState != PlayerState.Idle && trackChanged)
+      if (SyncedState != PlayerState.Idle && trackChanged && HasSharedTrack)
       {
         LoadTrackLocal(track, false);
       }

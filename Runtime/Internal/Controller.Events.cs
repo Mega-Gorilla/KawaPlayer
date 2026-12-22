@@ -54,6 +54,9 @@ namespace Yamadev.YamaStream
       {
         _repeat = 0;
         SetUseFallback(false);
+        // The track's own player still holds the error that the fallback
+        // took over from.
+        if (Handler.IsError) Handler.Stop();
 
         if (Networking.IsOwner(gameObject) && !_isLocal)
         {
@@ -62,6 +65,7 @@ namespace Yamadev.YamaStream
             _history.AddTrack(Track);
           }
           Track = TrackUtils.CreateEmptyTrack();
+          ShareTrack(Track);
           ResetSyncedVideoTime();
           RequestSerialization();
         }
@@ -291,6 +295,7 @@ namespace Yamadev.YamaStream
     private void EndFailedStart()
     {
       _syncedState = (byte)PlayerState.Idle;
+      ShareTrack(TrackUtils.CreateEmptyTrack());
       RequestSerialization();
     }
 
@@ -321,6 +326,13 @@ namespace Yamadev.YamaStream
     {
       if (!IsStarting || !Networking.IsOwner(gameObject)) return;
       if (RetryWaiting) return;
+      // Stopped here, or playing something of its own: the start is this
+      // player's to give now, and it needs the video that everyone waits for.
+      if (!IsSharedTrackHere)
+      {
+        RequestReload();
+        return;
+      }
       if (!IsError)
       {
         ApplySyncedState();

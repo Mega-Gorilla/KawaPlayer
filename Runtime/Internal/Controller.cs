@@ -365,9 +365,16 @@ namespace Yamadev.YamaStream
     {
       _autoForward = false;
       _reloading = false;
-      if (Stopped && !IsError && !IsStarting && !force) return;
-      _syncedState = (byte)PlayerState.Idle;
-      ClearPlaylistIndexes();
+      bool share = _isLocal || Networking.IsOwner(gameObject);
+      if (Stopped && !IsError && !RetryWaiting && (!share || SyncedState == PlayerState.Idle) && !force) return;
+      // A player who stops without taking the owner's place stops only what
+      // plays here. What is shared stays as it came, or it would go out as
+      // stopped when they later take that place for something else.
+      if (share || !HasSharedTrack)
+      {
+        _syncedState = (byte)PlayerState.Idle;
+        ClearPlaylistIndexes();
+      }
       StopAndReport();
     }
 
@@ -376,6 +383,7 @@ namespace Yamadev.YamaStream
     // same, or everyone else would wait for a start that never comes.
     private void StopAndReport()
     {
+      _reloading = false;
       _stopReported = false;
       StopLocal();
       if (!_stopReported) AfterVideoStopped();
@@ -461,30 +469,18 @@ namespace Yamadev.YamaStream
       ReloadNow();
     }
 
-    // A non-owner reloads the track it was sent. The owner, and a local
-    // player, reload their own: what the owner shares is made from it only
-    // when sent, so the synced copy can lag behind, and is empty when local.
-    // The player stays as it is (the synced one for a non-owner), so a reload
+    // Reloads the track that is shared, on the player it is shared for,
+    // whatever this player had here. A local player reloads its own. A reload
     // never changes what is shared.
     private void ReloadNow()
     {
       _errorRetryCount = 0;
 
-      object[] track;
-      int handlerIndex;
-      if (Networking.IsOwner(gameObject) || _isLocal)
-      {
-        track = Track;
-        handlerIndex = Array.IndexOf(_videoPlayerHandlers, Handler);
-      }
-      else
-      {
-        handlerIndex = SyncedHandlerIndex();
-        track = BuildSyncedTrack(handlerIndex);
-        Track = track;
-      }
-      VRCUrl url = TrackUtils.GetUrl(track);
-      if (!Utilities.IsValid(url) || string.IsNullOrEmpty(url.Get())) return;
+      if (!_isLocal && !HasSharedTrack) return;
+      int handlerIndex = _isLocal ? Array.IndexOf(_videoPlayerHandlers, Handler) : SyncedHandlerIndex();
+      if (!_isLocal && !IsSharedTrackHere) Track = BuildSyncedTrack(handlerIndex);
+      object[] track = Track;
+      if (string.IsNullOrEmpty(TrackUtils.GetUrl(track).Get())) return;
 
       // Marked as a reload before anything stops: the fallback player, or the
       // one switched from, reports a stop, which otherwise reads as the owner
@@ -703,11 +699,15 @@ namespace Yamadev.YamaStream
       if (share)
       {
         _trackVersion = NextTrackVersion();
-        _appliedTrackVersion = _trackVersion;
         ResetSyncedVideoTime();
       }
       LoadTrackLocal(track, false);
-      if (share) RequestSerialization();
+      // Not before: loading stops what played, which shares the stop.
+      if (share)
+      {
+        ShareTrack(Track);
+        RequestSerialization();
+      }
     }
 
     private void LoadTrackLocal(object[] track, bool isReload)

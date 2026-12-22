@@ -13,6 +13,10 @@ namespace Yamadev.YamaStream
   // stays untouched and every existing playlist code path (UI listing,
   // PlayTrack, Forward's wrap-around) works on a filled slot unchanged.
   //
+  // Whoever writes a slot owns the slot, and nothing else: what plays, and
+  // whose start everyone waits for, is not theirs to take for a change of the
+  // list (#391).
+  //
   // Deliberately generic: it knows nothing about VHub or the redirect pool.
   // A module (PlaylistLoader) decides what goes in, the same way UIController
   // holds a generic _urlInterceptor slot that a module wires up.
@@ -112,10 +116,7 @@ namespace Yamadev.YamaStream
       _addedOrder = addedOrder;
       _tracks = tracks == null ? new object[0][] : tracks;
 
-      if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal)
-      {
-        RequestSerialization();
-      }
+      if (!_controller.IsLocal) RequestSerialization();
       ApplyLocal();
     }
 
@@ -136,10 +137,7 @@ namespace Yamadev.YamaStream
       _addedOrder = 0;
       _tracks = new object[0][];
 
-      if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal)
-      {
-        RequestSerialization();
-      }
+      if (!_controller.IsLocal) RequestSerialization();
       ApplyLocal();
     }
 
@@ -149,6 +147,7 @@ namespace Yamadev.YamaStream
     private void ApplyLocal()
     {
       _playlist.SetTracks(_playlistName, _tracks);
+      if (IsEmpty) _controller.LeavePlaylist(_playlist);
       _controller.SendCustomVideoEvent(nameof(AfterPlaylistsUpdated));
     }
 
@@ -224,20 +223,6 @@ namespace Yamadev.YamaStream
         return;
       }
       PrintLog($"Synced playlist '{_playlistName}': {_tracks.Length} tracks, {result.byteCount} bytes.");
-    }
-
-    public override void TakeOwnership()
-    {
-      base.TakeOwnership();
-      if (Utilities.IsValid(_controller)) _controller.TakeOwnership();
-    }
-
-    public override void AfterOwnerChanged()
-    {
-      if (Utilities.IsValid(_controller) && Networking.IsOwner(_controller.gameObject))
-      {
-        TakeOwnership();
-      }
     }
   }
 }

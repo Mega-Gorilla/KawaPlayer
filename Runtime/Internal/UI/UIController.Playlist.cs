@@ -477,22 +477,12 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       // Deleting the playlist that is playing leaves the current video
       // alone: stopping someone else playback as a side effect of a list
-      // edit would be worse than the list going away. Dropping the indexes
-      // makes Forward() return early, so playback simply does not advance
-      // when the video ends.
+      // edit would be worse than the list going away. Its place in the
+      // list is dropped (Controller.LeavePlaylist), so playback simply does
+      // not advance when the video ends.
       //
-      // ClearPlaylistIndexes only writes the synced fields. Without pushing
-      // them, everyone else keeps the old indexes, and once this slot is
-      // refilled they would advance into a playlist nobody queued.
-      if (_controller.ActivePlaylistIndex == index)
-      {
-        _controller.ClearPlaylistIndexes();
-        if (!_controller.IsLocal) _controller.SyncVariables();
-      }
-
       // Clear() raises AfterPlaylistsUpdated on every listener, on every
       // client, and that is what drops the selection here and elsewhere.
       slot.Clear();

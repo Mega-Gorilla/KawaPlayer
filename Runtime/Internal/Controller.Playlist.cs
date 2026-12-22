@@ -59,6 +59,17 @@ namespace Yamadev.YamaStream
       _playingTrackIndex = -1;
     }
 
+    // A playlist was emptied, by whomever: the video goes on, but its place
+    // in the list is gone, and a list put in there later is not the one to go
+    // on with. Everyone forgets the place, so that whoever is or becomes the
+    // owner shares none; nobody has to take the owner's place for it.
+    public void LeavePlaylist(Playlist playlist)
+    {
+      if (ActivePlaylist != playlist) return;
+      ClearPlaylistIndexes();
+      if (Networking.IsOwner(gameObject) && !_isLocal) RequestSerialization();
+    }
+
     private void ReadPlaylists()
     {
       _playlists = GetComponentsInChildren<Playlist>();

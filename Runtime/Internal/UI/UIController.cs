@@ -418,7 +418,8 @@ namespace Yamadev.YamaStream.UI
 
     // The bar's other buttons follow the same rule, pressable only when
     // pressing would do anything (#258 P5b): play and stop do nothing while
-    // stopped (stop still clears an error), back needs a place in a playlist,
+    // stopped (stop still clears an error, and stops the others for one whose
+    // own screen has nothing), back needs a place in a playlist,
     // and next a place or a track in the queue. While stopped, the URL field
     // is the main action and shows its filled ground (its child Emphasis).
     private void UpdateControlsView()
@@ -429,7 +430,7 @@ namespace Yamadev.YamaStream.UI
       var queue = _controller.Queue;
       bool queued = Utilities.IsValid(queue) && queue.TrackCount > 0;
       SetPressable(_playButton, _controller.CanControl);
-      SetPressable(_stopButton, !stopped || _controller.IsError || _controller.IsStarting);
+      SetPressable(_stopButton, !stopped || _controller.IsError || _controller.SyncedState != PlayerState.Idle);
       SetPressable(_backwardButton, inPlaylist);
       SetPressable(_forwardButton, inPlaylist || queued);
       if (Utilities.IsValid(_urlInputField))

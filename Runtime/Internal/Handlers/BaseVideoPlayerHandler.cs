@@ -45,6 +45,7 @@ namespace Yamadev.YamaStream
     // Between that stop and the next load: an answer the old one still gave
     // as it was stopped comes while no load is in flight, and is ignored.
     private const float SETTLE_TIME = 0.5f;
+    private float _settledAt;
     // VRChat turns some loads away within the call that asks for them
     // (RateLimited). That error is told a frame later, as every other answer
     // comes, once those who asked have heard that the load began (#361).
@@ -243,8 +244,10 @@ namespace Yamadev.YamaStream
       _loading = true;
       _isError = false;
       _hasStarted = false;
-      if (!_loadInFlight) BeginLoad();
-      else SendCustomEventDelayedSeconds(nameof(_ReplaceUnansweredLoad), Mathf.Max(0f, _loadStartedAt + ANSWER_LIMIT - UnityEngine.Time.time));
+      if (_loadInFlight) SendCustomEventDelayedSeconds(nameof(_ReplaceUnansweredLoad), Mathf.Max(0f, _loadStartedAt + ANSWER_LIMIT - UnityEngine.Time.time));
+      // Until then the load that follows the stop is still to come, and takes
+      // this URL.
+      else if (UnityEngine.Time.time >= _settledAt) BeginLoad();
     }
 
     private void BeginLoad()
@@ -302,6 +305,7 @@ namespace Yamadev.YamaStream
       if (!_loading || !_loadInFlight || UnityEngine.Time.time < _loadStartedAt + ANSWER_LIMIT - Controller.RETRY_TIME_MARGIN) return;
       _loadInFlight = false;
       _baseVideoPlayer.Stop();
+      _settledAt = UnityEngine.Time.time + SETTLE_TIME;
       SendCustomEventDelayedSeconds(nameof(_LoadReplacement), SETTLE_TIME);
     }
 

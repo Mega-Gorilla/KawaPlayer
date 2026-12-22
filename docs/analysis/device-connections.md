@@ -164,7 +164,7 @@ Udon の `Start` で、各部品が自分を相手のリストに足す。リス
 
 ### 4.1 命令（E1）
 
-UI やモジュールは、`Controller` の public メソッドを直接呼ぶ。同期する操作は、呼ぶ前に `Controller.TakeOwnership()` でオーナーになる。
+UI やモジュールは、`Controller` の public メソッドを直接呼ぶ。同期する操作は、呼ぶ前に `Controller.TakeOwnership()` でオーナーになる。オーナーになるだけでは、共有の曲と状態は変わらない（[playback-sync.md](playback-sync.md) の「オーナーが替わるとき」）。
 
 **表 7** `Controller` の public メンバーの分類（代表的なもの）
 
@@ -361,7 +361,7 @@ E3 の `SendCustomVideoEvent(名前)` は、リスナー全員に `SendCustomEve
 | `Controller` | `Manual` | 再生の状態・曲・位置と時刻・速度など（[playback-sync.md](playback-sync.md)） |
 | `QueueList` | `Manual` | キューの曲（プレーヤーの種類・題・URL・拡張データ）。受け取ると曲を組み立て直し、`AfterQueueUpdated` を配る |
 | `HistoryList` | `Manual` | 履歴の曲（同じ形）。受け取ると `AfterHistoryUpdated` を配る |
-| `DynamicPlaylist` | `Manual` | 読み込んだプレイリストの枠の中身 |
+| `DynamicPlaylist` | `Manual` | 読み込んだプレイリストの枠の中身。書き換える人が枠のオーナーになり、`Controller` のオーナーは替わらない |
 | `TabletScreen` | `Manual` | 開いているアプリ、画像の URL と一覧、画像を見ているか |
 | `TabletVisitorRecorder` | `Manual` | 訪問者の記録（ワールドに 1 つ） |
 | `TabletPickup` | `NoVariableSync` | 変数は無し。位置は `VRCObjectSync`（持てる・同期を選んだとき） |

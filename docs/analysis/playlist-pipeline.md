@@ -547,6 +547,8 @@ public override void AfterOwnerChanged()
 
 Controller のオーナーシップが移転すると、`OnOwnershipTransferred` → `AfterOwnerChanged` イベントを通じて QueueList / HistoryList も追随してオーナーシップを取得する。設計意図として Controller, QueueList, HistoryList は同一オーナーになるよう同期されるが、これは不変条件ではなくイベント駆動の追随取得である (`Controller.Events.cs:247-255`)。
 
+読み込んだプレイリストの枠 (`DynamicPlaylist`) は追随しない。書き換える人がその枠のオーナーにだけなり、Controller のオーナーは替わらない (#391)。
+
 ---
 
 ## 完全なプレイリストパイプライン図
