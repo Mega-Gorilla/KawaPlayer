@@ -324,7 +324,7 @@ private void Update()
 
 出ているあいだも、毎フレーム Controller は読まない。止まっているか・読み込み中か・ライブか・画像か・長さと、時刻を読む動画プレイヤーは、動画の状態が変わる知らせのときだけ読んで覚えておく（`ReadPlaybackState`。`UpdateUI` と、それを通らないエラーと再試行から）。毎フレーム変わる時刻は、動画プレイヤー（`BaseVRCVideoPlayer.GetTime()`）から直接読む。Udon の外の呼び出しなので、ごみが出ない。再生バーが常に出ている Controller Bar も、これで毎フレームのごみが 0 になった。ReSync を押せるかは、知らせのときと、出ているあいだ 1 秒に 1 回だけ確かめる（読み込み中の 15 秒の待ちは知らせなしに終わるため）。シークの吹き出しの時刻は、吹き出しが出ている（指している）ときだけ読む。
 
-エラーの文だけは、Controller の状態ではなく届いたイベント（`AfterVideoErrorOccurred` のエラーの種類）から描く。予備のプレイヤーに切り替えたあとは、使っているプレイヤーがエラーでないこともあり、描くときの状態からは決められない。そのため、エラーが届いたときは、それより前の予約をその場で済ませてからエラーを描く。Update に残すと、読み込み中の文がエラーの上に戻っていた（#357 のレビュー F1）。
+エラーと再試行の表示も、届いたイベントではなく、描くときの Controller の状態から決める（`UpdateStatusView`、#384）。エラーが残っている（`ErrorStays`）、再試行を待っている（`RetryWaiting`）、読み込み中（`IsLoading`）の順に見て、エラーの種類は最後に記録したもの（`GetVideoError(0)`）を使う。`AfterVideoErrorOccurred` と `AfterVideoRetry` は、描き直すきっかけでしかない（`RedrawStatus`）。Controller は知らせる前に状態を決めるので、曲の切り替えで予約した `UpdateUI()` があとから走っても、同じ表示になる。
 
 **BaseVideoPlayerHandler.Update()** (BaseVideoPlayerHandler.cs):
 ```
@@ -424,48 +424,27 @@ EnsureVideoTime():
 OnVideoError(videoError)
     │
     ▼
-Controller.AfterVideoErrorOccurred()         (Controller.Events.cs:157-168)
-    │
-    └── HandleErrorRetry(videoError)         (Controller.Events.cs:170-216)
-        │
-        ├── AccessDenied → リトライなし、即終了 (return)
-        ├── InvalidURL   → リトライなし、即終了 (return)
-        │
-        ├── PlayerError:
-        │   └── フォールバック判定:
-        │       _useFallbackAfterErrors > 0 かつ
-        │       _errorRetryCount == _useFallbackAfterErrors - 1 の場合:
-        │         → Handler.UseFallbackHandler = true
-        │           (例: AVPro → Unity に自動切替)
-        │       それ以外:
-        │         → Handler.UseFallbackHandler = false
-        │   └── (break → 下のリトライ処理へ進む)
-        │
-        ├── RateLimited / Unknown / その他:
-        │   └── フォールバック判定なし、直接リトライ処理へ
-        │       (switch文の default: break で通過)
-        │
-        └── [共通リトライ処理] (AccessDenied/InvalidURL以外が到達)
-            │
-            ├── _errorRetryCount < _maxErrorRetry (デフォルト5):
-            │   ├── カウンタ増加
-            │   ├── 安全間隔: SAFETY_RETRY_INTERVAL = 5.1秒
-            │   └── ErrorRetry() をスケジュール
-            │
-            └── 最大リトライ超過:
-                └── リトライ停止、エラーログ出力
-```
+Controller.AfterVideoErrorOccurred()          (Controller.Events.cs)
+    ├── 共有の状態が止まっている → 無視して終わる
+    ├── RecordError()                         「詳細」に出すために記録
+    ├── HandleErrorRetry(videoError)
+    │   ├── AccessDenied / InvalidURL → 再試行しない
+    │   ├── 回数が残っている
+    │   │   ├── ChooseRetryPlayer()           試すプレイヤーを選ぶ
+    │   │   └── ErrorRetry() を予約           前の読み込みから 5.1 秒あける
+    │   └── 使い切った → 再試行しない
+    ├── 再試行がなければ、エラーを残す (ErrorStays)
+    └── AfterVideoErrorOccurred イベント発火
 
-**注意**: フォールバックハンドラーへの切替は `PlayerError` のときのみ発生する。`RateLimited` や `Unknown` ではフォールバック無しでリトライのみが行われる。
-
-**ErrorRetry()** (Controller.Events.cs:218-245):
-```
 ErrorRetry()
-    ├── トラックが変更されていたら → キャンセル
-    ├── 既に再生中 or URL無効 → キャンセル
-    └── Handler.LoadUrl(currentUrl) で再ロード
+    ├── 待つのをやめた、あとの再試行が予約されている → 何もしない
+    ├── 全員が止まった、曲が変わった → キャンセル
+    ├── 選んだプレイヤーがその曲を読めない → エラーを残して終わる
+    └── ActiveHandler.LoadTrack(Track) で再ロード（失敗したプレイヤーがまだ再生中でも読む）
         └── AfterVideoRetry イベント発火
 ```
+
+再試行の回数と間隔、エラーの種類ごとにどのプレイヤーで試すか、YouTube の例外は、[再生の同期](playback-sync.md#エラーとリトライ) にまとめてある。
 
 ---
 
@@ -641,19 +620,18 @@ YamaPlayer は `LoadUrl` を使い、再生制御を Controller に集約して�
 
 ### フォールバックハンドラー
 
-```
-例: AVPro → Unity へのフォールバック
+AVPro と Unity のハンドラーは、互いを `_fallbackHandler` に持つ。
 
+```
 AVProHandler (primary)
     │
     ├── _fallbackHandler = UnityHandler
     │
-    ├── PlayerError発生 (1回目, _useFallbackAfterErrors=1):
-    │   └── UseFallbackHandler = true
-    │       └── 以後全操作が _fallbackHandler に委譲
-    │
-    └── リトライ → UnityHandler.LoadUrl(url)
+    └── UseFallbackHandler = true のあいだ、全操作を _fallbackHandler に委譲
+        └── LoadUrl(url) → UnityHandler.LoadUrl(url)
 ```
+
+いつ切り替え、いつ戻すかは、[再生の同期](playback-sync.md#エラーとリトライ) の「フォールバック」にある。
 
 ---
 

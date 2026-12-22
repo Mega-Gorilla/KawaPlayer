@@ -68,7 +68,7 @@
   "settings.playback.maxRetry": "Max retry count",
   "settings.playback.maxRetry.tooltip": "Maximum number of retry attempts when video loading fails.",
   "settings.playback.fallbackAfterErrors": "Fallback after errors",
-  "settings.playback.fallbackAfterErrors.tooltip": "Switch to fallback player after this many errors. Set to 0 to disable.",
+  "settings.playback.fallbackAfterErrors.tooltip": "If the error with this number (counting every error that is retried) is a Player Error, the retry uses the other video player. Set to 0 to disable. YouTube videos are retried on AVPro only.",
   "settings.screen.targets": "Screen targets",
   "settings.screen.mainTextureProperty": "Main texture property name",
   "settings.screen.mainTextureProperty.tooltip": "Specify the shader property name to apply the video texture.",

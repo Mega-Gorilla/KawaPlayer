@@ -66,7 +66,7 @@
   "settings.playback.lowLatency.tooltip": "활성화하면 라이브 스트리밍 등에서 지연을 최소화합니다.",
   "settings.playback.maxRetry.tooltip": "영상 로드 실패 시 최대 재시도 횟수.",
   "settings.playback.fallbackAfterErrors": "폴백 플레이어 전환 오류 수",
-  "settings.playback.fallbackAfterErrors.tooltip": "지정된 횟수의 오류가 발생하면 폴백 플레이어로 전환합니다. 0으로 설정하면 비활성화됩니다.",
+  "settings.playback.fallbackAfterErrors.tooltip": "재시도하는 오류를 종류에 관계없이 이어서 세어 이 횟수째 오류가 Player Error이면 다른 동영상 플레이어로 바꿔 재시도합니다. 0으로 설정하면 비활성화됩니다. YouTube 동영상은 AVPro로만 재시도합니다.",
   "settings.screen.targets": "화면 대상",
   "settings.screen.mainTextureProperty": "메인 텍스처 속성 이름",
   "settings.screen.mainTextureProperty.tooltip": "영상 텍스처를 적용할 셰이더 속성 이름을 지정합니다.",

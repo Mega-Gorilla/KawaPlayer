@@ -330,12 +330,7 @@ namespace Yamadev.YamaStream.Editor
 
             rect.y += EditorGUIUtility.standardVerticalSpacing + EditorGUIUtility.singleLineHeight;
             string url = EditorGUI.TextField(rect, new GUIContent("Url"), track.url);
-            if (url != track.url)
-            {
-              track.url = url;
-              // It named the site of the URL there was.
-              track.provider = "";
-            }
+            if (url != (track.url ?? "")) _selectedPlaylist.SetTrackUrl(track, url);
 
             if (check.changed)
             {
