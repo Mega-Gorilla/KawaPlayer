@@ -408,7 +408,9 @@ namespace Yamadev.YamaStream
 
     // A load starting now takes the speed and resolution as they are, so a
     // reload waiting for the load before it to be ready is no longer needed:
-    // an error's retry would otherwise be loaded again once ready.
+    // an error's retry would otherwise be loaded again once ready. Called
+    // before the load: VRChat turns one away within the call that asks for it
+    // (RateLimited), and the retry made for that must be left waiting.
     private void MarkLoadStarted()
     {
       _startRequested = false;
@@ -715,8 +717,8 @@ namespace Yamadev.YamaStream
         _errorRetryCount = 0;
         Track = track;
       }
-      ActiveHandler.LoadTrack(track);
       MarkLoadStarted();
+      ActiveHandler.LoadTrack(track);
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
