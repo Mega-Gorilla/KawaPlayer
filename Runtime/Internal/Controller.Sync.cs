@@ -38,9 +38,7 @@ namespace Yamadev.YamaStream
     {
       if (SyncedState == PlayerState.Idle)
       {
-        if (Stopped && !IsError) return;
-        StopLocal();
-        if (IsError) AfterVideoStopped();
+        if (CanStop) EndVideo();
         return;
       }
       if (!ActiveHandler.IsReady) return;
@@ -76,6 +74,16 @@ namespace Yamadev.YamaStream
     private void UpdateSyncedVideoTime(float time)
     {
       _syncedVideoTime = Mathf.Clamp(time - _localDelay, 0f, Duration);
+      int now = Networking.GetServerTimeInMilliseconds();
+      _syncedServerTimeMs = now == 0 ? 1 : now;
+    }
+
+    // Moves the shared time on to now without this player's own place. While
+    // paused it stands still.
+    private void CarrySyncedVideoTime()
+    {
+      if (!HasSyncedVideoTime || SyncedState != PlayerState.Playing) return;
+      _syncedVideoTime += SecondsSinceSyncedVideoTime() * _speed;
       int now = Networking.GetServerTimeInMilliseconds();
       _syncedServerTimeMs = now == 0 ? 1 : now;
     }

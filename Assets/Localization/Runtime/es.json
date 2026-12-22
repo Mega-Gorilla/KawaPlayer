@@ -84,6 +84,7 @@
   "error.vimeoEmbedCode": "Un código de inserción no se puede reproducir tal cual.\nCopia la URL de abajo y vuelve a pegarla.",
   "site.niconico": "Niconico",
   "site.vimeo": "La URL de vimeo.com",
+  "site.vimeoName": "Vimeo",
   "site.tiktok": "TikTok",
   "site.dailymotion": "Dailymotion",
   "site.youku": "Youku",

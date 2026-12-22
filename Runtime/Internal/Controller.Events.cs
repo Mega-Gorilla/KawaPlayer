@@ -46,6 +46,8 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoStopped()
     {
+      _stopTold = true;
+      _errorStays = false;
       EndRetries();
 
       if (!_reloading)
@@ -178,9 +180,17 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoErrorOccurred(VideoError videoError)
     {
+      // An error of a load stopped meanwhile: nothing to show or load again.
+      if (SyncedState == PlayerState.Idle)
+      {
+        PrintLog($"{videoError} after the stop, ignored.");
+        return;
+      }
+
       RecordError(videoError);
 
       HandleErrorRetry(videoError);
+      _errorStays = !_retryWaiting;
       RecordErrorRetry();
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
@@ -192,8 +202,10 @@ namespace Yamadev.YamaStream
 
     private void HandleErrorRetry(VideoError videoError)
     {
-      // A reload that failed is retried as any load is, and shown as such.
+      // A reload that failed is retried as any load is, and shown as such,
+      // and one left to the try that failed is not told of the next.
       ClearReloadReason();
+      _mergedReloadReason = string.Empty;
 
       switch (videoError)
       {
@@ -207,13 +219,11 @@ namespace Yamadev.YamaStream
           EndRetries();
           _reloading = false;
           return;
-        case VideoError.PlayerError:
-          ChooseRetryPlayer();
-          break;
       }
 
       if (_errorRetryCount < _maxErrorRetry)
       {
+        ChooseRetryPlayer(videoError);
         _errorRetryCount++;
         _retryTargetTrack = Track;
 
@@ -233,22 +243,31 @@ namespace Yamadev.YamaStream
       }
     }
 
-    // The player the retry after a Player Error uses. A YouTube video is
-    // retried on AVPro only (issue #384): Unity reads YouTube at 360p and no
-    // live stream (#139, #166), so going over to it lost the quality a retry
-    // on AVPro gets back, and a live stream's try. One on Unity goes over to
-    // AVPro at its first error and stays there. Any other video goes over to
-    // the other player at the _useFallbackAfterErrors-th error, and back for
-    // the next.
-    private void ChooseRetryPlayer()
+    // The player a retry uses, chosen only when one is to come, so that an
+    // error that stays is on the player that failed. A YouTube video is
+    // retried on AVPro only (issue #384), whatever the error: Unity reads
+    // YouTube at 360p and no live stream (#139, #166), so going over to it
+    // lost the quality a retry on AVPro gets back, and a live stream's try.
+    // Any other video goes over to the other player at the
+    // _useFallbackAfterErrors-th error, and back for the next, after a Player
+    // Error; the other errors keep the player.
+    private void ChooseRetryPlayer(VideoError videoError)
+    {
+      bool useFallback;
+      if (TrackProviderUtils.IsYouTubeTrack(Track)) useFallback = GoesOverToAVPro(Track);
+      else if (videoError == VideoError.PlayerError) useFallback = _useFallbackAfterErrors > 0 && _errorRetryCount == _useFallbackAfterErrors - 1 && Utilities.IsValid(Handler.FallbackHandler);
+      else return;
+      if (useFallback && !_useFallback) PrintLog($"Switching to fallback handler: {Handler.FallbackHandler.Type.GetString()}");
+      SetUseFallback(useFallback);
+    }
+
+    // Whether the track is a YouTube video on Unity: once it has failed there
+    // it goes over to AVPro, its retries and a reload after them alike.
+    private bool GoesOverToAVPro(object[] track)
     {
       var fallback = Handler.FallbackHandler;
-      bool youTube = TrackProviderUtils.IsYouTubeTrack(Track);
-      bool useFallback = youTube
-        ? Handler.Type != VideoPlayerType.AVProVideoPlayer && Utilities.IsValid(fallback) && fallback.Type == VideoPlayerType.AVProVideoPlayer
-        : _useFallbackAfterErrors > 0 && _errorRetryCount == _useFallbackAfterErrors - 1 && Utilities.IsValid(fallback);
-      if (useFallback && !_useFallback) PrintLog($"Switching to fallback handler: {fallback.Type.GetString()}");
-      SetUseFallback(useFallback);
+      return Handler.Type != VideoPlayerType.AVProVideoPlayer && Utilities.IsValid(fallback)
+        && fallback.Type == VideoPlayerType.AVProVideoPlayer && TrackProviderUtils.IsYouTubeTrack(track);
     }
 
     // No retry waits or loads any more: the video got ready, stopped or
@@ -273,32 +292,35 @@ namespace Yamadev.YamaStream
       if (_retryEventsScheduled > 0 || !_retryWaiting) return;
       _retryWaiting = false;
 
-      if (_retryTargetTrack == null || !TrackUtils.Equals(_retryTargetTrack, Track))
+      if (SyncedState == PlayerState.Idle || _retryTargetTrack == null || !TrackUtils.Equals(_retryTargetTrack, Track))
       {
         EndRetries();
-        PrintLog("Retry cancelled: track has changed.");
-        return;
-      }
-
-      if (IsPlaying)
-      {
-        EndRetries();
-        return;
-      }
-
-      // The error then stays, as after the last retry, and its details say no
-      // other try came.
-      if (!ActiveHandler.IsValidTrack(Track))
-      {
-        EndRetries();
-        if (_errorCount > 0) _errorNextPlayers[ErrorSlot(0)] = -1;
-        PrintError($"Retry cancelled: {ActiveHandler.Type.GetString()} cannot load the track.");
+        PrintLog("Retry cancelled: the track was stopped or has changed.");
         SendCustomVideoEvent(RetryChangedEvent);
         return;
       }
 
-      ActiveHandler.LoadTrack(Track);
+      // The error then stays, as after the last retry, on the player that
+      // failed, and its details say no other try came.
+      if (!ActiveHandler.IsValidTrack(Track))
+      {
+        PrintError($"Retry cancelled: {ActiveHandler.Type.GetString()} cannot load the track.");
+        EndRetries();
+        _reloading = false;
+        _errorStays = true;
+        if (_errorCount > 0)
+        {
+          _errorNextPlayers[ErrorSlot(0)] = -1;
+          SetUseFallback(Handler.Type != GetErrorPlayer(0));
+        }
+        SendCustomVideoEvent(RetryChangedEvent);
+        return;
+      }
+
+      // The try is made even while the failed player still plays: a video that
+      // gets ready ends the wait, and the screen has said that it loads again.
       MarkLoadStarted();
+      ActiveHandler.LoadTrack(Track);
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)

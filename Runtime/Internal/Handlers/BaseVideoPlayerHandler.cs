@@ -201,22 +201,26 @@ namespace Yamadev.YamaStream
     {
       if (!Utilities.IsValid(_baseVideoPlayer)) return;
 
+      BeginLoad(url);
       _baseVideoPlayer.PlayURL(url);
-      _loadedUrl = url;
-      _stopped = false;
-      _loading = true;
-      _isError = false;
     }
 
     public override void LoadUrl(VRCUrl url)
     {
       if (!Utilities.IsValid(_baseVideoPlayer)) return;
 
-      // VRChat refuses an embed code from inside LoadURL, so its error would come
-      // before the load had finished, and the load's end would wipe it. It fails
-      // a frame later instead, like any other URL (issue #361).
+      BeginLoad(url);
+      // No player can play an embed code, so VRChat is not asked, and it fails
+      // a frame later, like any other URL (issue #361).
       if (UrlUtils.IsVimeoEmbedCode(url.Get())) SendCustomEventDelayedFrames(nameof(_RefuseUrl), 1);
       else _baseVideoPlayer.LoadURL(url);
+    }
+
+    // Before the URL is handed over: VRChat turns some loads away within that
+    // call (RateLimited, within 5 s of the last load), and a state set after
+    // it left this player loading for good, though its error had been told.
+    private void BeginLoad(VRCUrl url)
+    {
       _loadedUrl = url;
       _stopped = false;
       _loading = true;

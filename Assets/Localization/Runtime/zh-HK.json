@@ -84,6 +84,7 @@
   "error.vimeoEmbedCode": "嵌入代碼無法直接播放。\n請複製下面的網址並重新貼上。",
   "site.niconico": "NicoNico動畫",
   "site.vimeo": "vimeo.com 的網址",
+  "site.vimeoName": "Vimeo",
   "site.tiktok": "TikTok",
   "site.dailymotion": "Dailymotion",
   "site.youku": "Youku",

@@ -14,8 +14,10 @@ namespace Yamadev.YamaStream.UI
   // only once the last retry has failed too. Before, the error and the
   // loading words took turns, up to five times, which read as failing.
   //
-  // Drawn from the controller's state when the video's state changes, and
-  // once a second while a retry waits, never each frame (#356).
+  // Drawn from what the controller knows, the error included, so a UI first
+  // opened after an error (the tablet's player) shows it too. Drawn when the
+  // video's state changes, and once a second while a retry waits, never each
+  // frame (#356).
   public partial class UIController
   {
     // The icon in its own colour, yellow while a track whose provider is
@@ -28,11 +30,12 @@ namespace Yamadev.YamaStream.UI
     private Color _loadingIconColor;
     private bool _loadingIconColorKept;
 
-    // The latest error, and the try it came on (0 for the first load). It
-    // shows as an error once no retry is to come.
-    private int _lastError = -1;
-    private int _lastErrorAttempt;
-    private bool _errorShown;
+    // Where the indicator stands in the prefab, with room for four lines over
+    // what shows under it. More lines raise it, so none is left out.
+    private const float MessageRoom = 140f;
+    private const float MessageRoomOverCopyField = 108f;
+    private float _indicatorPlace;
+    private bool _indicatorPlaceKept;
 
     // The retry's countdown, redrawn as the whole seconds left change.
     private bool _retryCountdownWaiting;
@@ -41,7 +44,9 @@ namespace Yamadev.YamaStream.UI
     private void UpdateStatusView()
     {
       if (!Utilities.IsValid(_controller)) return;
-      if (_errorShown)
+      ReadSiteMessage();
+      UpdateErrorCopyField();
+      if (_controller.ErrorStays)
       {
         DrawError();
         return;
@@ -83,31 +88,21 @@ namespace Yamadev.YamaStream.UI
       int number = _controller.RetryNumber;
       int max = _controller.MaxErrorRetry;
       object[] track = _controller.Track;
+      bool otherWay = _controller.RetryOnOtherPlayer;
+      string key = waiting ? (otherWay ? "msg.retryWaitOtherWay" : "msg.retryWait") : (otherWay ? "msg.retryLoadingOtherWay" : "msg.retryLoading");
       string count;
       if (waiting) count = GetTranslation("msg.retryCountdown").Replace("{0}", RetrySecondsLeft().ToString()).Replace("{1}", number.ToString()).Replace("{2}", max.ToString());
       else count = GetTranslation(TrackProviderUtils.IsYouTubeTrack(track) ? "msg.retrySlow" : "msg.retryCount").Replace("{0}", number.ToString()).Replace("{1}", max.ToString());
 
-      string text;
-      if (!string.IsNullOrEmpty(_siteMessage))
-      {
-        // A site not supported says so from its first failure (#361), as a
-        // retry seldom helps, with the count under it, unless the URL to copy
-        // instead takes that room.
-        text = _siteMessage;
-        if (string.IsNullOrEmpty(_errorCopyUrl)) text = AddLine(text, count);
-      }
-      else
-      {
-        bool otherWay = _controller.RetryOnOtherPlayer;
-        string key = waiting ? (otherWay ? "msg.retryWaitOtherWay" : "msg.retryWait") : (otherWay ? "msg.retryLoadingOtherWay" : "msg.retryLoading");
-        text = AddDots(AddLine(GetTranslation(key).Replace("{0}", LoadSubject()), count), number, max, false);
-      }
+      string text = AddDots(AddLine(GetTranslation(key).Replace("{0}", LoadSubject()), count), number, max, false);
       text = AddLine(text, GetTranslation(_controller.MergedReloadReason));
+      // A site not supported says so from its first failure (#361), as a
+      // retry seldom helps. Last, as it points to the URL to copy below.
+      text = AddLine(text, _siteMessage);
 
       // Yellow sets a track whose provider is YouTube, loaded again after an
       // error, apart from any other load; it says nothing of why it failed.
       ShowStatus(text, true, TrackProviderUtils.IsYouTube(track) ? IconRetry : IconOwnColor, false);
-      UpdateErrorCopyField();
       if (waiting && Utilities.IsValid(_statusMessageText)) ScheduleRetryCountdown();
     }
 
@@ -128,17 +123,17 @@ namespace Yamadev.YamaStream.UI
     public void _TickRetryCountdown()
     {
       _retryCountdownWaiting = false;
-      if (_errorShown || !Utilities.IsValid(_controller) || !_controller.RetryWaiting) return;
+      if (!Utilities.IsValid(_controller) || !_controller.RetryWaiting) return;
       UpdateStatusView();
     }
 
-    // After the retries, the screen has room for one line under the title
-    // (three over the Details, #361): what to do about it when there is a
-    // hint, else what went wrong, then that the retries are over.
+    // After the retries, one line under the title: what to do about it when
+    // there is a hint, else what went wrong, then that the retries are over.
     private void DrawError()
     {
-      VideoError videoError = (VideoError)_lastError;
-      bool retried = _lastErrorAttempt > 0;
+      VideoError videoError = _controller.GetVideoError(0);
+      int attempt = _controller.GetErrorAttempt(0);
+      bool retried = attempt > 0;
       string text;
       if (!string.IsNullOrEmpty(_siteMessage)) text = _siteMessage;
       else
@@ -151,12 +146,8 @@ namespace Yamadev.YamaStream.UI
         if (retried) text = AddLine(text, string.IsNullOrEmpty(hint) ? description : hint);
         else text = AddLine(AddLine(text, description), hint);
       }
-      if (retried && string.IsNullOrEmpty(_errorCopyUrl))
-      {
-        text = AddDots(AddLine(text, GetTranslation("msg.retriesExhausted").Replace("{0}", _lastErrorAttempt.ToString())), _lastErrorAttempt, _controller.MaxErrorRetry, true);
-      }
+      if (retried) text = AddDots(AddLine(text, GetTranslation("msg.retriesExhausted").Replace("{0}", attempt.ToString())), attempt, _controller.MaxErrorRetry, true);
       ShowStatus(text, false, IconError, true);
-      UpdateErrorCopyField();
     }
 
     private string GetErrorMessage(VideoError videoError)
@@ -177,9 +168,28 @@ namespace Yamadev.YamaStream.UI
       if (Utilities.IsValid(_loadingIndicator)) _loadingIndicator.SetActive(true);
       if (Utilities.IsValid(_userUIAnimator)) _userUIAnimator.SetBool("Loading", loading);
       if (Utilities.IsValid(_statusMessageText)) _statusMessageText.text = text;
+      PlaceIndicator();
       SetLoadingIconColor(icon);
       SetErrorDetailsButtonShown(details);
       UpdateIdleScreenShown(true);
+    }
+
+    // The message grows down from the icon, and Details or the copy field
+    // stand under it: a message with more lines than fit raises the two.
+    private void PlaceIndicator()
+    {
+      if (!Utilities.IsValid(_loadingIndicator) || !Utilities.IsValid(_statusMessageText)) return;
+      var indicator = (RectTransform)_loadingIndicator.transform;
+      var place = indicator.anchoredPosition;
+      if (!_indicatorPlaceKept)
+      {
+        _indicatorPlace = place.y;
+        _indicatorPlaceKept = true;
+      }
+      float height = _statusMessageText.preferredHeight * _statusMessageText.transform.localScale.y;
+      float room = string.IsNullOrEmpty(_errorCopyUrl) ? MessageRoom : MessageRoomOverCopyField;
+      place.y = _indicatorPlace + Mathf.Max(0f, height - room);
+      indicator.anchoredPosition = place;
     }
 
     private void HideStatus()
@@ -236,19 +246,16 @@ namespace Yamadev.YamaStream.UI
       return $"{text}\n<size={Mathf.RoundToInt(_statusMessageText.fontSize * 0.7f)}>{dots}</size>";
     }
 
-    private void ForgetError()
-    {
-      _lastError = -1;
-      _lastErrorAttempt = 0;
-      _errorShown = false;
-    }
-
     // From the controller, when the retry changed with no event of its own: a
     // reload left to it, or a retry given up, whose error then stays.
     public void _OnRetryChanged()
     {
-      if (!Utilities.IsValid(_controller)) return;
-      if (_lastError >= 0 && !_controller.RetryWaiting && !_controller.IsLoading) _errorShown = true;
+      if (Utilities.IsValid(_controller)) RedrawStatus();
+    }
+
+    // The parts an error and its retry change, stop and ReSync included.
+    private void RedrawStatus()
+    {
       ReadPlaybackState();
       UpdateStatusView();
       UpdateControlsView();
@@ -257,10 +264,18 @@ namespace Yamadev.YamaStream.UI
 
     // Udon is told only PlayerError, whatever went wrong, so the viewer cannot
     // tell a fault from a site VRChat cannot play. A site that failed when
-    // tried is named as not supported (issue #361). False for any other URL
-    // or kind of error.
-    private bool TrySetSiteMessage(VideoError videoError)
+    // tried is named as not supported (issue #361), from its first failure
+    // until the video gets ready, stops or loads anew. Empty for any other
+    // URL or kind of error.
+    private string _siteMessage = string.Empty;
+    private string _errorCopyUrl = string.Empty;
+
+    private void ReadSiteMessage()
     {
+      _siteMessage = string.Empty;
+      _errorCopyUrl = string.Empty;
+      if (!_controller.ErrorStays && _controller.RetryNumber == 0) return;
+
       string url = TrackUtils.GetUrl(_controller.Track).Get();
 
       // An embed code never plays, whichever error it ends in.
@@ -268,16 +283,16 @@ namespace Yamadev.YamaStream.UI
       {
         _errorCopyUrl = UrlUtils.GetVimeoEmbedUrl(url);
         _siteMessage = GetTranslation("error.vimeoEmbedCode");
-        return true;
+        return;
       }
 
-      if (videoError != VideoError.PlayerError || _playbackImage) return false;
+      if (_controller.GetVideoError(0) != VideoError.PlayerError || _playbackImage) return;
 
       string siteKey = UrlUtils.GetUnsupportedSiteKey(url);
-      if (string.IsNullOrEmpty(siteKey)) return false;
+      if (string.IsNullOrEmpty(siteKey)) return;
 
       _siteMessage = GetTranslation("error.siteUnsupported").Replace("{0}", GetTranslation(siteKey));
-      if (siteKey != "site.vimeo") return true;
+      if (siteKey != "site.vimeo") return;
 
       // Vimeo's player can play a video the page's address cannot, though not
       // all of those tried, and some with no sound. The screen's text cannot be
@@ -285,22 +300,9 @@ namespace Yamadev.YamaStream.UI
       // URL from a field and enters it (issue #361).
       _errorCopyUrl = UrlUtils.GetVimeoPlayerUrl(url);
       _siteMessage += "\n" + GetTranslation(string.IsNullOrEmpty(_errorCopyUrl) ? "error.vimeoShareEmbed" : "error.vimeoShareEmbedOrCopy");
-      return true;
     }
 
-    // A named site's message stays until another video loads, this one stops or
-    // gets ready, or another kind of error comes: it shows through the
-    // retries, and the field being copied from with it.
-    private string _siteMessage = string.Empty;
-    private string _errorCopyUrl = string.Empty;
-
-    private void ClearSiteMessage()
-    {
-      _siteMessage = string.Empty;
-      _errorCopyUrl = string.Empty;
-      UpdateErrorCopyField();
-    }
-
+    // The same text set again leaves what the viewer selected in it.
     private void UpdateErrorCopyField()
     {
       if (!Utilities.IsValid(_errorCopyField)) return;

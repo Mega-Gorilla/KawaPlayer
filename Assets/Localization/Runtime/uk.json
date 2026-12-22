@@ -84,6 +84,7 @@
   "error.vimeoEmbedCode": "Код для вбудовування не можна відтворити як є.\nСкопіюйте посилання нижче та вставте його знову.",
   "site.niconico": "Niconico",
   "site.vimeo": "URL vimeo.com",
+  "site.vimeoName": "Vimeo",
   "site.tiktok": "TikTok",
   "site.dailymotion": "Dailymotion",
   "site.youku": "Youku",

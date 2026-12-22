@@ -84,6 +84,7 @@
   "error.vimeoEmbedCode": "임베드 코드는 그대로 재생할 수 없습니다.\n아래 URL을 복사해 다시 붙여넣으세요.",
   "site.niconico": "니코니코 동화",
   "site.vimeo": "vimeo.com URL",
+  "site.vimeoName": "Vimeo",
   "site.tiktok": "TikTok",
   "site.dailymotion": "Dailymotion",
   "site.youku": "Youku",

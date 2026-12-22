@@ -84,6 +84,7 @@
   "error.vimeoEmbedCode": "An embed code cannot play as it is.\nCopy the URL below and paste it again.",
   "site.niconico": "Niconico",
   "site.vimeo": "The vimeo.com URL",
+  "site.vimeoName": "Vimeo",
   "site.tiktok": "TikTok",
   "site.dailymotion": "Dailymotion",
   "site.youku": "Youku",

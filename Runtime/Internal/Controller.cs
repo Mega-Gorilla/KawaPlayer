@@ -76,6 +76,17 @@ namespace Yamadev.YamaStream
     // _retryAt (Time.time).
     private bool _retryWaiting;
     private float _retryAt;
+    // The video failed and no retry is to come: the error stays until the
+    // video is stopped, loaded again or replaced.
+    private bool _errorStays;
+    // AfterVideoStopped ran: whether a stop was told by the player stopped.
+    private bool _stopTold;
+    // Loads begun, and how many there were when the speed or resolution last
+    // changed: a load begun since has taken the change.
+    private int _loadCount;
+    private int _settingsLoadCount;
+    private string _settingsReloadReason = string.Empty;
+    private string _settingsMergedReason = string.Empty;
     // Sent to the listeners when the retry changes without an event of its
     // own: a reload left to it, or a retry given up.
     public const string RetryChangedEvent = "_OnRetryChanged";
@@ -361,19 +372,29 @@ namespace Yamadev.YamaStream
       ActiveHandler.Pause();
     }
 
-    // Stopping ends an error, and the retry waiting after one: the player in
-    // use may then be the other one, stopped and not in error, whose Stop
-    // tells of nothing.
+    // Whether stopping would do anything: an error that stays, and a retry
+    // waiting after one, end with a stop too.
+    public bool CanStop => !Stopped || _errorStays || _retryWaiting;
+
     public void Stop(bool force = false)
     {
       _autoForward = false;
-      _reloading = false;
-      bool ending = IsError || _retryWaiting;
-      if (Stopped && !ending && !force) return;
+      if (!CanStop && !force) return;
       _syncedState = (byte)PlayerState.Idle;
       ClearPlaylistIndexes();
+      EndVideo();
+    }
+
+    // Stops the video, whoever stopped it. A player stopped by its error tells
+    // of no stop, nor does the other one a retry waits to use, so the stop is
+    // told here unless the player told it (the image viewer always does).
+    private void EndVideo()
+    {
+      bool ending = _errorStays || _retryWaiting;
+      _reloading = false;
+      _stopTold = false;
       StopLocal();
-      if (ending) AfterVideoStopped();
+      if (ending && !_stopTold) AfterVideoStopped();
     }
 
     private void StopLocal()
@@ -394,6 +415,9 @@ namespace Yamadev.YamaStream
     public float RetryAt => _retryAt;
     public int RetryNumber => _errorRetryCount;
     public bool RetryOnOtherPlayer => _useFallback && Utilities.IsValid(Handler.FallbackHandler);
+    // The latest error (GetVideoError(0)) is this video's, and no retry is to
+    // come, so the screen shows it. A UI that starts after it reads it here.
+    public bool ErrorStays => _errorStays;
     // The load under way is a reload someone asked for, and why (a
     // translation key, empty for none).
     public bool IsRequestedReload => _isRequestedReload;
@@ -423,15 +447,11 @@ namespace Yamadev.YamaStream
       RequestReload();
     }
 
-    // The reloads a change of speed or of the maximum resolution needs on
-    // AVPro.
-    public void _ReloadForSpeed() => ReloadForSettings("msg.reload.speed", "msg.reload.speedMerged");
-    public void _ReloadForResolution() => ReloadForSettings("msg.reload.resolution", "msg.reload.resolutionMerged");
-
-    // A load going on is not restarted: the video is reloaded once it is
-    // ready, so the change is not lost. A retry waiting loads with the
-    // settings as they are then.
-    private void ReloadForSettings(string reason, string mergedReason)
+    // The reload a change of speed or of the maximum resolution needs on
+    // AVPro. A retry waiting takes the change, as it loads with the settings
+    // as they are then. Otherwise the reload runs a frame later, once the
+    // change is shared.
+    private void RequestSettingsReload(string reason, string mergedReason)
     {
       if (_retryWaiting)
       {
@@ -439,13 +459,31 @@ namespace Yamadev.YamaStream
         return;
       }
       if (Stopped) return;
+      _settingsReloadReason = reason;
+      _settingsMergedReason = mergedReason;
+      _settingsLoadCount = _loadCount;
+      SendCustomEventDelayedFrames(nameof(_ReloadForSettings), 0);
+    }
+
+    // A load begun since the change (a new track, a retry) has taken it. One
+    // begun before is not restarted: the video is reloaded once it is ready,
+    // so the change is not lost.
+    public void _ReloadForSettings()
+    {
+      if (_loadCount != _settingsLoadCount) return;
+      if (_retryWaiting)
+      {
+        LeaveReloadToRetry(_settingsMergedReason);
+        return;
+      }
+      if (Stopped) return;
       if (IsLoading)
       {
         _reloadAfterLoad = true;
-        _reloadAfterLoadReason = reason;
+        _reloadAfterLoadReason = _settingsReloadReason;
         return;
       }
-      _requestedReloadReason = reason;
+      _requestedReloadReason = _settingsReloadReason;
       RequestReload();
     }
 
@@ -465,7 +503,9 @@ namespace Yamadev.YamaStream
     private void MarkLoadStarted()
     {
       _lastLoadTime = Time.time;
+      _loadCount++;
       _reloadAfterLoad = false;
+      _errorStays = false;
     }
 
     // Asks for a reload. It runs once this Controller's last load is 5.1 s
@@ -508,9 +548,11 @@ namespace Yamadev.YamaStream
     // player, reload their own: what the owner shares is made from it only
     // when sent, so the synced copy can lag behind, and is empty when local.
     // The player stays as it is (the synced one for a non-owner), so a reload
-    // never changes what is shared.
+    // never changes what is shared. Only a YouTube video that failed on Unity
+    // stays on AVPro, where its retries went over to.
     private void ReloadNow()
     {
+      bool failed = _errorStays || _useFallback;
       EndRetries();
 
       object[] track;
@@ -536,8 +578,12 @@ namespace Yamadev.YamaStream
       _isRequestedReload = true;
       _reloadReason = _requestedReloadReason;
       _requestedReloadReason = string.Empty;
-      SetUseFallback(false);
-      if (IsValidHandlerIndex(handlerIndex) && _videoPlayerHandlers[handlerIndex] != Handler) SwitchToHandlerIndex(handlerIndex);
+      if (IsValidHandlerIndex(handlerIndex) && _videoPlayerHandlers[handlerIndex] != Handler)
+      {
+        SwitchToHandlerIndex(handlerIndex);
+        failed = false;
+      }
+      SetUseFallback(failed && GoesOverToAVPro(track));
       LoadTrackLocal(track, true);
     }
 
@@ -578,11 +624,16 @@ namespace Yamadev.YamaStream
       get => _speed;
       set
       {
+        bool owner = Networking.IsOwner(gameObject) && !_isLocal;
+        // A player loading, or waiting for a retry, is not where the video is,
+        // so the shared time is carried on to now, at the speed so far.
+        bool placed = !Stopped && !IsLoading;
+        if (owner && !placed) CarrySyncedVideoTime();
         _speed = value;
         UpdateSpeed();
-        if (Networking.IsOwner(gameObject) && !_isLocal)
+        if (owner)
         {
-          UpdateSyncedVideoTime(VideoTime);
+          if (placed) UpdateSyncedVideoTime(VideoTime);
           RequestSerialization();
         }
         int len = _listeners.Length;
@@ -603,8 +654,8 @@ namespace Yamadev.YamaStream
         var handler = _videoPlayerHandlers[i];
         if (Utilities.IsValid(handler)) handler.Speed = _speed;
       }
-      if ((!Stopped || _retryWaiting) && ActiveHandler.Type == VideoPlayerType.AVProVideoPlayer)
-        SendCustomEventDelayedFrames(nameof(_ReloadForSpeed), 0);
+      if (ActiveHandler.Type == VideoPlayerType.AVProVideoPlayer)
+        RequestSettingsReload("msg.reload.speed", "msg.reload.speedMerged");
       UpdateAudioPitch();
     }
 
@@ -777,8 +828,8 @@ namespace Yamadev.YamaStream
         SetUseFallback(false);
         Track = track;
       }
-      ActiveHandler.LoadTrack(track);
       MarkLoadStarted();
+      ActiveHandler.LoadTrack(track);
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)

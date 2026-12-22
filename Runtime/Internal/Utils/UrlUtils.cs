@@ -60,9 +60,10 @@ namespace Yamadev.YamaStream
       return rest.Substring(slashIndex);
     }
 
-    // The translation key of the name of a site whose videos played when last
-    // tried (the guide's list of sites that play), which the screen names
-    // while it loads one (issue #384), or empty for any other URL.
+    // The translation key of the name of a site, which the screen names while
+    // it loads one (issue #384), or empty for any other URL. The sites are
+    // those tried on VRChat, whether their videos played (the guide's list)
+    // or not (GetUnsupportedSiteKey).
     public static string GetSiteKey(string url)
     {
       if (IsYouTubeUrl(url)) return "site.youtube";
@@ -75,6 +76,11 @@ namespace Yamadev.YamaStream
       if (host == "x.com" || host == "twitter.com" || host == "mobile.twitter.com") return "site.x";
       if (host == "soundcloud.com" || host == "on.soundcloud.com") return "site.soundcloud";
       if (host == "mixcloud.com") return "site.mixcloud";
+      if (host == "nicovideo.jp") return "site.niconico";
+      if (host == "vimeo.com" || host == "player.vimeo.com") return "site.vimeoName";
+      if (host == "tiktok.com") return "site.tiktok";
+      if (host == "dailymotion.com") return "site.dailymotion";
+      if (host == "v.youku.com") return "site.youku";
       return string.Empty;
     }
 

@@ -84,6 +84,7 @@
   "error.vimeoEmbedCode": "埋め込みコードのままでは再生できません。\n次の URL をコピーして、もう一度貼ってください。",
   "site.niconico": "ニコニコ動画",
   "site.vimeo": "vimeo.com の URL",
+  "site.vimeoName": "Vimeo",
   "site.tiktok": "TikTok",
   "site.dailymotion": "Dailymotion",
   "site.youku": "Youku",

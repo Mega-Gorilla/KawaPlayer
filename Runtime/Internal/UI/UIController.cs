@@ -428,7 +428,7 @@ namespace Yamadev.YamaStream.UI
       var queue = _controller.Queue;
       bool queued = Utilities.IsValid(queue) && queue.TrackCount > 0;
       SetPressable(_playButton, !stopped);
-      SetPressable(_stopButton, !stopped || _controller.IsError || _controller.RetryWaiting);
+      SetPressable(_stopButton, _controller.CanStop);
       SetPressable(_backwardButton, inPlaylist);
       SetPressable(_forwardButton, inPlaylist || queued);
       if (Utilities.IsValid(_urlInputField))
@@ -1063,7 +1063,9 @@ namespace Yamadev.YamaStream.UI
     public void SetSpeed()
     {
       if (!Utilities.IsValid(_speedSlider)) return;
-      if (_controller.SyncedState != PlayerState.Idle && (_controller.Stopped || _controller.IsLoading))
+      // Not while this player loads or has failed, but a retry waiting takes
+      // the change.
+      if (_controller.SyncedState != PlayerState.Idle && !_controller.RetryWaiting && (_controller.Stopped || _controller.IsLoading))
       {
         UpdateUI();
         return;
@@ -1461,12 +1463,7 @@ namespace Yamadev.YamaStream.UI
     // at once, on every UI, shown or not (#356). They mark it to be redrawn
     // in Update, once, and not until the UI is on, unless an error or
     // another redraw comes first.
-    public override void AfterVideoReady()
-    {
-      ClearSiteMessage();
-      ForgetError();
-      RequestUpdateUI();
-    }
+    public override void AfterVideoReady() => RequestUpdateUI();
     public override void AfterVideoStarted()
     {
       RequestUpdateUI();
@@ -1483,29 +1480,15 @@ namespace Yamadev.YamaStream.UI
     public override void AfterVideoStopped()
     {
       SetSoundOnly(false);
-      ClearSiteMessage();
-      ForgetError();
       RequestUpdateUI();
       RequestTracksRedraw();
     }
+    // The controller keeps the error and its retry (issue #384), so a redraw
+    // left for Update, or a UI that starts later, draws the same.
     public override void AfterVideoErrorOccurred(VideoError videoError)
     {
-      // The error is kept from this event, not read from the controller,
-      // whose player in use may already be the fallback, not in error. So the
-      // redraw asked for before it is done first, as each event drew at once
-      // before: left for Update, it put the loading words back over the error.
       SetSoundOnly(false);
-      if (_uiUpdateWaiting) UpdateUI();
-      ReadPlaybackState();
-      _lastError = (int)videoError;
-      _lastErrorAttempt = _controller.GetErrorAttempt(0);
-      // While a retry is to come, the error shows as the retry (issue #384).
-      _errorShown = !_controller.RetryWaiting;
-      if (!TrySetSiteMessage(videoError)) ClearSiteMessage();
-      UpdateStatusView();
-      // Stop clears an error, so it stays pressable after one.
-      UpdateControlsView();
-      UpdateReloadButton();
+      RedrawStatus();
     }
     public override void AfterPlayerHandlerChanged(VideoPlayerType playerType) => UpdateUI();
     public override void AfterTimeChanged(float time) => UpdateProgressView();
@@ -1517,8 +1500,6 @@ namespace Yamadev.YamaStream.UI
     public override void AfterTrackLoaded()
     {
       SetSoundOnly(false);
-      ClearSiteMessage();
-      ForgetError();
       RequestUpdateUI();
       RequestTracksRedraw();
     }
@@ -1526,11 +1507,7 @@ namespace Yamadev.YamaStream.UI
     public override void AfterVideoRetry()
     {
       SetSoundOnly(false);
-      ReadPlaybackState();
-      _errorShown = false;
-      UpdateStatusView();
-      UpdateControlsView();
-      UpdateReloadButton();
+      RedrawStatus();
     }
     public override void AfterQueueUpdated()
     {

@@ -97,7 +97,7 @@ namespace Yamadev.YamaStream
         if (value == _maxResolution) return;
         _maxResolution = value;
         UpdateHandlerMaxResolution();
-        if (!Stopped || RetryWaiting) SendCustomEventDelayedFrames(nameof(_ReloadForResolution), 0);
+        RequestSettingsReload("msg.reload.resolution", "msg.reload.resolutionMerged");
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
         {

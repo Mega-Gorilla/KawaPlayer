@@ -84,6 +84,7 @@
   "error.vimeoEmbedCode": "Код для встраивания нельзя воспроизвести как есть.\nСкопируйте ссылку ниже и вставьте её снова.",
   "site.niconico": "Niconico",
   "site.vimeo": "URL vimeo.com",
+  "site.vimeoName": "Vimeo",
   "site.tiktok": "TikTok",
   "site.dailymotion": "Dailymotion",
   "site.youku": "Youku",
