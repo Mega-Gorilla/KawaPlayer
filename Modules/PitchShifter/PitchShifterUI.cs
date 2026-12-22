@@ -29,7 +29,8 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
     private void UpdateTranslation()
     {
       if (!Utilities.IsValid(_uiController)) return;
-      if (Utilities.IsValid(_titleText)) _titleText.text = _uiController.GetTranslation("module.pitchshifter.title");
+      // The pitch reaches everyone in the instance, as the settings mark with "(Global)".
+      if (Utilities.IsValid(_titleText)) _titleText.text = _uiController.GetTranslation("module.pitchshifter.title") + UIController.GlobalSuffix;
       if (Utilities.IsValid(_descriptionText)) _descriptionText.text = _uiController.GetTranslation("module.pitchshifter.description");
     }
 
@@ -57,6 +58,13 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
     public void OnSliderValueChanged()
     {
       if (!Utilities.IsValid(_pitchShifter) || !Utilities.IsValid(_semitonesSlider)) return;
+      // The pitch reaches everyone, so PermissionManagement may refuse it,
+      // and the slider goes back (issue #211).
+      if (Utilities.IsValid(_uiController) && !_uiController.InvokeBeforeEvent("BeforeUserChangeSyncedSetting"))
+      {
+        UpdateSemitonesDisplay();
+        return;
+      }
       _pitchShifter.TakeOwnership();
       _pitchShifter.Semitones = _semitonesSlider.value;
     }

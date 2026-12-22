@@ -1,7 +1,7 @@
 {
   "name": "com.vhub.kawaplayer",
   "displayName": "KawaPlayer",
-  "version": "1.2.1",
+  "version": "1.5.0",
   "unity": "2022.3",
   "description": "VRChat video player with playlist loading via playlist.vrc-hub.com. Fork of YamaPlayer.",
   "author": {
@@ -11,16 +11,13 @@
   "legacyFolders": {
     "Assets\\Yamadev\\YamaStream": "af99c59180c62fb41ab655b73f426e61"
   },
+  "legacyPackages": [
+    "net.kwxxw.yama-stream"
+  ],
   "dependencies": {
     "com.unity.nuget.newtonsoft-json": "3.2.1"
   },
   "vpmDependencies": {
     "com.vrchat.worlds": ">=3.10.2"
-  },
-  "samples": [
-    {
-      "displayName": "AVProHelper",
-      "path": "Samples~/AVProHelper"
-    }
-  ]
+  }
 }

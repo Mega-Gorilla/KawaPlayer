@@ -12,10 +12,6 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
   {
     [SerializeField] private DefaultUrlController _controller;
     [SerializeField] private OwnerDefaultUrlStorage _storageTemplate;
-    // What to hide when there is no DefaultUrl to set: the whole card, which
-    // in the screen's settings panel is this object's parent. Empty means
-    // this object.
-    [SerializeField] private GameObject _card;
     // Dressed as a button -- icon, label, no visible box -- and clicked like
     // one. Clicking a VRCUrlInputField is what opens VRChat's text entry, so
     // making the field itself the button gets there in one press without
@@ -70,11 +66,10 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     [SerializeField] private float _enterUrlButtonChrome = 66f;
     [SerializeField] private Text _clearButtonLabel;
     // The sizes the title's "(Global)" and the headline that says the
-    // feature is unavailable are drawn at. They are in the text's own units,
-    // so a panel whose text is set larger or smaller sets them to match (the
-    // tablet's settings app, issue #159).
-    [SerializeField] private int _globalSuffixSize = 44;
-    [SerializeField] private int _headlineSize = 48;
+    // feature is unavailable are drawn at, in the text's own units, to match
+    // the other cards of the settings.
+    [SerializeField] private int _globalSuffixSize = 26;
+    [SerializeField] private int _headlineSize = 30;
 
     private UIController _uiController;
     private string _lastSyncedUrl = null;
@@ -83,22 +78,12 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     // the oldest?" (issue #129), and what the question named.
     private VRCUrl _pendingSaveUrl;
     private DynamicPlaylist _pendingReplaced;
-    private string _pendingReplacedSourceUrl = string.Empty;
+    private string _pendingReplacedKey = string.Empty;
 
+    // The card is this module's own row in the settings, put there when the
+    // world is built only if the module is on (ModuleUISlot.inSettings).
     void Start()
     {
-      // A player without the module, or with it switched off in Module
-      // Manager (left out of the build, or inactive in the editor's Play),
-      // has nothing to set here, so the card goes rather than saying the
-      // feature is unavailable -- that is for a viewer who is not the
-      // instance owner, while the module is there.
-      if (!Utilities.IsValid(_controller) || !_controller.gameObject.activeInHierarchy)
-      {
-        GameObject card = Utilities.IsValid(_card) ? _card : gameObject;
-        card.SetActive(false);
-        return;
-      }
-
       _uiController = GetComponentInParent<UIController>();
       if (_uiController != null) _uiController.AddListener(this);
       UpdateTranslation();
@@ -207,14 +192,17 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       }
     }
 
-    // The clear button needs no equivalent: nothing on it claims a layout
-    // size, so its own layout group already sizes it from its contents.
+    // The label's width at its scale: the screen draws it at fontSize 32 and
+    // scale 0.5, as the card's other text, so its letters are as sharp
+    // (issue #122); the tablet's is at scale 1. The clear button needs no
+    // equivalent: nothing on it claims a layout size, so its own layout group,
+    // which counts its children's scale, sizes it from its contents.
     private void ResizeEnterUrlButton()
     {
       if (_enterUrlButtonLayout == null) return;
       if (_enterUrlButtonLabel == null) return;
 
-      float width = _enterUrlButtonChrome + _enterUrlButtonLabel.preferredWidth;
+      float width = _enterUrlButtonChrome + _enterUrlButtonLabel.preferredWidth * _enterUrlButtonLabel.transform.localScale.x;
       _enterUrlButtonLayout.minWidth = width;
       _enterUrlButtonLayout.preferredWidth = width;
     }
@@ -344,8 +332,8 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     {
       if (_uiController == null) return false;
 
-      // Reading SourceUrl is only safe on a slot that holds something.
-      string replacedSourceUrl = replaced.CanRefresh ? replaced.SourceUrl.Get() : string.Empty;
+      // A slot's key means something only while it holds something.
+      string replacedKey = replaced.CanRefresh ? replaced.SourceKey : string.Empty;
       // PlaylistLoader alone names the module's namespace here, not its class.
       string name = string.IsNullOrEmpty(replaced.PlaylistName) ? PlaylistLoader.PlaylistLoader.UnnamedPlaylistName : replaced.PlaylistName;
       if (!_uiController.ShowConfirm(
@@ -362,7 +350,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       // cannot overwrite or let go of a save still waiting on its answer.
       _pendingSaveUrl = url;
       _pendingReplaced = replaced;
-      _pendingReplacedSourceUrl = replacedSourceUrl;
+      _pendingReplacedKey = replacedKey;
       return true;
     }
 
@@ -385,7 +373,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     {
       var url = _pendingSaveUrl;
       var replaced = _pendingReplaced;
-      string replacedSourceUrl = _pendingReplacedSourceUrl;
+      string replacedKey = _pendingReplacedKey;
       ClearPendingSave();
       if (!CanEdit() || !Utilities.IsValid(url))
       {
@@ -396,8 +384,8 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       var now = _controller.GetSlotReplacedBySaving(url);
       if (Utilities.IsValid(now))
       {
-        string nowSourceUrl = now.CanRefresh ? now.SourceUrl.Get() : string.Empty;
-        if (now != replaced || nowSourceUrl != replacedSourceUrl)
+        string nowKey = now.CanRefresh ? now.SourceKey : string.Empty;
+        if (now != replaced || nowKey != replacedKey)
         {
           if (!AskBeforeReplacing(url, now)) ResyncInputField();
           return;
@@ -418,7 +406,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     {
       _pendingSaveUrl = null;
       _pendingReplaced = null;
-      _pendingReplacedSourceUrl = string.Empty;
+      _pendingReplacedKey = string.Empty;
     }
 
     // Puts the saved URL back into the field after an entry that did not save.

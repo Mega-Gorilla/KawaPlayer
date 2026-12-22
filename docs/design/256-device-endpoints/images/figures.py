@@ -3,7 +3,7 @@ those of comparison.md (figure 1, the layers; figure 2, how a link is settled; f
 figure 4, how events go out; figure 5, commands and permission; figure 6, the order of build-time
 processing; figure 7, who each named event goes to) and those of README.md (figure 1, the proposed
 wiring around one front door per player; figure 2, now and after; figure 3, how the front door takes
-an operation; figure 4, the device build step; figure 5, slots by name; figure 6, the plan).
+an operation; figure 4, the device build step; figure 5, where a module's UI goes; figure 6, the plan).
 
   python figures.py            # writes the SVGs next to this script
 
@@ -178,14 +178,14 @@ def fig_layers():
 def fig_linking():
     W, H = 820, 430
     b = [text(24, 30, "つなぐ相手が決まるまで", "t1 f14"),
-         text(24, 50, "KawaPlayer はインスペクターが書いた値をビルドが手がかりにする。VVMW は部品の欄の属性を、ビルドが読んで埋める", "t2 f12")]
+         text(24, 50, "KawaPlayer はエディターで書いた値をビルドが手がかりにする。VVMW は部品の欄の属性を、ビルドが読んで埋める", "t2 f12")]
     cols = ["エディター", "ビルド（Play も）", "実行時"]
     x0, cw, gap = 150, 210, 12
     for i, c in enumerate(cols):
         b.append(text(x0 + i * (cw + gap) + cw / 2, 82, c, "t1 f13 b", "middle"))
     rows = [("KawaPlayer", [
-                ["Sub Controller で選ぶと、", "下の部品の _controller に書く", ("正の値はここで書かれる", "ts2 f11")],
-                ["ビルド処理が _controller を", "手がかりに、モジュール・", "ボタン・URL 欄を配線", ("選んだ値と合うかは確かめない", "ts2 f11")],
+                ["Sub Controller で選ぶか、", "メニューで置くと、下の部品の", "_controller に書く", ("正の値はここで書かれる", "ts2 f11")],
+                ["ビルド処理が _controller を", "手がかりに、モジュール・", "ボタン・URL 欄を配線", ("空の欄は警告、食い違いは見ない", "ts2 f11")],
                 ["Start で AddListener", "（Controller・UIController）", ("外す口は無い", "t2 f11")]]),
             ("VizVid", [
                 ["[Locatable]：いちばん近い", "Core を探して欄に入れる", ("正の値は部品の欄", "ts1 f11")],
@@ -201,16 +201,16 @@ def fig_linking():
                 b.append(arrow([(x + cw + 1, y + 65), (x + cw + gap - 1, y + 65)]))
     b.append(text(24, H - 20, "VVMW の値は付録 B で確かめた：UIHandler.core はエディターでは空で、Play の前処理で handler.core から埋まった。", "t2 f12"))
     return svg(W, H, "つなぐ相手が決まるまで",
-               "KawaPlayerは、エディターでSub Controllerが_controllerを書き、ビルド処理がそれを手がかりに配線し、実行時にStartで登録する。VVMWは、エディターでLocatableがいちばん近いCoreを探し、ビルドでResolveとBindUdonSharpEventが参照と配り先を埋め、実行時はSendEventが名前ごとの配り先に配る。", "".join(b))
+               "KawaPlayerは、エディターでSub Controllerか置くメニューが_controllerを書き、ビルド処理がそれを手がかりに配線し、実行時にStartで登録する。VVMWは、エディターでLocatableがいちばん近いCoreを探し、ビルドでResolveとBindUdonSharpEventが参照と配り先を埋め、実行時はSendEventが名前ごとの配り先に配る。", "".join(b))
 
 
 # comparison.md, figure 3: adding a part.
 def fig_adding():
     W, H = 820, 330
     b = [text(24, 30, "部品の足し方", "t1 f14"),
-         text(24, 50, "KawaPlayer は置いたあとにプレイヤーを選ぶ。VVMW は置くとき、いちばん近い本体に結ぶ", "t2 f12")]
-    flows = [("KawaPlayer", [["GameObject >", "KawaPlayer > Tablet"], ["選んでいる物の", "下に置く"], ["インスペクターで", "プレイヤーを選ぶ"], ["下の部品の", "_controller に書く"]],
-              "選ぶまでは、どこにもつながらない", "ts2 f12"),
+         text(24, 50, "どちらも、置くときに近い本体に結ぶ。KawaPlayer は 1.3.3 から（#267）", "t2 f12")]
+    flows = [("KawaPlayer", [["GameObject >", "KawaPlayer > Tablet"], ["選んでいる物の", "下に置く"], ["親か、シーンに 1 つ", "だけの KawaPlayer"], ["下の部品の", "_controller に書く"]],
+              "1 つに決まらなければ空のままで、ログに出る。本体は置かない", "ts1 f12"),
              ("VizVid", [["GameObject >", "VizVid > …"], ["選んでいる物の", "下に置く"], ["Locate：いちばん近い", "Core・Frontend を探す"], ["欄に入れる", "（本体を置くのは", "一部の部品だけ）"]],
               "プレイヤーを選んで足せば、そのプレイヤーにつながる。UI（UIHandler）は、相手が無ければ空のまま", "ts1 f12")]
     for r, (name, steps, note, ncls) in enumerate(flows):
@@ -224,7 +224,7 @@ def fig_adding():
             x += 172
         b.append(text(130, y + 80, note, ncls))
     return svg(W, H, "部品の足し方",
-               "KawaPlayerは、メニューで選んでいる物の下に置き、インスペクターでプレイヤーを選ぶと下の部品に書く。VVMWは、メニューで置くと、Locateがいちばん近いCoreかFrontendHandlerを探して欄に入れる。相手が無いとき本体を置くのは一部の部品だけで、UIは空のままになる。", "".join(b))
+               "KawaPlayerは、メニューで選んでいる物の下に置くと、親のKawaPlayerか、シーンに1つだけのKawaPlayerを選んで下の部品に書く。決まらなければ空のままにする。VVMWは、メニューで置くと、Locateがいちばん近いCoreかFrontendHandlerを探して欄に入れる。相手が無いとき本体を置くのは一部の部品だけで、UIは空のままになる。", "".join(b))
 
 
 # comparison.md, figure 4: how events go out.
@@ -245,7 +245,7 @@ def fig_events():
 
     b.append(group(24, 254, 772, 170, "KawaPlayer（送り手ごとのリスト）"))
     b.append(node(44, 296, 230, 108, ["Controller._listeners", ("型付き AfterXxx（29）と", "t2 f11"), ("SendCustomVideoEvent(名前)", "t2 mono")], "go", "t1 f12", 19))
-    b.append(node(294, 296, 230, 108, ["UIController._listeners", ("BeforeUserXxx（26）と", "t2 f11"), ("AfterLanguageChanged", "t2 mono")], "box", "t1 f12", 19))
+    b.append(node(294, 296, 230, 108, ["UIController._listeners", ("BeforeUserXxx（27）と", "t2 f11"), ("AfterLanguageChanged", "t2 mono")], "box", "t1 f12", 19))
     b.append(node(544, 296, 232, 108, ["モジュールの自前のリスト", ("PermissionManagement・PitchShifter・", "t2 f11"), ("SlideShower・AudioLinkAdaptor", "t2 f11")], "box", "t1 f12", 19))
     b.append(text(44, H - 14, "どのリストも、受け手が実行時の Start で AddListener を呼んで入る。名前は、送る側も受ける側も文字列。", "t2 f12"))
     return svg(W, H, "イベントの配り方",
@@ -313,7 +313,7 @@ def fig_proposal():
     b.append(text(290, 94, "値を読む・出来事を受ける（今のまま）", "t2 f11"))
     for i, (title, l1, l2) in enumerate([("正の値と足し方", "デバイスの根元が窓口を選ぶ", "ビルドが下の部品にそろえる"),
                                          ("デバイスのことはデバイスに", "設定はデバイスの区画に", "ビルド処理はデバイスの側に"),
-                                         ("名前を付ける", "確認と出来事の名前を一覧に", "UI の差し込み先に名前の印")]):
+                                         ("名前を付ける", "操作と出来事の名前を一覧に", "差し込み口は型付きに")]):
         x = 24 + i * 262
         b.append(group(x, 466, 248, 96, title))
         b.append(text(x + 14, 514, l1, "t1 f12"))
@@ -325,20 +325,21 @@ def fig_proposal():
 
 # comparison.md, figure 6: the order of build-time processing.
 def fig_build_order():
-    W, H = 820, 540
+    W, H = 820, 552
     b = [text(24, 30, "ビルド時の処理の順番", "t1 f14"),
          text(24, 50, "Unity はシーンの前処理を callbackOrder の小さい順に呼ぶ。KawaPlayer の処理がすべて済んでから、VizVid の土台の処理が動く", "t2 f12")]
-    b.append(group(24, 70, 380, 430, "KawaPlayer（YamaPlayerBuildProcess、-100000）", "IYamaPlayerBuildProcess を callbackOrder の順に"))
+    b.append(group(24, 70, 380, 442, "KawaPlayer（YamaPlayerBuildProcess、-100000）", "IYamaPlayerBuildProcess を callbackOrder の順に"))
     kp = [("-10000", "翻訳"), ("-9000", "プレイリスト"), ("-8000", "[RegisterEvent] の配線"),
-          ("-3000", "モジュール（_controller、uiSlots の写し）"), ("-2900", "全員リロードボタン・AudioLink・LTCGI"),
-          ("-2800", "PitchShifter"), ("-2600", "動的プレイリストの枠"), ("-2500", "PlaylistLoader（URL 欄の差し込み）"),
-          ("-2000", "配色・プレーヤーの並び・画面と音・訪問者の記録"), ("-100", "Persistence"), ("-1", "後処理（版の番号、Controller を一番上へ）")]
+          ("-3000", "モジュール（_controller、uiSlots の写し）"), ("-2900", "全員リロードボタン・自動再生・AudioLink・LTCGI"),
+          ("-2800", "つながっていないデバイスの警告・PitchShifter"), ("-2600", "動的プレイリストの枠"), ("-2500", "PlaylistLoader（URL 欄・更新・検索の口）"),
+          ("-2100", "タブレットのスタンド"), ("-2000", "配色・プレーヤーの並び・画面と音・訪問者の記録"), ("-100", "Persistence"),
+          ("-1", "後処理（版の番号、Controller を一番上へ）")]
     for i, (o, name) in enumerate(kp):
         y = 136 + i * 32
         b.append(f'<rect class="box" x="40" y="{y - 16}" width="348" height="26" rx="5"/>')
         b.append(text(52, y + 2, o, "ts1 f12 b"))
         b.append(text(110, y + 2, name, "t1 f12"))
-    b.append(group(436, 70, 360, 430, "VizVid の土台（BuildPreprocessorManager、-100）", "主なもの。IPreprocessor と ISelfPreProcess を Priority の順に"))
+    b.append(group(436, 70, 360, 442, "VizVid の土台（BuildPreprocessorManager、-100）", "主なもの。IPreprocessor と ISelfPreProcess を Priority の順に"))
     vv = [("-10", "部品自身（版の表示、プレーヤー、Resync ボタン）"), ("-1", "[Resolve]（欄からたどって埋める）"),
           ("-1", "ISingleton（1 つにまとめる）"), ("0", "[BindUdonSharpEvent]（配り先を作る）"),
           ("0", "部品自身（配色、オーバーレイ、一覧など）"), ("0", "素材"), ("99", "Core の設定"), ("100", "エディター専用の物を消す")]
@@ -404,12 +405,12 @@ def fig_before_after():
     for i, c in enumerate(cols):
         b.append(text(x0 + i * (cw + gap) + cw / 2, 82, c, "t1 f13 b", "middle"))
     rows = [("今", "box", [
-                (["選んだときだけ、Sub Controller が", "下の部品の _controller に書く", "タブレットの欄も共通の所にある"], "box"),
-                (["デバイスごとの処理が配線する", "選んだ値と合うかは確かめない", "権限の部品を UI ごとに写す"], "box"),
-                (["UI ごとに確かめて、", "本体を直接呼ぶ", "写す場所の無い UI は権限なし"], "box")]),
+                (["選んだときと置いたときに、", "下の部品の _controller に書く", "タブレットの欄も共通の所にある"], "box"),
+                (["デバイスごとの処理が配線する", "空の欄は警告、食い違いは見ない", "権限の部品を UI ごとに写す"], "box"),
+                (["UI ごとに確かめて、", "本体を直接呼ぶ", "Controller Bar は権限なし"], "box")]),
             ("組み直したあと", "go", [
-                (["置くときにプレイヤーを自動で選ぶ", "デバイスの設定は、デバイスの", "区画として描く（D7・D8）"], "go"),
-                (["デバイスの処理が、正の値から", "窓口の参照をそろえる（D5・D6）", "モジュールの UI は名前の印に（D10）"], "go"),
+                (["書き方は今のまま", "デバイスの設定は、デバイスの", "区画として描く（D8）"], "go"),
+                (["デバイスの処理が、正の値から", "窓口の参照をそろえる（D5）", "差し込み先が無ければログ（D10）"], "go"),
                 (["操作は窓口：判断→振り分け→実行", "結果を返し、表示はデバイス（D1・D2）", "読む・出来事は本体から（今のまま）"], "go")])]
     for r, (name, cls, cells) in enumerate(rows):
         y = 96 + r * 150
@@ -421,7 +422,7 @@ def fig_before_after():
                 b.append(arrow([(x + cw + 1, y + 65), (x + cw + gap - 1, y + 65)]))
     b.append(text(24, H - 20, "変えないもの：値の読み方と出来事の受け方、中の処理（自動再生など）の呼び方、同期のしかた。", "t2 f12"))
     return svg(W, H, "今と、組み直したあと",
-               "今は、エディターで選んだときだけ参照を書き、ビルドはデバイスごとに配線して権限の部品をUIごとに写し、実行時はUIごとに確かめて本体を直接呼ぶ。組み直したあとは、置くときにプレイヤーを自動で選び、ビルドのデバイスの処理が窓口の参照をそろえ、実行時の操作は窓口が判断・振り分け・実行して結果を返し、表示はデバイスが決める。値の読み方と出来事の受け方は今のまま。", "".join(b))
+               "今は、エディターで選んだときと置いたときに参照を書き、ビルドはデバイスごとに配線して権限の部品をUIごとに写し、実行時はUIごとに確かめて本体を直接呼ぶ。組み直したあとは、デバイスの設定を区画として描き、ビルドのデバイスの処理が窓口の参照をそろえ、実行時の操作は窓口が判断・振り分け・実行して結果を返し、表示はデバイスが決める。値の読み方と出来事の受け方は今のまま。", "".join(b))
 
 
 # README.md, figure 3: how the front door takes an operation.
@@ -458,7 +459,7 @@ def fig_device_build():
     b.append(node(24, 90, 170, 56, ["デバイスの根元", ("YamaPlayerSubController", "t2 mono")], "box", "t1 f12", 18))
     b.append(node(234, 84, 190, 68, ["YamaPlayer は", "選ばれているか？"], "ask", "t1 f12", 20))
     b.append(node(464, 84, 190, 68, ["下の部品の参照は、", "そのプレイヤーか？"], "ask", "t1 f12", 20))
-    b.append(node(234, 230, 190, 72, ["デバイスを外す", ("EditorOnly にして", "t2 f11"), ("ログに出す（D6）", "t2 f11")], "hot", "t1 f12", 18))
+    b.append(node(234, 230, 190, 72, ["そのまま残す", ("警告をログに出す", "t2 f11"), ("（D6、今と同じ）", "t2 f11")], "box", "t1 f12", 18))
     b.append(node(464, 230, 190, 72, ["書き直す", ("違っていた部品を", "t2 f11"), ("ログに出す（D5）", "t2 f11")], "go", "t1 f12", 18))
     b.append(node(640, 336, 156, 64, ["モジュールの処理", ("（-3000）ほか", "t2 f11")], "box", "t1 f12", 18))
     b.append(arrow([(194, 118), (234, 118)]))
@@ -473,57 +474,59 @@ def fig_device_build():
     b.append(text(24, 392, "YamaPlayerSpeaker.controller", "t1 mono"))
     b.append(text(24, H - 16, "本体（KawaPlayer.prefab）の ScreenUI は、YamaPlayer の下にあるので、同じ決まりでそのプレイヤーにそろえる。", "t2 f12"))
     return svg(W, H, "デバイスの処理（ビルド、新）の流れ",
-               "デバイスの根元のYamaPlayerが選ばれていなければ、デバイスを外してログに出す。選ばれていれば、下のUIControllerの窓口の欄、YamaPlayerScreen、YamaPlayerSpeakerの参照がそのプレイヤーかを見て、違えば書き直してログに出す。そのあと、モジュールの処理などに渡す。", "".join(b))
+               "デバイスの根元のYamaPlayerが選ばれていなければ、そのまま残して警告をログに出す。選ばれていれば、下のUIControllerの窓口の欄、YamaPlayerScreen、YamaPlayerSpeakerの参照がそのプレイヤーかを見て、違えば書き直してログに出す。そのあと、モジュールの処理などに渡す。", "".join(b))
 
 
-# README.md, figure 5: slots by path and by name (D10).
+# README.md, figure 5: where a module's UI goes, now and after (D10).
 def fig_slot_names():
-    W, H = 820, 420
-    b = [text(24, 30, "UI の差し込み先：パスと名前の印", "t1 f14"),
-         text(24, 50, "今はモジュールが UI の階層のパスを知っている。整理したあとは、UI が名前の印を置き、モジュールは名前だけを知る", "t2 f12")]
-    b.append(group(24, 70, 772, 150, "今：パスで写す"))
-    b.append(node(44, 112, 236, 80, ["モジュールの uiSlots", ("Canvas/User/Main/Pages/", "t2 mono"), ("Settings/PageView", "t2 mono")], "box", "t1 f12", 19))
-    b.append(node(320, 112, 180, 80, ["transform.Find", ("(targetPath)", "t2 mono")], "ask", "t1 f12", 20))
-    b.append(node(540, 112, 236, 80, ["UI の階層", ("作りを変えると外れる", "ts2 f11"), ("見つからなければ黙って飛ばす", "ts2 f11")], "hot", "t1 f12", 19))
-    b.append(arrow([(280, 152), (320, 152)]))
-    b.append(arrow([(500, 152), (540, 152)]))
-    b.append(group(24, 236, 772, 150, "組み直したあと：名前で写す（D10）"))
-    b.append(node(44, 278, 236, 80, ["モジュールの uiSlots", ("名前：Settings.Video", "t2 mono"), ("（パスは知らない）", "t2 f11")], "box", "t1 f12", 19))
-    b.append(node(320, 278, 180, 80, ["名前の印を探す", ("同じ名前の印の下に写す", "t2 f11")], "ask", "t1 f12", 20))
-    b.append(node(540, 278, 236, 80, ["UI のプレハブ", ("印：Settings.Video", "t2 mono"), ("どこにも無ければログに出す", "ts1 f11")], "go", "t1 f12", 19))
-    b.append(arrow([(280, 318), (320, 318)]))
-    b.append(arrow([(500, 318), (540, 318)]))
-    b.append(text(24, H - 14, "印は U# でない部品で、ビルドで消える。窓口のあとは、権限は差し込み先に頼らない。", "t2 f12"))
-    return svg(W, H, "UIの差し込み先：パスと名前の印",
-               "今は、モジュールのuiSlotsがUIの階層のパスを持ち、transform.Findで探すので、UIの作りを変えると黙って外れる。組み直したあとは、UIのプレハブに名前の印を置き、モジュールは名前で写す先を指し、どこにも無ければログに出す。", "".join(b))
+    W, H = 820, 440
+    b = [text(24, 30, "UI の差し込み先：今と、組み直したあと", "t1 f14"),
+         text(24, 50, "設定の差し込みは、もう共通の部品から数えている（#309）。組み直したあとは、権限の写しが無くなり、設定の差し込みは外れたら気づける", "t2 f12")]
+    rows = [("今", 70, [("設定の差し込み", "Pages/Audio/Viewport/Content など", "Settings.prefab（共通）", "見つからなければ黙って飛ばす", "hot", "ts2 f11"),
+                        ("設定の外の差し込み", "Canvas/User・Display・Modules", "UI ごとの階層", "権限とスライドショー。無ければ権限なし", "hot", "ts2 f11")]),
+            ("組み直したあと", 244, [("設定の差し込み", "Pages/Audio/Viewport/Content など", "Settings.prefab（共通）", "見つからなければログに出す（D10）", "go", "ts1 f11"),
+                                 ("設定の外の差し込み", "Canvas/User・Display", "UI ごとの階層", "スライドショーだけ。権限は窓口に", "box", "t2 f11")])]
+    for title, y0, items in rows:
+        b.append(group(24, y0, 772, 164, title))
+        for i, (name, path, where, note, cls, ncls) in enumerate(items):
+            y = y0 + 34 + i * 62
+            b.append(node(44, y, 260, 54, [name, (path, "t2 mono")], "box", "t1 f12", 19))
+            b.append(node(346, y, 130, 54, ["パスで探す"], "ask", "t1 f12"))
+            b.append(node(518, y, 260, 54, [where, (note, ncls)], cls, "t1 f12", 19))
+            b.append(arrow([(304, y + 27), (346, y + 27)]))
+            b.append(arrow([(476, y + 27), (518, y + 27)]))
+    b.append(text(24, H - 12, "設定の外の差し込み先は、無いのが普通のことがある（タブレットの無いワールドなど）ので、ログには出さない。", "t2 f12"))
+    return svg(W, H, "UIの差し込み先：今と、組み直したあと",
+               "今は、設定の差し込みは共通のSettings.prefabから、設定の外の差し込みはUIごとの階層から、パスで探し、見つからなければ黙って飛ばす。組み直したあとは、権限は窓口に移って写しが無くなり、設定の差し込み先が見つからなければログに出す。設定の外に残るのはスライドショーだけになる。", "".join(b))
 
 
-# README.md, figure 6: the plan over versions.
+# README.md, figure 6: the plan, and what is done.
 def fig_rollout():
     W, H = 820, 430
     b = [text(24, 30, "進め方", "t1 f14"),
-         text(24, 50, "不具合と #206 は 1.3.0 で先に直し、組み直しは 1.3.0 のあとに子の issue 1〜8 の順で入れる（D12・D13）", "t2 f12")]
-    b.append(group(24, 72, 190, 320, "1.3.0（今）"))
-    b.append(node(40, 150, 158, 56, ["AudioLink の", "食い違い（新しい issue）"], "hot", "t1 f12", 18))
-    b.append(node(40, 230, 158, 56, ["#206", "タブレットの戻す設定"], "box", "t1 f12", 18))
-    b.append(group(234, 72, 562, 320, "1.3.0 のあと（1.4.0）"))
+         text(24, 50, "先に直せる物は 1.3.0〜1.3.3 で直した。組み直しは、同じコードに触れている PR が入ってから、子の issue 1〜8 の順で入れる（D12）", "t2 f12")]
+    b.append(group(24, 72, 190, 320, "済み（1.3.0〜1.3.3）"))
+    for i, lines in enumerate([["AudioLink の食い違い", ("#260", "t2 f11")], ["権限の漏れ", ("#211・#283", "t2 f11")],
+                               ["タブレットの戻す設定", ("#206", "t2 f11")], ["置くときの選択と警告", ("#267・#294", "t2 f11")]]):
+        b.append(node(40, 110 + i * 68, 158, 54, lines, "box", "t1 f12", 18))
+    b.append(group(234, 72, 562, 320, "これから（#393〜#395・#387 のあと）"))
     steps = [("1", "権限の判断を", "UI から外す", "D1"), ("2", "窓口と", "一時停止", "D1〜D3"), ("3", "操作を", "まとまりごとに", "D1〜D3・D9"),
-             ("4", "#211", "（挙動の変更）", "D4"), ("5", "正の値と", "足し方", "D5〜D7"), ("6", "区画と", "ビルド処理", "D8"),
-             ("7", "名前の一覧と", "配る仕組み", "D9"), ("8", "差し込み先の", "名前", "D10")]
-    for i, (n, l1, l2, d) in enumerate(steps):
+             ("4", "モジュールの", "共有の設定", "D1"), ("5", "正の値", "（ビルドでそろえる）", "D5・D6"), ("6", "区画と", "ビルド処理", "D8"),
+             ("7", "名前の一覧と", "型付きの口", "D9"), ("8", "差し込み先が", "無いときのログ", "D10")]
+    for i, (n, l1, l2, dd) in enumerate(steps):
         r, c = divmod(i, 4)
         x = 248 + c * 136
         y = 108 + r * 128
         cls = "go" if i < 4 else "box"
-        b.append(node(x, y, 124, 96, [f"子の issue {n}", l1, l2, (d, "t2 f11")], cls, "t1 f12", 19))
+        b.append(node(x, y, 124, 96, [f"子の issue {n}", l1, l2, (dd, "t2 f11")], cls, "t1 f12", 19))
         if c < 3:
             b.append(arrow([(x + 125, y + 48), (x + 135, y + 48)]))
     b.append(arrow([(248 + 3 * 136 + 62, 204), (248 + 3 * 136 + 62, 220), (310, 220), (310, 234)]))
-    b.append(text(250, 356, "1〜4 が窓口：小さな操作で確かめてから広げ、権限の漏れを直す所は挙動の変更として明示する", "t2 f12"))
+    b.append(text(250, 356, "1〜4 が窓口：小さな操作で確かめてから広げ、1 つの版にまとめて入れる", "t2 f12"))
     b.append(text(250, 376, "子の issue ごとに、device-connections.md と図を書き直す", "t2 f12"))
-    b.append(arrow([(214, 198), (234, 198)], "dash"))
+    b.append(arrow([(214, 156), (234, 156)], "dash"))
     return svg(W, H, "進め方",
-               "1.3.0では、AudioLinkの食い違いと#206を先に直す。1.3.0のあとに、子のissue1（権限の判断をUIから外す）、2（窓口と一時停止）、3（操作をまとまりごとに）、4（#211、挙動の変更）、5（正の値と足し方）、6（区画とビルド処理）、7（名前の一覧と配る仕組み）、8（差し込み先の名前）の順に入れる。1から4が窓口で、小さな操作で確かめてから広げる。", "".join(b))
+               "1.3.0から1.3.3で、AudioLinkの食い違い（#260）、権限の漏れ（#211・#283）、タブレットの戻す設定（#206）、置くときの選択と警告（#267・#294）を先に直した。#393から#395と#387が入ったあとに、子のissue1（権限の判断をUIから外す）、2（窓口と一時停止）、3（操作をまとまりごとに）、4（モジュールの共有の設定）、5（正の値）、6（区画とビルド処理）、7（名前の一覧と型付きの口）、8（差し込み先が無いときのログ）の順に入れる。1から4が窓口で、1つの版にまとめる。", "".join(b))
 
 
 os.makedirs(OUT, exist_ok=True)

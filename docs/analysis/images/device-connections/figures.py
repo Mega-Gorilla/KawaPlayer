@@ -183,8 +183,9 @@ def fig_stages():
     W, H = 820, 420
     b = [text(24, 30, "つなぎ込みの 3 段", "t1 f14"),
          text(24, 50, "参照はエディターで書き、ビルドで足し、実行時の Start で登録する", "t2 f12")]
-    cols = [("① エディター", "インスペクターで選んだとき", [
+    cols = [("① エディター", "選んだとき・メニューで置いたとき", [
                 "Sub Controller の YamaPlayer を選ぶ",
+                "（置くメニューは、親か 1 つだけの本体）",
                 "→ 下の UIController の _controller",
                 "→ YamaPlayerScreen の controller",
                 "→ YamaPlayerSpeaker の controller",
@@ -194,6 +195,7 @@ def fig_stages():
                 "モジュールに _controller を入れる",
                 "モジュールの UI を各 UIController に写す",
                 "ボタンに GlobalReload を入れる",
+                "つながっていない部品をログに出す",
                 "URL 欄に PlaylistLoaderUI を差す",
                 "Screen・Speaker を Controller に登録",
                 "Controller をシーンの一番上へ移す",
@@ -217,10 +219,10 @@ def fig_stages():
             b.append(text(cx + 14, 146 + j * 30, row, "t1 mono" if mono and not row.startswith("→") else "t1 f12"))
         if i < 2:
             b.append(arrow([(cx + w + 2, 222), (cx + w + 20, 222)]))
-    b.append(text(24, H - 28, "①で選んだプレイヤーと合っているかは、②でも③でも確かめ直さない（未設定は、Start と全員リロードボタンのビルドが知らせる）。", "t2 f12"))
+    b.append(text(24, H - 28, "①で選んだプレイヤーと合っているかは、②でも③でも確かめ直さない（未設定は、ビルドと Start が知らせる）。", "t2 f12"))
     b.append(text(24, H - 10, "②の配線は、①で書いた _controller を手がかりにする。", "t2 f12"))
     return svg(W, H, "つなぎ込みの3段",
-               "エディターではSub Controllerのインスペクターが参照を書き、ビルドではビルド処理がモジュールやボタンを配線し、実行時にはStartで各部品が自分をControllerやUIControllerに登録する。", "".join(b))
+               "エディターではSub Controllerのインスペクターと置くメニューが参照を書き、ビルドではビルド処理がモジュールやボタンを配線し、実行時にはStartで各部品が自分をControllerやUIControllerに登録する。", "".join(b))
 
 
 # Figure 3: the endpoints.
@@ -230,7 +232,7 @@ def fig_endpoints():
          text(24, 50, "実行時の接続口は Controller と UIController に集まり、エディターとビルドの接続口が配線する", "t2 f12")]
     ctl = [("E1 命令", "public メソッド・プロパティ（約 90）"), ("E2 出来事", "AfterXxx（型付き 29）"),
            ("E3 名前の出来事", "SendCustomVideoEvent(名前)"), ("E4 登録", "AddListener・AddScreen など")]
-    ui = [("E5 前の確認", "BeforeUserXxx（名前 26）と中止"), ("E6 UI の知らせ", "AfterLanguageChanged"),
+    ui = [("E5 前の確認", "BeforeUserXxx（名前 27）と中止"), ("E6 UI の知らせ", "AfterLanguageChanged"),
           ("E7 差し込み口", "_urlInterceptor・_playlistRefreshHandler"), ("E8 窓口", "ShowMessage・PlayImageUrl など"),
           ("E9 登録", "AddListener(UdonSharpBehaviour)")]
     b.append(f'<rect class="go" x="24" y="72" width="360" height="232" rx="8"/>' + text(40, 96, "Controller（本体に 1 つ・同期する）", "t1 f13 b"))
@@ -244,7 +246,7 @@ def fig_endpoints():
     b.append(arrow([(436, 150), (386, 150)], "blue"))
     b.append(arrow([(386, 190), (436, 190)], "orange"))
     b.append(f'<rect class="box" x="24" y="368" width="772" height="104" rx="8"/>' + text(40, 392, "エディター・ビルドの接続口（ワールドを作るときだけ）", "t1 f13 b"))
-    eb = [("E10", "Sub Controller のインスペクター", "下の部品に _controller を書く"),
+    eb = [("E10", "インスペクター・置くメニュー", "下の部品に _controller を書く"),
           ("E11", "IYamaPlayerBuildProcess", "番号の順に動くビルド処理"),
           ("E12", "uiSlots", "パスで UIController の下に写す")]
     for i, (k, v, s) in enumerate(eb):
@@ -313,9 +315,9 @@ def fig_tablet():
     b = [text(24, 30, "タブレットの中", "t1 f14"),
          text(24, 50, "タブレットは UIController を 2 つ持ち、画面の状態は自分の TabletScreen で同期する", "t2 f12")]
     b.append(group(24, 70, 566, 380, "Tablet.prefab", "根元に YamaPlayerSubController"))
-    b.append(node(44, 112, 170, 50, ["TabletPickup", ("VRCPickup・VRCObjectSync", "t2 f11")], "box", "t1 f12", 17))
+    b.append(node(44, 108, 170, 66, ["TabletPickup", ("VRCPickup・VRCObjectSync", "t2 f11"), ("子の TabletSize：大きさ", "t2 f11")], "box", "t1 f12", 17))
     b.append(node(300, 108, 270, 60, ["TabletScreen", ("同期：開いているアプリ・画像の URL・一覧", "t2 f11"), ("縦横の回転・ホームボタン", "t2 f11")], "go", "t1 f12", 16))
-    apps = [("画像アプリ", "TabletImageApp"), ("設定アプリ", "TabletSettingsApp"), ("訪問者アプリ", "TabletVisitorsApp")]
+    apps = [("画像アプリ", "TabletImageApp"), ("設定アプリ", "SettingsPanel"), ("訪問者アプリ", "TabletVisitorsApp")]
     for i, (name, cls) in enumerate(apps):
         b.append(node(44, 202 + i * 60, 170, 46, [name, (cls, "t2 f11")], "box", "t1 f12", 17))
     b.append(node(300, 212, 270, 50, ["UIController（タブレットの）", ("ホーム画面・設定アプリのボタン", "t2 f11")], "box", "t1 f12", 17))
@@ -359,35 +361,36 @@ def fig_global():
 
 # Figure 9: module UI copied into every UIController (E12).
 def fig_slots():
-    W, H = 820, 470
+    W, H = 820, 494
     b = [text(24, 30, "モジュールの UI の差し込み（E12）", "t1 f14"),
          text(24, 50, "ビルドで、同じ Controller を指すすべての UIController に、パスが見つかった所だけ写す（例は PermissionManagement）", "t2 f12")]
-    b.append(card(24, 72, 326, 250, "YamaPlayerModuleDefinition.uiSlots", [
+    b.append(card(24, 72, 326, 274, "YamaPlayerModuleDefinition.uiSlots", [
         ("targetPath", "t2 f11 b"),
         ("Canvas/User", "t1 mono"),
-        ("Canvas/User/Main/Pages/Settings/PageToggles", "t1 mono"),
-        ("Canvas/User/Main/Pages/Settings/PageView", "t1 mono"),
+        ("Categories（設定から）", "t1 mono"),
+        ("Pages（設定から）", "t1 mono"),
         ("Canvas/Display", "t1 mono"),
         ("Canvas/Modules", "t1 mono"),
         ("content：写す元のテンプレート", "t2 f11"),
         ("siblingIndex：写した先での並び", "t2 f11"),
+        ("inSettings：設定（SettingsPanel）から探す", "t2 f11"),
     ], "box", step=24))
     b.append(node(372, 150, 136, 96, ["YamaPlayerModule", "BuildProcess", ("transform.Find", "t2 mono"), ("(targetPath)", "t2 mono")], "go", "t1 f12", 18))
     b.append(arrow([(350, 198), (372, 198)]))
     uis = [("ScreenUI（本体・タブレットのアプリ）", "Canvas/User ほか", True),
            ("タブレットの UIController", "Canvas/Display", True),
-           ("全員リロードボタンの UIController", "Canvas/Modules（空で用意）", True),
-           ("Controller Bar・Playlist Panel", "合うパスがない → 写さない", False)]
+           ("全員リロードボタン・Playlist Panel", "Canvas/Modules（空で用意）", True),
+           ("Controller Bar", "合うパスがない → 写さない", False)]
     for i, (name, path, ok) in enumerate(uis):
         y = 80 + i * 70
         b.append(node(544, y, 252, 56, [name, (path, "t2 f11")], "box" if ok else "hot", "t1 f12", 17))
         b.append(arrow([(508, 198), (526, 198), (526, y + 28), (544, y + 28)], "solid" if ok else "dash"))
-    b.append(text(24, 352, "写した物は、実行時に GetComponentInParent<UIController>() で自分の UIController を見つけて登録する。", "t2 f12"))
-    b.append(text(24, 374, "写した物の中の参照は、写した先の物に付け替える。テンプレートの外（モジュール本体）への参照はそのまま残る。", "t2 f12"))
-    b.append(text(24, 396, "パスが見つからない UI は、何も言わずに飛ばす。", "t2 f12"))
-    b.append(text(24, 418, "写し終えたら、テンプレートは消す。", "t2 f12"))
+    b.append(text(24, 376, "inSettings の口は、UIController の下の設定（スクリーンの設定のページ、タブレットの設定アプリ）から探すので、1 つで両方に入る。", "t2 f12"))
+    b.append(text(24, 398, "写した物は、実行時に GetComponentInParent<UIController>() で自分の UIController を見つけて登録する。", "t2 f12"))
+    b.append(text(24, 420, "写した物の中の参照は、写した先の物に付け替える。テンプレートの外（モジュール本体）への参照はそのまま残る。", "t2 f12"))
+    b.append(text(24, 442, "パスが見つからない UI は、何も言わずに飛ばす。写し終えたら、テンプレートは消す。", "t2 f12"))
     return svg(W, H, "モジュールのUIの差し込み",
-               "モジュールの定義のuiSlotsにはtargetPathと写す元がある。ビルド処理は、同じControllerを指すUIControllerごとにパスを探し、見つかった所に写す。ScreenUI、タブレットのUIController、全員リロードボタンのUIControllerには写され、Controller BarとPlaylist Panelには合うパスがないので写されない。", "".join(b))
+               "モジュールの定義のuiSlotsにはtargetPathと写す元がある。ビルド処理は、同じControllerを指すUIControllerごとにパスを探し（inSettingsの口はその設定から）、見つかった所に写す。ScreenUI、タブレットのUIController、全員リロードボタンとPlaylist PanelのUIControllerには写され、Controller Barには合うパスがないので写されない。", "".join(b))
 
 
 # Figure 10: three ways a part finds its player.
@@ -397,7 +400,8 @@ def fig_find():
          text(24, 50, "同じ「どのプレイヤーに従うか」を、場所ごとに別の方法で決めている", "t2 f12")]
     cols = [("(a) エディターで書く", "box", [
                 ("YamaPlayerSubControllerEditor", "t1 mono"),
-                "選んだときに、下の UIController・",
+                "選んだとき・メニューで置いたときに、",
+                "下の UIController・",
                 "Screen・Speaker へ書く",
                 ("使う：デバイスの UI・画面・音", "t2 f11"),
                 ("選び直さないと、後で足した物は", "ts2 f11"),
@@ -420,10 +424,10 @@ def fig_find():
     for i, (head, cls, rows) in enumerate(cols):
         x = 24 + i * (w + 22)
         b.append(card(x, 72, w, 230, head, rows, cls, step=26, title_cls="t1 f13 b"))
-    b.append(text(24, 336, "正の値は各部品の _controller だが、それを書くのは (a) のインスペクターだけで、(b)・(c) はそれを読む側である。", "t2 f12"))
-    b.append(text(24, 358, "YamaPlayerSubController.YamaPlayer は、選んだときに使われるだけで、ビルドでも実行時でも読まれない。", "t2 f12"))
+    b.append(text(24, 336, "正の値は各部品の _controller で、書くのは (a) だけ（インスペクターと置くメニュー）。(b)・(c) は読む側である。", "t2 f12"))
+    b.append(text(24, 358, "YamaPlayerSubController.YamaPlayer は、選んだときに使われるだけで、配線には使われない（ビルドは警告の文に使う）。", "t2 f12"))
     return svg(W, H, "部品がプレイヤーを見つける3つの方法",
-               "エディターで書く方法、親をたどる方法、シーン全体を探す方法がある。正の値は各部品の_controllerで、書くのはSub Controllerのインスペクターだけである。", "".join(b))
+               "エディターで書く方法、親をたどる方法、シーン全体を探す方法がある。正の値は各部品の_controllerで、書くのはエディター（Sub Controllerのインスペクターと置くメニュー）だけである。", "".join(b))
 
 
 os.makedirs(OUT, exist_ok=True)

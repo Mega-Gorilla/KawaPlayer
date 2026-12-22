@@ -169,7 +169,7 @@ public class Playlist : YamaPlayerListener
 PlaylistExporter.Export(playlists)
     │
     ├── PlaylistItem[] → PlaylistData[] に変換
-    ├── JsonConvert.SerializeObject (camelCase)
+    ├── Serialize(): JsonConvert.SerializeObject (camelCase)。テストもこれで書き出して読み戻す
     └── EditorUtility.SaveFilePanel → File.WriteAllText
 ```
 
@@ -177,19 +177,25 @@ PlaylistExporter.Export(playlists)
 
 ```csharp
 // PlaylistExporter.cs (Import メソッド)
-PlaylistExporter.Import()
+PlaylistExporter.Import(out error)
     │
-    ├── EditorUtility.OpenFilePanel → JSON ファイル選択
-    ├── JObject.Parse(jsonStr)
-    ├── "playlists" 配列を取得
-    └── 各要素を ParsePlaylistData():
-        ├── active, name, youtubeListId を抽出
-        │   (camelCase / PascalCase 両対応)
-        └── tracks[] を ParsePlaylistTrack():
-            ├── mode → VideoPlayerType
-            ├── title → string
-            └── url → string
+    ├── EditorUtility.OpenFilePanel → JSON ファイル選択（キャンセルなら null）
+    └── TryParse(json): ファイル全体を先に読み、どこかが読めなければ 1 つも返さない
+        ├── JsonTextReader（DateParseHandling.None）と JToken.Load で読む
+        │   (日時の形の文字列も文字列のまま。ルートの後ろに余計な文字があれば拒む。
+        │    読めなければ、行と文字の位置を error に)
+        ├── "playlists" 配列を取得（なければ error）
+        └── 各要素を TryReadPlaylist():
+            ├── active (bool), name / youtubeListId / vhubPlaylistUrl (文字列) を型を確かめて抽出
+            │   (camelCase / 先頭が大文字の両対応。null は省いたのと同じ)
+            └── tracks[] を TryReadTrack():
+                ├── playerType（なければ mode）→ VideoPlayerType
+                │   数字か名前（大文字・小文字は問わない）。省くと AVProVideoPlayer
+                ├── title → string
+                └── url → string
 ```
+
+読めなかった理由（「2 番目のプレイリストの 3 曲目の playerType が読めません」など）は翻訳済みの文で返り、`PlaylistEditorWindow` がダイアログに出す（issue #207・#208）。
 
 ### 他プレイヤーからの移行 (PlaylistImporter)
 
@@ -246,10 +252,10 @@ Controller.Start()
 ### 1. プレイリストからの直接再生
 
 ```
-ユーザー操作: プレイリスト内のトラックをクリック
+ユーザー操作: プレイリスト内のトラックの行をクリック（#354 から、行を押すと再生）
     │
     ▼
-UIController.PlayPlaylistTrack()
+UIController.PressPlaylistTrack()           （再生中の曲の行は、止まっているかエラーのときだけ再生）
     │
     ▼
 Controller.PlayTrack(Playlist playlist, int index)
@@ -275,15 +281,19 @@ Controller.PlayTrack(Playlist playlist, int index)
 ### 2. キューからの再生
 
 ```
-Controller.PlayTrackFromQueue()              (Controller.Playlist.cs:78-86)
+Controller.PlayTrackFromQueue()              (Controller.Playlist.cs:78-82)
     │
     ├── _queue.TrackCount == 0 → return
     │
-    ├── track = _queue.GetTrack(0)          先頭トラック取得
+    └── PlayQueueTrack(シャッフルなら無作為、でなければ 0)
+
+Controller.PlayQueueTrack(int index)          (Controller.Playlist.cs:86-94、#354)
+    │                                        キューの行を押したときは UIController.PressPlaylistTrack() からその行の番号で
+    ├── track = _queue.GetTrack(index)
     ├── PlayTrack(track)                    再生開始
     │   └── ClearPlaylistIndexes()          プレイリストインデックスクリア
     │
-    └── _queue.RemoveTrack(0)               キューから削除
+    └── _queue.RemoveTrack(index)           キューから削除
         └── RequestSerialization()          他クライアントに同期
 ```
 
@@ -658,6 +668,9 @@ AutoPlayMode:
     Off         - 無効
     FromTrack   - 指定トラックを再生
     FromPlaylist - プレイリストから再生 (ランダム or 指定インデックス)
+                   インスペクターの番号は Playlists の下の全 PlaylistItem の中の番号。
+                   ビルド時に AutoPlayBuildProcess が、ワールドに入る Playlist の中の
+                   番号に直す（無効・曲なしで入らなければ -1、ログに警告。issue #209）
 
 トリガー条件: Master or ローカルプレイヤー
 遅延: 設定可能な delay 後に PlayDefaultTrack() 実行

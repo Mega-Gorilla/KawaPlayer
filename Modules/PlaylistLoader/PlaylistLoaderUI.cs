@@ -17,23 +17,37 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // shared interceptor answers on the panel the URL was entered on.
     [SerializeField] private UIController _uiController;
 
-    // Contract with UIController.PlayUrlField: the caller writes these
+    // Contract with UIController.HandToUrlInterceptor: the caller writes these
     // variables via SetProgramVariable before sending OnUrlSubmitted, then
     // reads interceptHandled back. handled=true means the URL must not
     // continue into the video path, even when the load was refused here.
     public VRCUrl interceptUrl;
     public UIController interceptSource;
     public bool interceptHandled;
+    // The list's "+" adds a playlist without playing it, even when nothing
+    // plays, and says nothing unless it fails (#335); the URL field plays it
+    // then and reports the result, as it always has.
+    public bool interceptAddOnly;
 
     // Contract with UIController.RefreshPlaylist (issue #91): the caller
     // writes these before sending OnPlaylistRefreshRequested. refreshSource
     // is the panel the button was pressed on, so the result lands there.
     public VRCUrl refreshUrl;
+    public string refreshKey;
     public UIController refreshSource;
 
+    // Contract with UIController.IsUrlToHandOut (issue #145): the caller
+    // writes shareUrl, sends OnShareUrlAsked, and reads shareUrlOk: whether
+    // a slot's URL is one to show for copying. A playlist's own URL is; a
+    // search number is not, as the server uses it again for another.
+    public VRCUrl shareUrl;
+    public bool shareUrlOk;
+
     // The UI that initiated the load currently in flight; OnLoadResult
-    // reports back to it.
+    // reports back to it. A load from the list's "+" reports a failure only:
+    // the playlist appearing in the list is what says it worked.
     private UIController _resultUi;
+    private bool _resultAddOnly;
     // What is being asked about, held from the question to the answer.
     //
     // One question at a time. Every panel with a URL field is wired to this
@@ -41,12 +55,17 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // one), so a second question would overwrite the first and let one
     // panel's confirm load the other panel's URL.
     //
-    // The slot and the URL that identified it travel with the request, so
+    // The slot and the key that identified it travel with the request, so
     // the load can refuse to overwrite anything else -- see
-    // PlaylistLoader.LoadPlaylistFromUrlWithFeedback.
+    // PlaylistLoader.LoadPlaylistWithFeedback.
     private VRCUrl _pendingLoadUrl;
+    // The response already fetched from that URL, when there is one (the
+    // search fetches a playlist to show it before it is added); else null.
+    private string _pendingFetched;
+    private string _pendingExpectedKey = string.Empty;
     private DynamicPlaylist _pendingReplaced;
-    private string _pendingReplacedSourceUrl = string.Empty;
+    private string _pendingReplacedKey = string.Empty;
+    private bool _pendingAddOnly;
     private bool _awaitingConfirm;
     // Which panel is being asked. _resultUi cannot stand in for it: a
     // refresh from another panel moves that while the dialog is up, and the
@@ -88,14 +107,37 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       }
       if (kind != PlaylistLoader.UrlKindOwnPlaylist)
       {
-        // Web-page URL (/playlists/{id}) or malformed /r/ path: guide the
-        // user to the URL VHub's "VRChat用URLをコピー" copies. Rewriting to
-        // /r/... is impossible at runtime (string -> VRCUrl conversion is
-        // editor-only).
+        // Web-page URL (/playlists/{id}), malformed /r/ path, or a search
+        // number (a number the server reuses, never a URL to give anyone):
+        // guide the user to the URL VHub's "VRChat用URLをコピー" copies.
+        // Rewriting to /r/... is impossible at runtime (string -> VRCUrl
+        // conversion is editor-only).
         ShowError(ui, "errorSharePageUrl");
         return;
       }
 
+      RequestLoad(ui, interceptUrl, null, _loader.GetExpectedKey(interceptUrl), interceptAddOnly);
+    }
+
+    // Loads a playlist the caller already knows (issue #145): a search
+    // result, and VHub Library's list later. url is what fetches it -- a
+    // search number from PlaylistLoader.GetResolveUrl -- and expectedKey
+    // which playlist it is, from the same result. Goes the same way as a URL
+    // typed into the field: permission, busy, and the question before a
+    // playlist is replaced, with the result reported on ui. fetched is the
+    // response when the caller has fetched url already, which is then not
+    // fetched again; null to fetch it.
+    public void LoadPlaylist(UIController ui, VRCUrl url, string fetched, string expectedKey, bool addOnly)
+    {
+      if (!Utilities.IsValid(_loader) || !Utilities.IsValid(url) || string.IsNullOrEmpty(expectedKey)) return;
+      if (!Utilities.IsValid(ui)) ui = _uiController;
+      // The panel being asked is told nothing -- see OnUrlSubmitted.
+      if (_awaitingConfirm && ui == _pendingUi) return;
+      RequestLoad(ui, url, fetched, expectedKey, addOnly);
+    }
+
+    private void RequestLoad(UIController ui, VRCUrl url, string fetched, string expectedKey, bool addOnly)
+    {
       // Permission first so a viewer without rights sees the permission
       // modal (shown by PermissionManagementUI) rather than a busy message.
       if (Utilities.IsValid(ui) && !ui.InvokeBeforeEvent("BeforeUserLoadPlaylist"))
@@ -117,14 +159,15 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       }
 
       _resultUi = ui;
+      _resultAddOnly = addOnly;
 
       // Every slot full means this load costs the player a playlist they
       // already had. Show which one before it goes (issue #125) rather than
       // reporting an addition and letting them find out later.
-      var replaced = _loader.GetSlotToBeReplaced(interceptUrl);
+      var replaced = _loader.GetSlotToBeReplaced(expectedKey);
       if (Utilities.IsValid(replaced))
       {
-        if (AskBeforeReplacing(ui, interceptUrl, replaced)) return;
+        if (AskBeforeReplacing(ui, url, fetched, expectedKey, replaced, addOnly)) return;
 
         // Asking failed, and why decides what happens next. A panel with a
         // dialog could have asked and did not only because that dialog is
@@ -139,18 +182,28 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // Either nothing is lost, or there is no modal to ask with. Loading
       // anyway is what happens today, and refusing instead would strand a
       // player whose panel has no way to delete anything either.
-      _loader.LoadPlaylistFromUrlWithFeedback(interceptUrl, this, null, string.Empty);
+      StartLoad(url, fetched, expectedKey, null, string.Empty, addOnly);
     }
 
-    private bool AskBeforeReplacing(UIController ui, VRCUrl url, DynamicPlaylist replaced)
+    // A response fetched already is loaded as it is; else the URL is fetched.
+    private void StartLoad(VRCUrl url, string fetched, string expectedKey, DynamicPlaylist replaced, string replacedKey, bool addOnly)
+    {
+      if (string.IsNullOrEmpty(fetched)) _loader.LoadPlaylistWithFeedback(url, expectedKey, this, replaced, replacedKey, !addOnly);
+      else _loader.LoadFetchedWithFeedback(url, fetched, expectedKey, this, replaced, replacedKey, !addOnly);
+    }
+
+    private bool AskBeforeReplacing(UIController ui, VRCUrl url, string fetched, string expectedKey, DynamicPlaylist replaced, bool addOnly)
     {
       if (!Utilities.IsValid(ui)) return false;
 
       _pendingLoadUrl = url;
+      _pendingFetched = fetched;
+      _pendingExpectedKey = expectedKey;
       _pendingUi = ui;
       _pendingReplaced = replaced;
-      // Reading SourceUrl is only safe on a slot that holds something.
-      _pendingReplacedSourceUrl = replaced.CanRefresh ? replaced.SourceUrl.Get() : string.Empty;
+      _pendingAddOnly = addOnly;
+      // A slot's key means something only while it holds something.
+      _pendingReplacedKey = replaced.CanRefresh ? replaced.SourceKey : string.Empty;
       _awaitingConfirm = true;
 
       // A playlist the server gave no name for still has to be named in the
@@ -177,9 +230,12 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     public void ConfirmReplaceOldest()
     {
       var url = _pendingLoadUrl;
+      string fetched = _pendingFetched;
+      string expectedKey = _pendingExpectedKey;
       var ui = _pendingUi;
       var replaced = _pendingReplaced;
-      string replacedSourceUrl = _pendingReplacedSourceUrl;
+      string replacedKey = _pendingReplacedKey;
+      bool addOnly = _pendingAddOnly;
       ClearPendingConfirm();
       if (!Utilities.IsValid(_loader) || !Utilities.IsValid(url)) return;
 
@@ -199,7 +255,8 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // Only now, with a load of our own about to start: report to whoever
       // was asked, not to whatever touched the loader while they read.
       if (Utilities.IsValid(ui)) _resultUi = ui;
-      _loader.LoadPlaylistFromUrlWithFeedback(url, this, replaced, replacedSourceUrl);
+      _resultAddOnly = addOnly;
+      StartLoad(url, fetched, expectedKey, replaced, replacedKey, addOnly);
     }
 
     // Answered no. Nothing happens, but the question has to be let go of or
@@ -209,10 +266,18 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     private void ClearPendingConfirm()
     {
       _pendingLoadUrl = null;
+      _pendingFetched = null;
+      _pendingExpectedKey = string.Empty;
       _pendingUi = null;
       _pendingReplaced = null;
-      _pendingReplacedSourceUrl = string.Empty;
+      _pendingReplacedKey = string.Empty;
+      _pendingAddOnly = false;
       _awaitingConfirm = false;
+    }
+
+    public void OnShareUrlAsked()
+    {
+      shareUrlOk = Utilities.IsValid(_loader) && Utilities.IsValid(shareUrl) && _loader.IsOwnPlaylistUrl(shareUrl.Get());
     }
 
     // Refetches a slot from the URL that filled it (issue #91). Deliberately
@@ -233,9 +298,21 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
         return;
       }
 
-      if (_loader.ClassifyUrl(refreshUrl.Get()) != PlaylistLoader.UrlKindOwnPlaylist)
+      // A slot holds its playlist's own URL, or a search number when it was
+      // only ever picked from the search (issue #145).
+      int kind = _loader.ClassifyUrl(refreshUrl.Get());
+      if (kind != PlaylistLoader.UrlKindOwnPlaylist && kind != PlaylistLoader.UrlKindResolveSlot)
       {
         ShowError(ui, "errorPoolMismatch");
+        return;
+      }
+
+      // The slot's own key says which playlist it holds; the response has to
+      // be that one, or the slot keeps what it has.
+      string expectedKey = string.IsNullOrEmpty(refreshKey) ? _loader.GetExpectedKey(refreshUrl) : refreshKey;
+      if (string.IsNullOrEmpty(expectedKey))
+      {
+        ShowError(ui, "errorIdentityChanged");
         return;
       }
 
@@ -248,9 +325,10 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // _resultUi is not cleared after a load, so leaving it alone here
       // would report this refresh on whichever panel last submitted a URL.
       _resultUi = ui;
+      _resultAddOnly = false;
       // A refresh takes back the slot it already owns, so it never costs
       // anyone a playlist and makes no promise to check.
-      _loader.LoadPlaylistFromUrlWithFeedback(refreshUrl, this, null, string.Empty);
+      _loader.LoadPlaylistWithFeedback(refreshUrl, expectedKey, this, null, string.Empty, true);
     }
 
     // Called by PlaylistLoader exactly once per feedback load, on every
@@ -267,6 +345,11 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     {
       var ui = Utilities.IsValid(_resultUi) ? _resultUi : _uiController;
       if (!Utilities.IsValid(ui)) return;
+
+      // Added from the list's "+": the new row says it worked, so only a
+      // failure is reported. Some tracks skipped still added the playlist.
+      if (_resultAddOnly && (resultCode == PlaylistLoader.LoadResultSuccess || resultCode == PlaylistLoader.LoadResultPartial))
+        return;
 
       if (resultCode == PlaylistLoader.LoadResultSuccess)
       {
@@ -324,6 +407,11 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       if (resultCode == PlaylistLoader.LoadResultReplacementChanged)
       {
         ShowError(ui, "errorReplacementChanged");
+        return;
+      }
+      if (resultCode == PlaylistLoader.LoadResultIdentityChanged)
+      {
+        ShowError(ui, "errorIdentityChanged");
         return;
       }
       ShowError(ui, "errorInvalidResponse");

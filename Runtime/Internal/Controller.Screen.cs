@@ -27,14 +27,21 @@ namespace Yamadev.YamaStream
     // what _propertyBlock put there. It is never filled, so one serves every
     // frame; a new one each frame while a video started was garbage (issue #195).
     private MaterialPropertyBlock _emptyPropertyBlock;
+    // The texture last passed on. A handler tells of a texture only when it
+    // changes (#356), so a screen or a listener that comes later is given
+    // this one as it comes, and a change of mirror flip or brightness puts
+    // it back.
+    private Texture _shownTexture;
 
     private void InitializeScreen()
     {
+      // A difference in the counts is reported, and the setup goes on: a
+      // screen without its type or its property is left out (ShowTexture),
+      // the others show. Returning here left the property block unmade, and
+      // the first texture then stopped the whole Controller: sound, no
+      // picture, and no control answering (issue #373).
       if (_screenTypes.Length != ScreenCount || _textureProperties.Length != ScreenCount)
-      {
         PrintError($"Screen types or texture properties count does not match the screen count in {name}");
-        return;
-      }
 
       UpdateScreenMaterial();
       UpdateHandlerMaxResolution();
@@ -50,20 +57,23 @@ namespace Yamadev.YamaStream
       }
     }
 
-    private void InitializePropertyBlock()
+    // Mirror flip and brightness reach a renderer screen with its texture, in
+    // one property block.
+    private void SetUpPropertyBlock()
     {
-      if (!Utilities.IsValid(_propertyBlock))
-      {
-        _propertyBlock = new MaterialPropertyBlock();
-      }
-    }
-
-    private void UpdateScreenMaterial()
-    {
-      InitializePropertyBlock();
-
+      if (!Utilities.IsValid(_propertyBlock)) _propertyBlock = new MaterialPropertyBlock();
       _propertyBlock.SetInt("_MirrorFlip", _mirrorFlip ? 1 : 0);
       _propertyBlock.SetFloat("_Brightness", _brightness);
+    }
+
+    // The texture showing is put back with mirror flip and brightness: a
+    // handler tells of a texture only when it changes (#356).
+    private void UpdateScreenMaterial()
+    {
+      SetUpPropertyBlock();
+      if (!Utilities.IsValid(_shownTexture)) return;
+      int screenCount = _screens.Length;
+      for (int i = 0; i < screenCount; i++) ShowTexture(i, _shownTexture);
     }
 
     public Texture Texture
@@ -131,39 +141,46 @@ namespace Yamadev.YamaStream
 
     public override void AfterTextureUpdated(Texture texture)
     {
+      _shownTexture = texture;
       int screenCount = _screens.Length;
-      for (int i = 0; i < screenCount; i++)
-      {
-        if (!Utilities.IsValid(_screens[i])) continue;
-
-        string textureProperty = _textureProperties[i];
-        switch (_screenTypes[i])
-        {
-          case ScreenType.Renderer:
-            if (!Utilities.IsValid(texture))
-            {
-              if (!Utilities.IsValid(_emptyPropertyBlock)) _emptyPropertyBlock = new MaterialPropertyBlock();
-              ((Renderer)_screens[i]).SetPropertyBlock(_emptyPropertyBlock, 0);
-            }
-            else
-            {
-              _propertyBlock.SetTexture(textureProperty, texture);
-              ((Renderer)_screens[i]).SetPropertyBlock(_propertyBlock, 0);
-            }
-            break;
-          case ScreenType.RawImage:
-            ((RawImage)_screens[i]).texture = texture;
-            break;
-          case ScreenType.Material:
-            ((Material)_screens[i]).SetTexture(textureProperty, texture);
-            break;
-        }
-      }
+      for (int i = 0; i < screenCount; i++) ShowTexture(i, texture);
       int listenerCount = _listeners.Length;
       for (int i = 0; i < listenerCount; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterTextureUpdated(texture);
+      }
+    }
+
+    private void ShowTexture(int index, Texture texture)
+    {
+      var screen = _screens[index];
+      if (!Utilities.IsValid(screen)) return;
+      if (index >= _screenTypes.Length || index >= _textureProperties.Length) return;
+
+      string textureProperty = _textureProperties[index];
+      switch (_screenTypes[index])
+      {
+        case ScreenType.Renderer:
+          if (!Utilities.IsValid(texture))
+          {
+            if (!Utilities.IsValid(_emptyPropertyBlock)) _emptyPropertyBlock = new MaterialPropertyBlock();
+            ((Renderer)screen).SetPropertyBlock(_emptyPropertyBlock, 0);
+          }
+          else
+          {
+            // Whatever order the texture and the screens' setup come in (issue #373).
+            if (!Utilities.IsValid(_propertyBlock)) SetUpPropertyBlock();
+            _propertyBlock.SetTexture(textureProperty, texture);
+            ((Renderer)screen).SetPropertyBlock(_propertyBlock, 0);
+          }
+          break;
+        case ScreenType.RawImage:
+          ((RawImage)screen).texture = texture;
+          break;
+        case ScreenType.Material:
+          ((Material)screen).SetTexture(textureProperty, texture);
+          break;
       }
     }
 
@@ -187,6 +204,7 @@ namespace Yamadev.YamaStream
       _screenTypes = _screenTypes.Add(screenType);
       _screens = _screens.Add(screen);
       _textureProperties = _textureProperties.Add(textureProperty);
+      if (Utilities.IsValid(_shownTexture)) ShowTexture(ScreenCount - 1, _shownTexture);
     }
   }
 }
