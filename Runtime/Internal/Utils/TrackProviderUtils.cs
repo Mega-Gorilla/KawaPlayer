@@ -19,6 +19,10 @@ namespace Yamadev.YamaStream
       return new byte[] { MagicByte0, MagicByte1, Version, provider };
     }
 
+    // The provider a VHub playlist names for a track: only "youtube" is
+    // defined in v1.
+    public static byte GetProviderByName(string name) => name == "youtube" ? ProviderYouTube : ProviderUnknown;
+
     public static byte GetProvider(object[] track)
     {
       byte[] extension = TrackUtils.GetExtension(track);

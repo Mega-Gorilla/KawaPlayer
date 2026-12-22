@@ -323,6 +323,10 @@ namespace Yamadev.YamaStream
 
     public override void OnVideoError(VideoError videoError)
     {
+      // An error of a video stopped meanwhile, or a second one of a video that
+      // failed: told, it would count against the video now playing, which the
+      // other player may have loaded since.
+      if (_stopped) return;
       _loading = false;
       _stopped = true;
       _isError = true;

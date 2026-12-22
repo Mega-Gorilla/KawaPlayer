@@ -497,7 +497,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
         }
         estimatedBytes += trackBytes;
 
-        tempTracks[addedCount] = provider == "youtube"
+        tempTracks[addedCount] = TrackProviderUtils.GetProviderByName(provider) == TrackProviderUtils.ProviderYouTube
             ? TrackUtils.NewTrackWithExtension((VideoPlayerType)mode, title, _redirectPool[index],
                 TrackProviderUtils.BuildProviderExtension(TrackProviderUtils.ProviderYouTube))
             : TrackUtils.NewTrack((VideoPlayerType)mode, title, _redirectPool[index]);

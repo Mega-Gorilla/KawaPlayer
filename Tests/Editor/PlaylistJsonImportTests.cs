@@ -49,6 +49,8 @@ namespace Yamadev.YamaStream.Editor.Tests
       // A URL entered in the world plays on AVPro; so does a track that does not say (issue #207).
       Assert.AreEqual(VideoPlayerType.AVProVideoPlayer, playlist.tracks[0].playerType);
       Assert.AreEqual("", playlist.tracks[0].title);
+      // Files written before issue #384 have none.
+      Assert.AreEqual("", playlist.tracks[0].provider);
     }
 
     [Test]
@@ -110,7 +112,7 @@ namespace Yamadev.YamaStream.Editor.Tests
           active = false, name = "2026-10-20T04:00:00Z", youtubeListId = "y", vhubPlaylistUrl = "v",
           tracks = new List<PlaylistTrack>
           {
-            new PlaylistTrack { playerType = VideoPlayerType.UnityVideoPlayer, title = "2026-10-20", url = "https://example.com/a.mp4" },
+            new PlaylistTrack { playerType = VideoPlayerType.UnityVideoPlayer, title = "2026-10-20", url = "https://example.com/a.mp4", provider = "youtube" },
             new PlaylistTrack { playerType = VideoPlayerType.ImageViewer, title = "picture", url = "https://example.com/b.png" },
           }
         },
@@ -130,6 +132,7 @@ namespace Yamadev.YamaStream.Editor.Tests
           Assert.AreEqual(written[i].tracks[j].playerType, read[i].tracks[j].playerType);
           Assert.AreEqual(written[i].tracks[j].title, read[i].tracks[j].title);
           Assert.AreEqual(written[i].tracks[j].url, read[i].tracks[j].url);
+          Assert.AreEqual(written[i].tracks[j].provider ?? "", read[i].tracks[j].provider);
         }
       }
     }

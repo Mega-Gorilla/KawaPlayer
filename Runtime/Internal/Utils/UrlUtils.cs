@@ -141,11 +141,13 @@ namespace Yamadev.YamaStream
       return text.Substring(start, end - start).Replace("&amp;", "&");
     }
 
+    // youtube-nocookie.com is YouTube's own, for its embeds that track less.
     public static bool IsYouTubeUrl(string url)
     {
       string host = GetHostFromUrl(url);
       if (string.IsNullOrEmpty(host)) return false;
-      return host == "youtube.com" || host.EndsWith(".youtube.com") || host == "youtu.be";
+      return host == "youtube.com" || host.EndsWith(".youtube.com") || host == "youtu.be"
+        || host == "youtube-nocookie.com" || host.EndsWith(".youtube-nocookie.com");
     }
   }
 }

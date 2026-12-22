@@ -45,7 +45,7 @@ YouTube のプレイリストの読み込みは、左下の [プレイリスト�
 ![URL から読み込みを開いたプレイリストエディター。① 上の URL から読み込み、② VHub の VRChat用URL を入れる欄、③ 右の URL から読み込み、④ 保存 に印がある](images/unity/playlist-import.webp)
 
 - **取り込みのしくみ:** 曲名と並び順は、ワールドをビルドしたときに焼き込まれます。曲の URL は VHub を通るので、再生には VHub が要ります。聞く人それぞれが、VRChat の設定で **Allow Untrusted URLs** をオンにしておく必要があります（[オンにする手順](quickstart.md#7-allow-untrusted-urls-をオンにする)）。Public・Group Public のインスタンスでは、そのうえで、ワールドの Video Player Allowed Domains に `playlist.vrc-hub.com` を足しておく必要があります（[クイックスタートの 6.](quickstart.md#6-vrchatcom-で-vhub-を許可する)）。
-- **取り込み直す:** 同じ URL をもう一度取り込むと、今のプレイリストを更新するか、新しいプレイリストとして足すかを聞かれます。
+- **取り込み直す:** 同じ URL をもう一度取り込むと、今のプレイリストを更新するか、新しいプレイリストとして足すかを聞かれます。1.5.0 までの KawaPlayer で取り込んだプレイリストには、どの曲が YouTube のものかが残っていません。取り込み直して保存し、ワールドをビルドし直すと、YouTube の曲は、再生に失敗しても AVPro だけで読み込み直すようになります。
 - **動画プレイヤー:** VHub から取り込んだプレイリストでは、Unity を指定した曲も、ワールドでは AVPro で再生します。Unity で再生したい曲は、VHub から取り込んでいないプレイリストに入れてください。
 
 ### Jsonからインポート
@@ -72,8 +72,8 @@ JSON ファイルから、プレイリストを読み込む欄を開きます（
       "name": "作業用BGM",
       "active": true,
       "tracks": [
-        { "playerType": 1, "title": "サンプル曲 01", "url": "https://example.com/sample01.mp4" },
-        { "playerType": 1, "title": "サンプル曲 02", "url": "https://example.com/sample02.mp4" }
+        { "playerType": 1, "title": "サンプル曲 01", "url": "https://example.com/sample01.mp4", "provider": "" },
+        { "playerType": 1, "title": "サンプル曲 02", "url": "https://example.com/sample02.mp4", "provider": "" }
       ],
       "youtubeListId": "",
       "vhubPlaylistUrl": ""
@@ -101,6 +101,7 @@ JSON ファイルから、プレイリストを読み込む欄を開きます（
 | `playerType` | 再生する動画プレイヤー。数字か名前で書く（下の表） | AV Pro Video Player |
 | `title` | 曲の名前（文字列） | 空 |
 | `url` | 動画の URL（文字列） | 空 |
+| `provider` | VHub から取り込んだ曲の、元のサイト（文字列）。YouTube の曲は `"youtube"`。再生に失敗したときの読み込み直し方と、画面の案内に使う | 空 |
 
 | `playerType` | 動画プレイヤー |
 | --- | --- |

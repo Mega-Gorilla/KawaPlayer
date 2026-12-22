@@ -329,7 +329,13 @@ namespace Yamadev.YamaStream.Editor
             track.title = EditorGUI.TextField(rect, new GUIContent(EditorLocalization.Get("label.title")), track.title);
 
             rect.y += EditorGUIUtility.standardVerticalSpacing + EditorGUIUtility.singleLineHeight;
-            track.url = EditorGUI.TextField(rect, new GUIContent("Url"), track.url);
+            string url = EditorGUI.TextField(rect, new GUIContent("Url"), track.url);
+            if (url != track.url)
+            {
+              track.url = url;
+              // It named the site of the URL there was.
+              track.provider = "";
+            }
 
             if (check.changed)
             {
@@ -829,6 +835,7 @@ namespace Yamadev.YamaStream.Editor
             trackProp.FindPropertyRelative("playerType").intValue = (int)track.playerType;
             trackProp.FindPropertyRelative("title").stringValue = track.title;
             trackProp.FindPropertyRelative("url").stringValue = track.url;
+            trackProp.FindPropertyRelative("provider").stringValue = track.provider ?? "";
           }
         }
         so.ApplyModifiedProperties();
