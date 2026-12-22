@@ -45,7 +45,9 @@ namespace Yamadev.YamaStream
     private bool _useFallback;
     private YamaPlayerListener[] _listeners = new YamaPlayerListener[0];
     private int _errorRetryCount;
-    private object[] _retryTargetTrack;
+    // When the retry waiting after an error loads; 0 while none waits.
+    private float _retryAt;
+    private bool _stopReported;
     private bool _reloading;
     private int _lastSetTimeFrame = 0;
     private float _lastLoadTime = 0f;
@@ -53,6 +55,8 @@ namespace Yamadev.YamaStream
     private string _uiLanguage = string.Empty;
 
     public const float SAFETY_RETRY_INTERVAL = 5.1f;
+    // A delayed event may come a little before the time it was asked for.
+    public const float RETRY_TIME_MARGIN = 0.05f;
     // A reload while loading waits this long, so a load that is only slow is
     // not restarted: normal loads took up to 8.1 s in VRChat, resolving the
     // URL alone 3 to 5 s (issue #232). An error can be reloaded at once. The
@@ -97,6 +101,7 @@ namespace Yamadev.YamaStream
     public bool IsLocal => _isLocal;
     public PlayerState SyncedState => (PlayerState)_syncedState;
     public bool IsStarting => SyncedState == PlayerState.Starting;
+    private bool RetryWaiting => _retryAt > 0f;
     public bool IsLoading => ActiveHandler.IsLoading;
     public bool Paused => ActiveHandler.IsPaused;
     public bool Stopped => ActiveHandler.IsStopped;
@@ -354,9 +359,17 @@ namespace Yamadev.YamaStream
       if (Stopped && !IsError && !IsStarting && !force) return;
       _syncedState = (byte)PlayerState.Idle;
       ClearPlaylistIndexes();
+      StopAndReport();
+    }
+
+    // A player stopped already, by an error or because a retry has yet to
+    // load on it, does not report the stop. It is shared and shown all the
+    // same, or everyone else would wait for a start that never comes.
+    private void StopAndReport()
+    {
+      _stopReported = false;
       StopLocal();
-      // A pending retry may already have switched to a stopped fallback.
-      if (IsError || _retryTargetTrack != null) AfterVideoStopped();
+      if (!_stopReported) AfterVideoStopped();
     }
 
     private void StopLocal()
@@ -400,6 +413,7 @@ namespace Yamadev.YamaStream
     {
       _startRequested = false;
       _lastLoadTime = Time.time;
+      _retryAt = 0f;
       _reloadAfterLoad = false;
     }
 
@@ -447,7 +461,6 @@ namespace Yamadev.YamaStream
     private void ReloadNow()
     {
       _errorRetryCount = 0;
-      _retryTargetTrack = null;
 
       object[] track;
       int handlerIndex;
@@ -469,7 +482,6 @@ namespace Yamadev.YamaStream
       // one switched from, reports a stop, which otherwise reads as the owner
       // stopping the video, clearing the track and the shared time.
       _reloading = true;
-      if (IsLoading) ActiveHandler.AbortPendingLoad();
       SetUseFallback(false);
       if (IsValidHandlerIndex(handlerIndex) && _videoPlayerHandlers[handlerIndex] != Handler) SwitchToHandlerIndex(handlerIndex);
       LoadTrackLocal(track, true);
@@ -672,16 +684,15 @@ namespace Yamadev.YamaStream
         SwitchToHandlerIndex(index);
       }
 
-      // Only synced video has an owner start to wait for. Images loaded
-      // with LoadUrl have no OnVideoStart event.
-      if (_isLocal || Handler.Type == VideoPlayerType.ImageViewer)
-        _syncedState = (byte)PlayerState.Playing;
-      else
-        _syncedState = (byte)PlayerState.Starting;
+      // Only synced video has an owner start to wait for: a track that a
+      // non-owner plays without taking ownership is its own, and images
+      // loaded with LoadUrl have no OnVideoStart event.
       bool share = !_isLocal && Networking.IsOwner(gameObject);
+      bool waitForStart = share && Handler.Type != VideoPlayerType.ImageViewer;
+      _syncedState = (byte)(waitForStart ? PlayerState.Starting : PlayerState.Playing);
       if (share)
       {
-        _trackVersion++;
+        _trackVersion = NextTrackVersion();
         _appliedTrackVersion = _trackVersion;
         ResetSyncedVideoTime();
       }
@@ -698,7 +709,6 @@ namespace Yamadev.YamaStream
       {
         SetUseFallback(false);
         _errorRetryCount = 0;
-        _retryTargetTrack = null;
         Track = track;
       }
       ActiveHandler.LoadTrack(track);

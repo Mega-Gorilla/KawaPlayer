@@ -45,6 +45,9 @@ namespace Yamadev.YamaStream
 
     public virtual bool IsPaused { get; }
 
+    // Whether the video loaded has started before. AVPro tells of it once.
+    public virtual bool HasStarted { get; }
+
     public virtual bool IsStopped { get; }
 
     public virtual bool IsError { get; }
@@ -81,8 +84,6 @@ namespace Yamadev.YamaStream
     public virtual void Play() { }
 
     public virtual void Pause() { }
-
-    public virtual void AbortPendingLoad() { }
 
     public virtual void Stop() { }
 

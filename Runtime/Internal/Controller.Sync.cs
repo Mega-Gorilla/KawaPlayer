@@ -24,6 +24,7 @@ namespace Yamadev.YamaStream
     // The value wraps, so it is only compared through CalculateServerDeltaTime.
     // Its type changed with it, so VRChat keeps instances of older builds apart.
     [UdonSynced] private int _syncedServerTimeMs = 0;
+    // Which selection of a track this is; only compared for being the same.
     [UdonSynced] private int _trackVersion = 0;
     private int _appliedTrackVersion = 0;
     private float _lastSync = 0;
@@ -42,9 +43,8 @@ namespace Yamadev.YamaStream
     {
       if (SyncedState == PlayerState.Idle)
       {
-        if (Stopped && !IsError && _retryTargetTrack == null) return;
-        StopLocal();
-        if (IsError || _retryTargetTrack != null) AfterVideoStopped();
+        if (Stopped && !IsError && !RetryWaiting) return;
+        StopAndReport();
         return;
       }
       if (Stopped || IsLoading || !ActiveHandler.IsReady) return;
@@ -54,6 +54,9 @@ namespace Yamadev.YamaStream
           if (!Networking.IsOwner(gameObject) || _startRequested) return;
           _startRequested = true;
           ActiveHandler.Play();
+          // One that started here before, while the player was someone
+          // else's, was paused then, and AVPro tells of no second start.
+          if (_startRequested && ActiveHandler.HasStarted) AfterVideoStarted();
           break;
         case PlayerState.Playing:
           if (IsPlaying) return;
@@ -93,6 +96,16 @@ namespace Yamadev.YamaStream
     {
       _syncedVideoTime = 0;
       _syncedServerTimeMs = 0;
+    }
+
+    // Made of the time and of who selects: two players who each take the
+    // owner's place and select, before either hears of the other, would count
+    // up from the same version to the same one, and the player whose track
+    // was replaced would keep playing it.
+    private int NextTrackVersion()
+    {
+      int version = (Networking.GetServerTimeInMilliseconds() << 7) | (Networking.LocalPlayer.playerId & 127);
+      return version == _trackVersion ? version + 128 : version;
     }
 
     private bool HasSyncedVideoTime => _syncedServerTimeMs != 0;

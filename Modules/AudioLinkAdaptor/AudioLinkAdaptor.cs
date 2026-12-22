@@ -1,5 +1,6 @@
 using UdonSharp;
 using UnityEngine;
+using VRC.SDK3.Components.Video;
 using VRC.SDKBase;
 using System;
 
@@ -88,13 +89,13 @@ namespace Yamadev.YamaStream.Modules.AudioLinkAdaptor
     {
       if (!AudioLinkEnabled) return;
 
-      if (_controller.Stopped)
-      {
-        _audioLink.SetMediaPlaying(MediaPlaying.Stopped);
-      }
-      else if (_controller.IsLoading || _controller.IsStarting)
+      if (_controller.IsLoading || _controller.IsStarting)
       {
         _audioLink.SetMediaPlaying(MediaPlaying.Loading);
+      }
+      else if (_controller.Stopped)
+      {
+        _audioLink.SetMediaPlaying(MediaPlaying.Stopped);
       }
       else if (_controller.Paused)
       {
@@ -148,6 +149,18 @@ namespace Yamadev.YamaStream.Modules.AudioLinkAdaptor
     }
 
     public override void AfterVideoReady()
+    {
+      UpdateMediaState();
+    }
+
+    // Another player's pause or failure reaches this one as shared state
+    // alone, when its own video was only waiting and has nothing to pause.
+    public override void AfterTrackSynced()
+    {
+      UpdateMediaState();
+    }
+
+    public override void AfterVideoErrorOccurred(VideoError videoError)
     {
       UpdateMediaState();
     }

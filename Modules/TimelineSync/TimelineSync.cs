@@ -2,6 +2,7 @@ using System;
 using UdonSharp;
 using UnityEngine;
 using UnityEngine.Playables;
+using VRC.SDK3.Components.Video;
 using VRC.SDKBase;
 
 namespace Yamadev.YamaStream.Modules.TimelineSync
@@ -142,6 +143,17 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     public override void AfterVideoStopped()
     {
       StopTimeline();
+    }
+
+    // An error before the video ever started: the owner's Play may have set
+    // the timeline going already. It goes back to the beginning while a retry
+    // is to come, and stops when none is. Once started, the video goes on for
+    // everyone else, and so does the timeline.
+    public override void AfterVideoErrorOccurred(VideoError videoError)
+    {
+      if (!Utilities.IsValid(_controller)) return;
+      if (_controller.SyncedState == PlayerState.Idle) StopTimeline();
+      else if (_controller.IsStarting) PauseTimeline(0f);
     }
 
     public override void AfterTimeChanged(float time)

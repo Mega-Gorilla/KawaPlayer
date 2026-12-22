@@ -46,8 +46,9 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoStopped()
     {
+      _stopReported = true;
       _errorRetryCount = 0;
-      _retryTargetTrack = null;
+      _retryAt = 0f;
 
       if (!_reloading)
       {
@@ -88,7 +89,6 @@ namespace Yamadev.YamaStream
       // A ready peer is still waiting. Keep the owner's retry count until
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
-      _retryTargetTrack = null;
       _lastCheckedVideoTime = -1f;
       _playingOnReady = true;
       ApplySyncedState();
@@ -120,7 +120,15 @@ namespace Yamadev.YamaStream
     {
       if (IsStarting)
       {
-        if (!_startRequested || !Networking.IsOwner(gameObject)) return;
+        // The owner's place went to someone else after Play: the start is
+        // theirs to give. On Unity Video Player a pause given before this
+        // does not hold, so it is given here as well.
+        if (!_startRequested || !Networking.IsOwner(gameObject))
+        {
+          _startRequested = false;
+          ActiveHandler.Pause();
+          return;
+        }
         _startRequested = false;
         _syncedState = (byte)PlayerState.Playing;
         UpdateSyncedVideoTime(IsLive ? 0f : VideoTime);
@@ -189,7 +197,7 @@ namespace Yamadev.YamaStream
 
       HandleErrorRetry(videoError);
       RecordErrorRetry();
-      if (_retryTargetTrack == null && IsStarting && Networking.IsOwner(gameObject))
+      if (!RetryWaiting && IsStarting && Networking.IsOwner(gameObject))
         EndFailedStart();
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
@@ -206,24 +214,22 @@ namespace Yamadev.YamaStream
         case VideoError.AccessDenied:
           PrintError("Access denied - no retry will be attempted");
           _errorRetryCount = 0;
-          _retryTargetTrack = null;
           _reloading = false;
           return;
         case VideoError.InvalidURL:
           PrintError("Invalid URL - no retry will be attempted");
           _errorRetryCount = 0;
-          _retryTargetTrack = null;
           _reloading = false;
           return;
         case VideoError.PlayerError:
           if (_errorRetryCount >= _maxErrorRetry) break;
-          if (_useFallbackAfterErrors > 0 && _errorRetryCount == _useFallbackAfterErrors - 1)
+          // The other player may not take the URL (Unity plays no rtmp):
+          // that retry then stays on the track's own.
+          if (_useFallbackAfterErrors > 0 && _errorRetryCount == _useFallbackAfterErrors - 1
+            && Utilities.IsValid(Handler.FallbackHandler) && Handler.FallbackHandler.IsValidTrack(Track))
           {
-            if (Utilities.IsValid(Handler.FallbackHandler))
-            {
-              SetUseFallback(true);
-              PrintLog($"Switching to fallback handler: {Handler.FallbackHandler.Type.GetString()}");
-            }
+            SetUseFallback(true);
+            PrintLog($"Switching to fallback handler: {Handler.FallbackHandler.Type.GetString()}");
           }
           else
           {
@@ -235,37 +241,27 @@ namespace Yamadev.YamaStream
       if (_errorRetryCount < _maxErrorRetry)
       {
         _errorRetryCount++;
-        _retryTargetTrack = Track;
-
-        var nextSafeRetryTime = _lastLoadTime + SAFETY_RETRY_INTERVAL;
-        var delay = Time.time >= nextSafeRetryTime ? 0 : nextSafeRetryTime - Time.time;
+        _retryAt = Mathf.Max(Time.time, _lastLoadTime + SAFETY_RETRY_INTERVAL);
+        var delay = _retryAt - Time.time;
         SendCustomEventDelayedSeconds(nameof(ErrorRetry), delay);
         PrintLog($"Scheduling retry {_errorRetryCount}/{_maxErrorRetry} in {delay} seconds");
       }
       else
       {
         _errorRetryCount = 0;
-        _retryTargetTrack = null;
         _reloading = false;
         PrintError($"Maximum retry count ({_maxErrorRetry}) reached. Stopping retry attempts.");
       }
     }
 
+    // A scheduled event cannot be taken back, so one made for a retry that a
+    // stop or another load has replaced still comes. It finds no retry
+    // waiting, or one whose own time, and own event, is still ahead.
     public void ErrorRetry()
     {
-      if (SyncedState == PlayerState.Idle || _retryTargetTrack == null || !TrackUtils.Equals(_retryTargetTrack, Track))
-      {
-        _errorRetryCount = 0;
-        _retryTargetTrack = null;
-        PrintLog("Retry cancelled: track has changed.");
-        return;
-      }
-
-      if (IsPlaying || !ActiveHandler.IsValidTrack(Track))
-      {
-        _retryTargetTrack = null;
-        return;
-      }
+      if (!RetryWaiting || Time.time < _retryAt - RETRY_TIME_MARGIN) return;
+      _retryAt = 0f;
+      if (IsPlaying && !IsStarting) return;
 
       ActiveHandler.LoadTrack(Track);
       MarkLoadStarted();
@@ -313,7 +309,7 @@ namespace Yamadev.YamaStream
     public void _ResumePendingStart()
     {
       if (!IsStarting || !Networking.IsOwner(gameObject)) return;
-      if (_retryTargetTrack != null) return;
+      if (RetryWaiting) return;
       if (IsError) EndFailedStart();
       else ApplySyncedState();
     }
