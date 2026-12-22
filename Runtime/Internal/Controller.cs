@@ -688,8 +688,12 @@ namespace Yamadev.YamaStream
       // non-owner plays without taking ownership is its own, and images
       // loaded with LoadUrl have no OnVideoStart event.
       bool share = !_isLocal && Networking.IsOwner(gameObject);
-      bool waitForStart = share && Handler.Type != VideoPlayerType.ImageViewer;
-      _syncedState = (byte)(waitForStart ? PlayerState.Starting : PlayerState.Playing);
+      // Not a conditional expression: U# leaves the value of one an int, which
+      // the byte field cannot hold, and the Controller stops.
+      if (share && Handler.Type != VideoPlayerType.ImageViewer)
+        _syncedState = (byte)PlayerState.Starting;
+      else
+        _syncedState = (byte)PlayerState.Playing;
       if (share)
       {
         _trackVersion = NextTrackVersion();
