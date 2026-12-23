@@ -47,13 +47,25 @@ namespace Yamadev.YamaStream
     private int _errorRetryCount;
     // When the retry waiting after an error loads; 0 while none waits.
     private float _retryAt;
+    // How many stops are being told, from the picture that goes to the last
+    // listener: one of them may stop again meanwhile. A track that a listener
+    // chooses then plays once all have heard of the stop, which would otherwise
+    // end the new track as well.
+    private int _stopsBeingTold;
     private bool _stopReported;
     private bool _reloading;
-    // What stops now makes room for another track, player or load. A track that
-    // a listener would play in answer to that stop is turned away, before it
-    // reaches a method that is still running: U# keeps one set of arguments
-    // and local variables for each method.
+    // What stops now makes room for a track, player or load decided already: a
+    // track that a listener would play in answer to that stop is turned away.
     private bool _replacing;
+    // The track chosen last and its place in a playlist, until it plays, which
+    // is at once except while a stop is being told.
+    private object[] _chosenTrack;
+    // The queue's own copy when it was chosen there. It leaves the queue only
+    // as it plays: another choice, or a stop, may come before that.
+    private object[] _chosenQueueTrack;
+    private int _chosenPlaylistIndex;
+    private int _chosenTrackIndex;
+    private string _chosenPlaylistKey = string.Empty;
     private int _lastSetTimeFrame = 0;
     private float _lastLoadTime = 0f;
     private bool _checkRepeatRunning = false;
@@ -138,7 +150,7 @@ namespace Yamadev.YamaStream
     public bool IsIdle => _isLocal ? Stopped && !RetryWaiting : SyncedState == PlayerState.Idle;
     // Whether something may start by itself: not between two tracks, where the
     // next one is on its way.
-    public bool CanAutoStart => IsIdle && !WaitingForNextTrack;
+    public bool CanAutoStart => IsIdle && !WaitingForNextTrack && !Utilities.IsValid(_chosenTrack);
     // Whether a stop would do anything, for this player or for the others.
     public bool CanStop => !Stopped || IsError || !CanAutoStart;
     public bool Paused => ActiveHandler.IsPaused;
@@ -337,7 +349,7 @@ namespace Yamadev.YamaStream
       _handlerIndex = index;
       if (next == _handler) return true;
 
-      StopLocal();
+      ActiveHandler.Stop();
       SetHandler(next);
       return true;
     }
@@ -397,8 +409,8 @@ namespace Yamadev.YamaStream
       _syncedState = (byte)PlayerState.Paused;
       Share();
       ActiveHandler.Pause();
-      // One that was behind joins the others where they paused.
-      EnsureVideoTime();
+      // Everyone pauses at the same place, this player too.
+      EnsureVideoTime(true);
     }
 
     // Stops for everyone, also what plays for the others when this player's
@@ -409,9 +421,10 @@ namespace Yamadev.YamaStream
       // A reload asked for before the stop, still waiting for its time, would
       // start the video again.
       _reloadRequestedAt = 0f;
+      _chosenTrack = null;
       if (!CanStop) return;
       TakeOwnership();
-      SetPlaylistPlace(-1, -1);
+      SetPlaylistPlace(-1, -1, string.Empty);
       StopAndReport();
     }
 
@@ -437,14 +450,10 @@ namespace Yamadev.YamaStream
     {
       _reloading = false;
       _stopReported = false;
-      StopLocal();
-      if (!_stopReported) AfterVideoStopped();
-    }
-
-    private void StopLocal()
-    {
-      _startRequested = false;
       ActiveHandler.Stop();
+      if (_stopReported) return;
+      BeforeVideoStop();
+      AfterVideoStopped();
     }
 
     // Whether reloading would do anything now: the video is shared as playing
@@ -744,35 +753,50 @@ namespace Yamadev.YamaStream
       }
     }
 
-    public void PlayTrack(object[] track)
-    {
-      if (!_replacing) SelectTrack(track, -1, -1);
-    }
+    public void PlayTrack(object[] track) => ChooseTrack(track, -1, -1, string.Empty, false);
 
     // Every track that is played comes through here, with its place in a
-    // playlist, or -1 when it has none. What is shared is settled before the
-    // load, whose listeners may stop or choose another track: theirs is the
-    // newer choice, and nothing is written over it.
-    private void SelectTrack(object[] track, int playlistIndex, int trackIndex)
+    // playlist, or -1 when it has none. U# keeps one set of arguments for each
+    // method, and a listener may choose a track in the middle of this: what was
+    // chosen is kept apart from them.
+    private void ChooseTrack(object[] track, int playlistIndex, int trackIndex, string playlistKey, bool fromQueue)
     {
-      if (!Utilities.IsValid(track)) return;
+      if (_replacing || !Utilities.IsValid(track)) return;
+
+      // The caller may go on to use its array for something else.
+      _chosenTrack = TrackUtils.Copy(track);
+      _chosenQueueTrack = fromQueue ? track : null;
+      _chosenPlaylistIndex = playlistIndex;
+      _chosenTrackIndex = trackIndex;
+      _chosenPlaylistKey = playlistKey;
+      if (_stopsBeingTold == 0) PlayChosenTrack();
+    }
+
+    // What is shared is settled before the load, whose listeners may stop or
+    // choose another track: theirs is the newer choice, and nothing is written
+    // over it.
+    private void PlayChosenTrack()
+    {
+      if (!Utilities.IsValid(_chosenTrack)) return;
+      var track = _chosenTrack;
+      _chosenTrack = null;
+      _replacing = true;
+      if (Utilities.IsValid(_chosenQueueTrack)) _queue.RemoveTrack(Array.IndexOf(_queue.Tracks, _chosenQueueTrack));
 
       int index = ResolveHandlerIndexForTrack(track);
       if (index < 0)
       {
+        _replacing = false;
         PrintError($"Track is not playable: url={TrackUtils.GetUrl(track).Get()}, extension={TrackUtils.GetExtensionString(track)}.");
         return;
       }
 
-      // The caller may go on to use its array for something else.
-      track = TrackUtils.Copy(track);
       TakeOwnership();
       // The track that everyone had ends here and goes into the history, also
       // when this player's own video of it had failed.
-      _replacing = true;
       Stop();
 
-      SetPlaylistPlace(playlistIndex, trackIndex);
+      SetPlaylistPlace(_chosenPlaylistIndex, _chosenTrackIndex, _chosenPlaylistKey);
       // Only a switch counts: a track on the player chosen leaves it chosen.
       if (_videoPlayerHandlers[index] != Handler) SetHandlerFromTrack(true);
       SwitchToHandlerIndex(index);
@@ -799,7 +823,7 @@ namespace Yamadev.YamaStream
     {
       _reloading = isReload;
       _replacing = true;
-      if (!Stopped) StopLocal();
+      if (!Stopped) ActiveHandler.Stop();
       if (!isReload)
       {
         SetUseFallback(false);

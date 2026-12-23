@@ -54,7 +54,9 @@ namespace Yamadev.YamaStream
     // this order, so a new playlist lands at the bottom even when it fills a
     // slot freed in the middle. Unlike _sequence it stays put when the same
     // playlist is fetched again, so refreshing a row does not move it.
-    // 0 means empty.
+    // No number comes twice: an emptied slot keeps its own, and the next one
+    // is above all of them. So it also tells a playlist from the same one
+    // removed and added again. 0 means never filled.
     [UdonSynced] private int _addedOrder = 0;
     [UdonSynced] private VideoPlayerType[] _videoPlayerTypes = new VideoPlayerType[0];
     [UdonSynced] private string[] _titles = new string[0];
@@ -134,7 +136,6 @@ namespace Yamadev.YamaStream
       _sourceKey = string.Empty;
       _playlistName = string.Empty;
       _sequence = 0;
-      _addedOrder = 0;
       _tracks = new object[0][];
 
       if (!_controller.IsLocal) RequestSerialization();
@@ -150,7 +151,11 @@ namespace Yamadev.YamaStream
     // Pushes the current tracks into the child Playlist. Called on the
     // filling client directly and on every other client from
     // OnDeserialization.
-    private void ApplyLocal() => _controller.FillPlaylist(_playlist, _playlistName, _tracks, _sourceKey);
+    private void ApplyLocal()
+    {
+      _playlist.SetTracks(_playlistName, _tracks, IsEmpty ? string.Empty : _addedOrder + ":" + _sourceKey);
+      _controller.SendCustomVideoEvent(nameof(AfterPlaylistsUpdated));
+    }
 
     private void GenerateTracks()
     {

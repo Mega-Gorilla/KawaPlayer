@@ -124,6 +124,8 @@ namespace Yamadev.YamaStream
 
     public override void Stop()
     {
+      // Stopped already, as after an error: cleared, but not told again.
+      bool stopped = IsStopped;
       _isReady = false;
       _loadedUrl = VRCUrl.Empty;
       _loading = false;
@@ -135,8 +137,10 @@ namespace Yamadev.YamaStream
         _imageDownloader.Dispose();
         _imageDownloader = null;
       }
-      if (Utilities.IsValid(_listener)) _listener.AfterTextureUpdated(null);
-      if (Utilities.IsValid(_listener)) _listener.AfterVideoStopped();
+      if (stopped || !Utilities.IsValid(_listener)) return;
+      _listener.BeforeVideoStop();
+      _listener.AfterTextureUpdated(null);
+      _listener.AfterVideoStopped();
     }
 
     public override Texture Texture => _texture;

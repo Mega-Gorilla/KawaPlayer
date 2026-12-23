@@ -143,6 +143,8 @@ Controller.PlayTrack(track)                  (Controller.cs:332-352)
     ├── URL バリデーション: url.IsValidUrl()
     │   └── 無効 → PrintError(), return
     │
+    ├── 停止の知らせの途中なら、すべてのリスナーに知らせ終わるまで待つ
+    │
     ├── TakeOwnership() — オーナーになる（ローカルモードでは何もしない）
     ├── Stop() — 今の曲を終え、履歴に入れる
     │
@@ -530,7 +532,7 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs:131-155)
             └── PlayTrack(NewTrack(type, "", url))
                     │
 [Phase 3] ロード開始
-            SelectTrack(track)
+            ChooseTrack(track)
                     │
             ┌───────┴───────────────────────┐
             │ TakeOwnership()               │

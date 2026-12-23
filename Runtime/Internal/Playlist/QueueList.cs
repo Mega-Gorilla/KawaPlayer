@@ -87,9 +87,11 @@ namespace Yamadev.YamaStream
       {
         newTracks[i] = _tracks[i];
       }
+      // Copies, so that a track added twice is two: the one played is found by
+      // its array and leaves (PlayChosenTrack).
       for (int i = 0; i < addLength; i++)
       {
-        newTracks[currentLength + i] = tracks[i];
+        newTracks[currentLength + i] = TrackUtils.Copy(tracks[i]);
       }
       ChangeTracks(newTracks);
     }

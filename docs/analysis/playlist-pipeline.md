@@ -267,7 +267,9 @@ Controller.PlayTrack(Playlist playlist, int index)
     │   ├── index が範囲内か
     │   └── URL が有効か
     │
-    ├── TakeOwnership() → Stop()（今の曲を終え、履歴に入れる）
+    ├── ChooseTrack(...)                     停止の知らせの途中なら、知らせ終わるまで待つ
+    │
+    ├── PlayChosenTrack(): TakeOwnership() → Stop()（今の曲を終え、履歴に入れる）
     │
     ├── SetPlaylistPlace(...)
     │   ├── _activePlaylistIndex = Array.IndexOf(_playlists, playlist)
@@ -294,12 +296,13 @@ Controller.PlayTrackFromQueue()              (Controller.Playlist.cs:78-82)
 
 Controller.PlayQueueTrack(int index)          (Controller.Playlist.cs:86-94、#354)
     │                                        キューの行を押したときは UIController.PressPlaylistTrack() からその行の番号で
-    ├── track = _queue.GetTrack(index)
-    ├── PlayTrack(track)                    再生開始
-    │   └── SetPlaylistPlace(-1, -1)        プレイリストの中の場所をなくす
+    ├── ChooseTrack(曲)                      停止の知らせの途中なら、知らせ終わるまで待つ
     │
-    └── _queue.RemoveTrack(index)           キューから削除
-        └── RequestSerialization()          他クライアントに同期
+    └── PlayChosenTrack()                   流すことが決まった
+        ├── _queue.RemoveTrack(...)         キューから外す（待つあいだに置き換わった曲は残る）
+        │   └── RequestSerialization()      他クライアントに同期
+        ├── SetPlaylistPlace(-1, -1)        プレイリストの中の場所をなくす
+        └── LoadTrackLocal(track)           読み込み
 ```
 
 ### 3. 履歴からの再生
@@ -399,7 +402,9 @@ QueueList.RemoveTrack(index)                 (QueueList.cs:64-84)
     │   │
     │   └── Track = CreateEmptyTrack()       手元の曲も空にする
     │
-    └── 全リスナーに AfterVideoStopped 通知
+    ├── 全リスナーに AfterVideoStopped 通知
+    │
+    └── 知らせのあいだに選ばれた曲があれば PlayChosenTrack()
 ```
 
 履歴に入れる曲は、手元の `Track` ではなく、全員に共有している値から作る。手元の動画がエラーで止まっていても、全員が見ていた曲が入る。オーナーの読み込みが最後まで失敗して再生を始められなかった曲も、`EndFailedStart` から同じ `EndSharedTrack` を通って入る (#391)。

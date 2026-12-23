@@ -346,6 +346,7 @@ namespace Yamadev.YamaStream
         _blitTexture = null;
       }
 
+      if (Utilities.IsValid(_listener)) _listener.BeforeVideoStop();
       NotifyTexture(null);
       if (Utilities.IsValid(_listener)) _listener.AfterVideoStopped();
     }

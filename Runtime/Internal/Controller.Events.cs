@@ -6,10 +6,18 @@ namespace Yamadev.YamaStream
 {
   public partial class Controller
   {
+    // Counts what the listeners are told of playing, pausing and stopping. One
+    // may answer with the opposite, which all hear of at once: those who had
+    // still to hear of the first are then not told of it any more, or they
+    // would take it for the newer.
+    private int _playbackNotice;
+
     public override void AfterVideoPlayed()
     {
+      _playbackNotice++;
+      int notice = _playbackNotice;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && notice == _playbackNotice; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoPlayed();
@@ -19,8 +27,10 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPaused()
     {
+      _playbackNotice++;
+      int notice = _playbackNotice;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && notice == _playbackNotice; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoPaused();
@@ -28,9 +38,15 @@ namespace Yamadev.YamaStream
       PrintLog($"{_handler.Type.GetString()}: Video pause.");
     }
 
+    // Every stop is told between here and the end of AfterVideoStopped, also
+    // when a script stopped the video player itself.
+    public override void BeforeVideoStop() => _stopsBeingTold++;
+
     public override void AfterVideoStopped()
     {
       _stopReported = true;
+      _playbackNotice++;
+      _startRequested = false;
       _errorRetryCount = 0;
       _retryAt = 0f;
 
@@ -62,6 +78,9 @@ namespace Yamadev.YamaStream
         if (Utilities.IsValid(listener)) listener.AfterVideoStopped();
       }
       PrintLog($"{_handler.Type.GetString()}: Video stop.");
+
+      _stopsBeingTold--;
+      if (_stopsBeingTold == 0) PlayChosenTrack();
     }
 
     // A load really begins, which may be later than the selection when another
@@ -155,8 +174,9 @@ namespace Yamadev.YamaStream
         RequestSerialization();
       }
 
+      int notice = _playbackNotice;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && notice == _playbackNotice; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoLooped();
@@ -176,7 +196,7 @@ namespace Yamadev.YamaStream
         }
         else
         {
-          SetPlaylistPlace(-1, -1);
+          SetPlaylistPlace(-1, -1, string.Empty);
         }
         ActiveHandler.Stop();
       }

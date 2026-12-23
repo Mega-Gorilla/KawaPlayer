@@ -88,30 +88,12 @@ namespace Yamadev.YamaStream
 
     // Whatever changes the place, a track chosen or a stop, also ends the wait
     // for the next track after the old one.
-    private void SetPlaylistPlace(int playlistIndex, int trackIndex)
+    private void SetPlaylistPlace(int playlistIndex, int trackIndex, string playlistKey)
     {
       _autoForward = false;
       _activePlaylistIndex = playlistIndex;
       _playingTrackIndex = trackIndex;
-      _activePlaylistKey = playlistIndex < 0 ? string.Empty : _playlists[playlistIndex].Key;
-    }
-
-    // Puts a playlist into a slot of the list, or empties it (DynamicPlaylist).
-    // The track chosen from the one that leaves loses its place for good, also
-    // when that playlist is added again; the same one fetched anew keeps it. A
-    // wait for the next track goes on: one may still come into the queue.
-    public void FillPlaylist(Playlist playlist, string playlistName, object[][] tracks, string key)
-    {
-      bool placeLost = playlist == ActivePlaylist && (key != playlist.Key || tracks.Length == 0);
-      playlist.SetTracks(playlistName, tracks, key);
-      if (placeLost)
-      {
-        bool waiting = _autoForward;
-        SetPlaylistPlace(-1, -1);
-        _autoForward = waiting;
-        Share();
-      }
-      SendCustomVideoEvent(nameof(AfterPlaylistsUpdated));
+      _activePlaylistKey = playlistKey;
     }
 
     private void ReadPlaylists()
@@ -140,15 +122,8 @@ namespace Yamadev.YamaStream
     // next one, or the one a player pressed in the queue (#354).
     public void PlayQueueTrack(int index)
     {
-      if (_replacing || !Utilities.IsValid(_queue) || index < 0 || index >= _queue.TrackCount) return;
-
-      // Taken out first: a listener told that the track loads may change the
-      // queue, or play another track of it.
-      var track = _queue.GetTrack(index);
-      _replacing = true;
-      _queue.RemoveTrack(index);
-      _replacing = false;
-      PlayTrack(track);
+      if (!Utilities.IsValid(_queue) || index < 0 || index >= _queue.TrackCount) return;
+      ChooseTrack(_queue.GetTrack(index), -1, -1, string.Empty, true);
     }
 
     public void PlayTrackFromHistory(int index)
@@ -161,9 +136,9 @@ namespace Yamadev.YamaStream
 
     public void PlayTrack(Playlist playlist, int index)
     {
-      if (_replacing || !Utilities.IsValid(playlist) || index < 0 || index >= playlist.TrackCount) return;
+      if (!Utilities.IsValid(playlist) || index < 0 || index >= playlist.TrackCount) return;
 
-      SelectTrack(playlist.GetTrack(index), Array.IndexOf(_playlists, playlist), index);
+      ChooseTrack(playlist.GetTrack(index), Array.IndexOf(_playlists, playlist), index, playlist.Key, false);
     }
 
     public void Backward()

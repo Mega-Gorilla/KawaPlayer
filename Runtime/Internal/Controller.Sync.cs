@@ -105,23 +105,14 @@ namespace Yamadev.YamaStream
       return SyncedState == PlayerState.Playing ? _syncedVideoTime + SecondsSinceSyncedVideoTime() * _speed : _syncedVideoTime;
     }
 
-    // In seconds of real time.
-    private bool IsNear(float time) => Mathf.Abs(VideoTime - time) / Mathf.Max(_speed, 0.1f) < SYNC_MARGIN;
-
-    // Before a play, a pause or a change of speed: shares where the video is
-    // now. This player's own place is the exact one, but it counts only near
-    // the shared one: it is another while the video loads, has failed, or was
-    // just sent to its place, which the video player does not say at once.
+    // Before a play, a pause or a change of speed: shares the same place as of
+    // now. It never comes from this player's own video, which may be loading,
+    // have failed, or still give the place it was at before a seek.
     private void ShareVideoPlace()
     {
-      if (!SharesPlayback) return;
-      float place = SharedVideoPlace();
-      if (CanControl && (!HasSyncedVideoTime || IsNear(place + _localDelay))) UpdateSyncedVideoTime(VideoTime);
-      else if (HasSyncedVideoTime)
-      {
-        _syncedVideoTime = place;
-        _syncedServerTimeMs = SharedClockNow();
-      }
+      if (!SharesPlayback || !HasSyncedVideoTime) return;
+      _syncedVideoTime = SharedVideoPlace();
+      _syncedServerTimeMs = SharedClockNow();
     }
 
     // 0 means that there is no shared time.
@@ -164,7 +155,8 @@ namespace Yamadev.YamaStream
       }
 
       float targetTime = Mathf.Clamp(SharedVideoPlace() + _localDelay, 0, Duration);
-      if (force || !IsNear(targetTime))
+      // In seconds of real time.
+      if (force || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
       {
         SeekLocal(targetTime);
         _lastCheckedVideoTime = targetTime;
@@ -258,14 +250,19 @@ namespace Yamadev.YamaStream
 
     public override void OnDeserialization()
     {
-      if (SyncedState == PlayerState.Idle && !Networking.IsOwner(gameObject))
+      int handlerIndex = SyncedHandlerIndex();
+      bool handlerChanged = _videoPlayerHandlers[handlerIndex] != Handler;
+      if (SyncedState == PlayerState.Idle)
       {
+        // Stopped to change the player: as where it was changed, no listener
+        // may answer that stop with a track.
+        _replacing = handlerChanged;
         ApplySyncedState();
+        _replacing = false;
         // A listener answered the stop with a track: that is the newer choice.
-        if (Networking.IsOwner(gameObject)) return;
+        if (SyncedState != PlayerState.Idle) return;
       }
 
-      int handlerIndex = SyncedHandlerIndex();
       object[] track = BuildSyncedTrack(handlerIndex);
 
       // The URL and the player as well: two selections made in the same
@@ -277,7 +274,6 @@ namespace Yamadev.YamaStream
 
       // Switching the player tells the listeners; the same player now chosen,
       // or now switched to by a track, has to be told on its own.
-      bool handlerChanged = _videoPlayerHandlers[handlerIndex] != Handler;
       bool fromTrackChanged = _handlerFromTrack != _appliedHandlerFromTrack;
       _appliedHandlerFromTrack = _handlerFromTrack;
       bool newTrack = SyncedState != PlayerState.Idle && trackChanged && HasSharedTrack;
