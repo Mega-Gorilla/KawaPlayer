@@ -557,7 +557,7 @@ namespace Yamadev.YamaStream.UI
     public void SetAVProPlayer()
     {
       if (OfferedPlayerType() == VideoPlayerType.AVProVideoPlayer) return;
-      if (!Utilities.IsValid(_modalDialog) || (_controller.Stopped && !_controller.IsLoading))
+      if (!Utilities.IsValid(_modalDialog) || _controller.IsIdle)
       {
         SetAVProPlayerInternal();
         return;
@@ -580,7 +580,7 @@ namespace Yamadev.YamaStream.UI
     public void SetImageViewer()
     {
       if (OfferedPlayerType() == VideoPlayerType.ImageViewer) return;
-      if (!Utilities.IsValid(_modalDialog) || (_controller.Stopped && !_controller.IsLoading)
+      if (!Utilities.IsValid(_modalDialog) || _controller.IsIdle
         || _controller.Handler.Type == VideoPlayerType.ImageViewer)
       {
         SetImageViewerInternal();
@@ -650,7 +650,7 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      if (!Utilities.IsValid(_modalDialog) || (_controller.Stopped && !_controller.IsLoading))
+      if (!Utilities.IsValid(_modalDialog) || _controller.IsIdle)
       {
         PlayUrlInternal(OfferedPlayerType(), urlInputField.GetUrl());
         urlInputField.SetUrl(VRCUrl.Empty);

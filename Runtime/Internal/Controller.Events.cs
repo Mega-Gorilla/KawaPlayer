@@ -48,8 +48,11 @@ namespace Yamadev.YamaStream
           _syncedState = (byte)PlayerState.Idle;
           _repeat = 0;
         }
+        // Read before the track goes, and told only once all is settled.
+        if (SharesPlayback) UpdateSharedTitle();
+        _track = TrackUtils.CreateEmptyTrack();
         if (SharesPlayback) EndSharedTrack();
-        SetTrack(TrackUtils.CreateEmptyTrack());
+        NotifyTrackUpdated();
       }
 
       int len = _listeners.Length;
@@ -84,6 +87,9 @@ namespace Yamadev.YamaStream
       // A late joiner or reload follows the established clock exactly.
       // Never publish zero over a running track on takeover (#234).
       EnsureVideoTime(true);
+      // It was stopped meanwhile, or a listener told that it plays chose
+      // another track.
+      if (Stopped || IsLoading) return;
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
@@ -309,6 +315,10 @@ namespace Yamadev.YamaStream
     public void _ResumePendingStart()
     {
       if (!IsStarting || !Networking.IsOwner(gameObject)) return;
+      // The video may play already for those who had it from the owner before,
+      // which this player had not heard: they wait for its start now, however
+      // long its load takes.
+      RequestSerialization();
       if (RetryWaiting) return;
       if (IsError)
       {

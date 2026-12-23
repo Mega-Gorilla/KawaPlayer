@@ -4148,13 +4148,13 @@ MonoBehaviour:
       Data: 
     - Name: $k
       Entry: 1
-      Data: _followingShared
+      Data: _replacing
     - Name: $v
       Entry: 7
       Data: 229|UdonSharp.Compiler.FieldDefinition, UdonSharp.Editor
     - Name: <Name>k__BackingField
       Entry: 1
-      Data: _followingShared
+      Data: _replacing
     - Name: <UserType>k__BackingField
       Entry: 9
       Data: 13
@@ -4175,8 +4175,7 @@ MonoBehaviour:
       Data: false
     - Name: _fieldAttributes
       Entry: 7
-      Data: 230|System.Collections.Generic.List`1[[System.Attribute, mscorlib]],
-        mscorlib
+      Data: 230|System.Collections.Generic.List`1[[System.Attribute, mscorlib]], mscorlib
     - Name: 
       Entry: 12
       Data: 0

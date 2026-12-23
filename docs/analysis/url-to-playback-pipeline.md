@@ -359,32 +359,33 @@ private void Update()
 ```
 オーナー (操作者)                          他のクライアント
 ─────────────────                         ─────────────────
-PlayTrack() / LoadTrack()
+PlayTrack()
     │
-    ├── OnPreSerialization()
-    │   _playerType = track[0]
-    │   _title = track[1]
-    │   _url = track[2]
+    ├── _trackVersion を進める
+    ├── ShareTrack(track)
+    │   _title / _url / _trackExtension
+    ├── _syncedState = Starting
+    │   (画像は Playing)
     │
-    └── RequestSerialization()  ──sync──>  OnDeserialization()
+    ├── RequestSerialization()  ──sync──>  OnDeserialization()
+    │                                          │
+    └── LoadTrackLocal(track)                  ├── トラック復元:
+        自分の読み込み                         │   BuildSyncedTrack(...)
                                                │
-                                               ├── トラック復元:
-                                               │   ActivePlaylist有効 ?
-                                               │     YES → playlist.GetTrack(index)
-                                               │     NO  → TrackUtils.NewTrack(...)
-                                               │
-                                               ├── AfterTrackSynced イベント
-                                               │
-                                               ├── URLが変更された場合:
-                                               │   └── LoadTrack(track)
+                                               ├── 版・URL・プレイヤーの
+                                               │   どれかが変わった場合:
+                                               │   └── LoadTrackLocal(track)
                                                │
                                                ├── ApplySyncedState()
-                                               │   Playing → Handler.Play()
-                                               │   Paused  → Handler.Pause()
-                                               │   Idle    → Handler.Stop()
+                                               │   Starting → 準備して待つ
+                                               │   Playing  → Handler.Play()
+                                               │   Paused   → Handler.Pause()
+                                               │   Idle     → Handler.Stop()
                                                │
-                                               └── EnsureVideoTime()
-                                                   時刻同期合わせ
+                                               ├── EnsureVideoTime()
+                                               │   時刻同期合わせ
+                                               │
+                                               └── AfterTrackSynced イベント
 ```
 
 ### 時刻同期の仕組み
@@ -529,14 +530,16 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs:131-155)
             └── PlayTrack(NewTrack(type, "", url))
                     │
 [Phase 3] ロード開始
-            LoadTrack(track)
+            SelectTrack(track)
                     │
             ┌───────┴───────────────────────┐
-            │ Handler.Stop()                │
-            │ SetPlayerType(trackType)      │
-            │ Track = track                 │
-            │ Handler.LoadUrl(url)    ★     │
+            │ TakeOwnership()               │
+            │ Stop()  前の曲は履歴へ        │
+            │ SwitchToHandlerIndex(index)   │
+            │ 状態 = Starting               │
+            │ ShareTrack(track)             │
             │ RequestSerialization()        │
+            │ Handler.LoadTrack(track)  ★   │
             │ AfterTrackLoaded イベント     │
             └───────┬───────────────────────┘
                     │
@@ -565,18 +568,22 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs:131-155)
     Controller.AfterVideoReady()
                  │
          ┌───────┴───────────────────────┐
-         │ _errorRetryCount = 0          │
-         │ SyncedState == Playing?       │
+         │ Starting でオーナー           │
          │   → Handler.Play() ★再生開始  │
-         │ UpdateSyncedVideoTime(0)      │
-         │ RequestSerialization()        │
-         │ CheckRepeat() 開始           │
+         │ Starting でほかの人           │
+         │   → オーナーの開始を待つ      │
+         │ Playing (途中から入った人など)│
+         │   → Handler.Play()、共有の    │
+         │     時刻の位置へシーク        │
+         │ CheckRepeat() 開始            │
          └───────┬───────────────────────┘
                  │
 [Phase 6] 再生開始
     Handler.Play() → _baseVideoPlayer.Play()
                  │
     OnVideoStart() → AfterVideoStarted()
+         └── Starting のオーナーが Playing と
+             位置・時刻を共有 → 全員が再生
                  │
 [Phase 7] 再生中
     Controller.Update() 毎フレーム

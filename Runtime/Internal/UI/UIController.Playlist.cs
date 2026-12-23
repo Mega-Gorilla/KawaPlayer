@@ -799,11 +799,12 @@ namespace Yamadev.YamaStream.UI
     // A track's row pressed plays it (#354). In the queue it plays that
     // track now and takes it out of the queue. The row of the track that
     // plays, or is loading or paused, does nothing, so that a stray press
-    // does not start everyone's video again.
+    // does not start everyone's video again; a player whose own video failed
+    // has ReSync for that.
     public void PressPlaylistTrack()
     {
       if (!_playlistTracksScroll || _playlistTrackIndex < 0) return;
-      if (IsPlayingRow(_playlistTrackIndex) && !_controller.Stopped && !_controller.IsError) return;
+      if (IsPlayingRow(_playlistTrackIndex) && !_controller.IsIdle) return;
       if (!InvokeBeforeEvent("BeforeUserPlayTrack")) return;
 
       if (IsQueuePage)

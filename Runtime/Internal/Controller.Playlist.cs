@@ -96,6 +96,24 @@ namespace Yamadev.YamaStream
       _activePlaylistKey = playlistIndex < 0 ? string.Empty : _playlists[playlistIndex].Key;
     }
 
+    // Puts a playlist into a slot of the list, or empties it (DynamicPlaylist).
+    // The track chosen from the one that leaves loses its place for good, also
+    // when that playlist is added again; the same one fetched anew keeps it. A
+    // wait for the next track goes on: one may still come into the queue.
+    public void FillPlaylist(Playlist playlist, string playlistName, object[][] tracks, string key)
+    {
+      bool placeLost = playlist == ActivePlaylist && (key != playlist.Key || tracks.Length == 0);
+      playlist.SetTracks(playlistName, tracks, key);
+      if (placeLost)
+      {
+        bool waiting = _autoForward;
+        SetPlaylistPlace(-1, -1);
+        _autoForward = waiting;
+        Share();
+      }
+      SendCustomVideoEvent(nameof(AfterPlaylistsUpdated));
+    }
+
     private void ReadPlaylists()
     {
       _playlists = GetComponentsInChildren<Playlist>();
@@ -122,12 +140,15 @@ namespace Yamadev.YamaStream
     // next one, or the one a player pressed in the queue (#354).
     public void PlayQueueTrack(int index)
     {
-      if (!Utilities.IsValid(_queue) || index < 0 || index >= _queue.TrackCount) return;
+      if (_replacing || !Utilities.IsValid(_queue) || index < 0 || index >= _queue.TrackCount) return;
 
+      // Taken out first: a listener told that the track loads may change the
+      // queue, or play another track of it.
       var track = _queue.GetTrack(index);
-      PlayTrack(track);
-
+      _replacing = true;
       _queue.RemoveTrack(index);
+      _replacing = false;
+      PlayTrack(track);
     }
 
     public void PlayTrackFromHistory(int index)
@@ -140,7 +161,7 @@ namespace Yamadev.YamaStream
 
     public void PlayTrack(Playlist playlist, int index)
     {
-      if (!Utilities.IsValid(playlist) || index < 0 || index >= playlist.TrackCount) return;
+      if (_replacing || !Utilities.IsValid(playlist) || index < 0 || index >= playlist.TrackCount) return;
 
       SelectTrack(playlist.GetTrack(index), Array.IndexOf(_playlists, playlist), index);
     }
