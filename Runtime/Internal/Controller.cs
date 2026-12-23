@@ -47,13 +47,18 @@ namespace Yamadev.YamaStream
     private int _errorRetryCount;
     // When the retry waiting after an error loads; 0 while none waits.
     private float _retryAt;
-    // How many stops are being told, from the picture that goes to the last
-    // listener: one of them may stop again meanwhile. A track that a listener
-    // chooses then plays once all have heard of the stop, which would otherwise
-    // end the new track as well.
-    private int _stopsBeingTold;
+    // How many stops, ends and errors are being told: a listener told of one
+    // may stop again meanwhile. A track that it chooses, or a reload that it
+    // asks for, runs once all have heard, or the stop would end that as well.
+    private int _noticesUnderWay;
     private bool _stopReported;
+    // Whether the stop being told ends the track for everyone. Settled before
+    // anyone hears of it: a listener that changes the queue becomes the owner.
+    private bool _stopEndsShared;
+    // What stops now makes room for a reload, or for a track that came in: the
+    // track that everyone has goes on.
     private bool _reloading;
+    private bool _receiving;
     // What stops now makes room for a track, player or load decided already: a
     // track that a listener would play in answer to that stop is turned away.
     private bool _replacing;
@@ -417,7 +422,6 @@ namespace Yamadev.YamaStream
     // own video failed.
     public void Stop()
     {
-      _reloading = false;
       // A reload asked for before the stop, still waiting for its time, would
       // start the video again.
       _reloadRequestedAt = 0f;
@@ -449,6 +453,7 @@ namespace Yamadev.YamaStream
     private void StopAndReport()
     {
       _reloading = false;
+      _receiving = false;
       _stopReported = false;
       ActiveHandler.Stop();
       if (_stopReported) return;
@@ -515,7 +520,7 @@ namespace Yamadev.YamaStream
     // load may have begun meanwhile.
     private void RunRequestedReload()
     {
-      if (_replacing || _lastLoadTime >= _reloadRequestedAt || SyncedState == PlayerState.Idle) return;
+      if (_replacing || _noticesUnderWay > 0 || _lastLoadTime >= _reloadRequestedAt || SyncedState == PlayerState.Idle) return;
       float wait = _lastLoadTime + SAFETY_RETRY_INTERVAL - Time.time;
       if (wait > 0)
       {
@@ -706,11 +711,11 @@ namespace Yamadev.YamaStream
     // Places this player's video by the shared time, without sharing a time:
     // following the shared time is not a seek by the owner. Going through
     // SetTime made the owner send everyone the time they already had, each
-    // time its own video drifted or reloaded (issue #235).
+    // time its own video drifted or reloaded (issue #235). It does not count as
+    // the frame's one seek: a script may pause and then seek.
     private void SeekLocal(float time)
     {
       if (IsLive || Time.frameCount == _lastSetTimeFrame) return;
-      _lastSetTimeFrame = Time.frameCount;
 
       ActiveHandler.Time = time;
       NotifyTimeChanged(time);
@@ -769,7 +774,7 @@ namespace Yamadev.YamaStream
       _chosenPlaylistIndex = playlistIndex;
       _chosenTrackIndex = trackIndex;
       _chosenPlaylistKey = playlistKey;
-      if (_stopsBeingTold == 0) PlayChosenTrack();
+      if (_noticesUnderWay == 0) PlayChosenTrack();
     }
 
     // What is shared is settled before the load, whose listeners may stop or
@@ -792,6 +797,9 @@ namespace Yamadev.YamaStream
       }
 
       TakeOwnership();
+      // Between two tracks there is nothing left to stop: the end of the last
+      // one has been told.
+      _autoForward = false;
       // The track that everyone had ends here and goes into the history, also
       // when this player's own video of it had failed.
       Stop();
@@ -829,6 +837,8 @@ namespace Yamadev.YamaStream
         SetUseFallback(false);
         _errorRetryCount = 0;
       }
+      _reloading = false;
+      _receiving = false;
       _replacing = false;
       // A listener told of the stop that a reload makes stopped for everyone.
       if (SyncedState == PlayerState.Idle) return;

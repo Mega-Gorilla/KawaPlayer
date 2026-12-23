@@ -40,7 +40,19 @@ namespace Yamadev.YamaStream
 
     // Every stop is told between here and the end of AfterVideoStopped, also
     // when a script stopped the video player itself.
-    public override void BeforeVideoStop() => _stopsBeingTold++;
+    public override void BeforeVideoStop()
+    {
+      _noticesUnderWay++;
+      _stopEndsShared = OwnsPlayback && !_reloading && !_receiving;
+    }
+
+    private void EndNotice()
+    {
+      _noticesUnderWay--;
+      if (_noticesUnderWay > 0) return;
+      PlayChosenTrack();
+      RunRequestedReload();
+    }
 
     public override void AfterVideoStopped()
     {
@@ -59,15 +71,15 @@ namespace Yamadev.YamaStream
 
         // Shared, like the track, so they are the owner's to clear, also when
         // a script stopped the video player itself.
-        if (OwnsPlayback)
+        if (_stopEndsShared)
         {
           _syncedState = (byte)PlayerState.Idle;
           _repeat = 0;
         }
         // Read before the track goes, and told only once all is settled.
-        if (SharesPlayback) UpdateSharedTitle();
+        if (_stopEndsShared && !_isLocal) UpdateSharedTitle();
         _track = TrackUtils.CreateEmptyTrack();
-        if (SharesPlayback) EndSharedTrack();
+        if (_stopEndsShared && !_isLocal) EndSharedTrack();
         NotifyTrackUpdated();
       }
 
@@ -78,9 +90,7 @@ namespace Yamadev.YamaStream
         if (Utilities.IsValid(listener)) listener.AfterVideoStopped();
       }
       PrintLog($"{_handler.Type.GetString()}: Video stop.");
-
-      _stopsBeingTold--;
-      if (_stopsBeingTold == 0) PlayChosenTrack();
+      EndNotice();
     }
 
     // A load really begins, which may be later than the selection when another
@@ -98,7 +108,6 @@ namespace Yamadev.YamaStream
       // A ready peer is still waiting. Keep the owner's retry count until
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
-      _reloading = false;
       _lastCheckedVideoTime = -1f;
       ApplySyncedState();
       CheckRepeat();
@@ -187,6 +196,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoEnded()
     {
       if (IsStarting) return;
+      _noticesUnderWay++;
       if (OwnsPlayback)
       {
         if (_forwardInterval >= 0)
@@ -208,6 +218,7 @@ namespace Yamadev.YamaStream
         if (Utilities.IsValid(listener)) listener.AfterVideoEnded();
       }
       PrintLog($"{_handler.Type.GetString()}: Video end.");
+      EndNotice();
     }
 
     public override void AfterVideoErrorOccurred(VideoError videoError)
@@ -217,19 +228,29 @@ namespace Yamadev.YamaStream
 
       HandleErrorRetry(videoError);
       RecordErrorRetry();
-      if (!RetryWaiting && IsStarting && Networking.IsOwner(gameObject))
-        EndFailedStart();
-      NotifyError(videoError);
+      TellError(videoError);
     }
 
-    private void NotifyError(VideoError videoError)
+    // The owner's error that no retry is to come for also ends the wait for the
+    // start: everyone else has to leave it. The error and its details stay
+    // here, unless a listener told of this stops.
+    private void TellError(VideoError videoError)
     {
+      _noticesUnderWay++;
+      int notice = _playbackNotice;
+      if (!RetryWaiting && IsStarting && Networking.IsOwner(gameObject))
+      {
+        _syncedState = (byte)PlayerState.Idle;
+        EndSharedTrack();
+      }
+
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && notice == _playbackNotice; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoErrorOccurred(videoError);
       }
+      EndNotice();
     }
 
     private void HandleErrorRetry(VideoError videoError)
@@ -239,12 +260,10 @@ namespace Yamadev.YamaStream
         case VideoError.AccessDenied:
           PrintError("Access denied - no retry will be attempted");
           _errorRetryCount = 0;
-          _reloading = false;
           return;
         case VideoError.InvalidURL:
           PrintError("Invalid URL - no retry will be attempted");
           _errorRetryCount = 0;
-          _reloading = false;
           return;
         case VideoError.PlayerError:
           if (_errorRetryCount >= _maxErrorRetry) break;
@@ -274,7 +293,6 @@ namespace Yamadev.YamaStream
       else
       {
         _errorRetryCount = 0;
-        _reloading = false;
         PrintError($"Maximum retry count ({_maxErrorRetry}) reached. Stopping retry attempts.");
       }
     }
@@ -297,15 +315,6 @@ namespace Yamadev.YamaStream
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoRetry();
       }
-    }
-
-    // Peers must leave the wait screen even when the owner never started.
-    // Keep the owner's error and its details visible. A failed local reload
-    // of an already playing video never gets here.
-    private void EndFailedStart()
-    {
-      _syncedState = (byte)PlayerState.Idle;
-      EndSharedTrack();
     }
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
@@ -340,14 +349,9 @@ namespace Yamadev.YamaStream
       // long its load takes.
       RequestSerialization();
       if (RetryWaiting) return;
-      if (IsError)
-      {
-        // Its video had failed while the start was still someone else's to
-        // give. Told once more, now that all have stopped, the listeners stop
-        // too, and the error stays on the screen.
-        EndFailedStart();
-        NotifyError(GetVideoError(0));
-      }
+      // Its video had failed while the start was still someone else's to give.
+      // Told once more, now that all stop, the listeners stop too.
+      if (IsError) TellError(GetVideoError(0));
       // Stopped here alone, by a script that stopped the video player itself.
       else if (Stopped) RequestReload();
       else ApplySyncedState();

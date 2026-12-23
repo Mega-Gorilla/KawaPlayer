@@ -291,8 +291,8 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
         // Asking failed. A panel with a dialog could have asked and did not
         // only because another question is up, and saving anyway would take
         // a playlist nobody agreed to lose -- so nothing is saved, as with
-        // the URL field. With no dialog at all there is no one to ask, and
-        // the save goes ahead as it always has.
+        // the URL field. With no dialog at all there is no one to ask: the
+        // URL is saved, and no playlist makes room for it.
         if (_uiController != null && _uiController.HasModalDialog)
         {
           ResyncInputField();
@@ -300,7 +300,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
         }
       }
 
-      Save(url, Utilities.IsValid(replaced) ? replaced.SourceKey : string.Empty);
+      Save(url, string.Empty);
     }
 
     // replacedKey names the playlist that may make room for this one.

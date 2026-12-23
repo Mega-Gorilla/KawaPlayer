@@ -250,19 +250,20 @@ namespace Yamadev.YamaStream
 
     public override void OnDeserialization()
     {
-      int handlerIndex = SyncedHandlerIndex();
-      bool handlerChanged = _videoPlayerHandlers[handlerIndex] != Handler;
       if (SyncedState == PlayerState.Idle)
       {
         // Stopped to change the player: as where it was changed, no listener
         // may answer that stop with a track.
-        _replacing = handlerChanged;
+        _replacing = _videoPlayerHandlers[SyncedHandlerIndex()] != Handler;
         ApplySyncedState();
         _replacing = false;
         // A listener answered the stop with a track: that is the newer choice.
         if (SyncedState != PlayerState.Idle) return;
       }
 
+      // Read after that stop: a listener may have chosen another player.
+      int handlerIndex = SyncedHandlerIndex();
+      bool handlerChanged = _videoPlayerHandlers[handlerIndex] != Handler;
       object[] track = BuildSyncedTrack(handlerIndex);
 
       // The URL and the player as well: two selections made in the same
@@ -278,6 +279,7 @@ namespace Yamadev.YamaStream
       _appliedHandlerFromTrack = _handlerFromTrack;
       bool newTrack = SyncedState != PlayerState.Idle && trackChanged && HasSharedTrack;
       _replacing = newTrack;
+      _receiving = newTrack;
       SwitchToHandlerIndex(handlerIndex);
       if (fromTrackChanged && !handlerChanged) NotifyPlayerHandlerChanged();
       if (newTrack) LoadTrackLocal(track, false);
