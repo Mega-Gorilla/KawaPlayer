@@ -300,13 +300,14 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
         }
       }
 
-      Save(url);
+      Save(url, Utilities.IsValid(replaced) ? replaced.SourceKey : string.Empty);
     }
 
-    private void Save(VRCUrl url)
+    // replacedKey names the playlist that may make room for this one.
+    private void Save(VRCUrl url, string replacedKey)
     {
       if (_controller != null)
-        _controller.SetDefaultUrl(url);
+        _controller.SetDefaultUrl(url, replacedKey);
 
       var storage = FindOwnStorage();
       if (storage != null) storage.SaveDefaultUrl(url);
@@ -332,8 +333,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     {
       if (_uiController == null) return false;
 
-      // A slot's key means something only while it holds something.
-      string replacedKey = replaced.CanRefresh ? replaced.SourceKey : string.Empty;
+      string replacedKey = replaced.SourceKey;
       // PlaylistLoader alone names the module's namespace here, not its class.
       string name = string.IsNullOrEmpty(replaced.PlaylistName) ? PlaylistLoader.PlaylistLoader.UnnamedPlaylistName : replaced.PlaylistName;
       if (!_uiController.ShowConfirm(
@@ -382,17 +382,13 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       }
 
       var now = _controller.GetSlotReplacedBySaving(url);
-      if (Utilities.IsValid(now))
+      if (Utilities.IsValid(now) && (now != replaced || now.SourceKey != replacedKey))
       {
-        string nowKey = now.CanRefresh ? now.SourceKey : string.Empty;
-        if (now != replaced || nowKey != replacedKey)
-        {
-          if (!AskBeforeReplacing(url, now)) ResyncInputField();
-          return;
-        }
+        if (!AskBeforeReplacing(url, now)) ResyncInputField();
+        return;
       }
 
-      Save(url);
+      Save(url, replacedKey);
     }
 
     // Answered no. Nothing is saved, and the field goes back to what is.

@@ -82,12 +82,12 @@ namespace Yamadev.YamaStream
 
     public VRCUrl SourceUrl => _sourceUrl;
 
-    public string SourceKey => _sourceKey;
+    // Empty when the slot holds nothing to name.
+    public string SourceKey => CanRefresh ? _sourceKey : string.Empty;
 
     // An empty slot's _sourceUrl is meaningless, and reading it is actively
     // unsafe in ClientSim, where VRCUrl.Empty.Get() returns a stale URL from
-    // elsewhere in the session. Gate every read of SourceUrl and SourceKey on
-    // this.
+    // elsewhere in the session. Gate every read of SourceUrl on this.
     public bool CanRefresh => _tracks.Length > 0 && Utilities.IsValid(_sourceUrl) && !string.IsNullOrEmpty(_sourceUrl.Get());
 
     public int Sequence => _sequence;

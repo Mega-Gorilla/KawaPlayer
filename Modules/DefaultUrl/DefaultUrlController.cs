@@ -13,6 +13,9 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     [SerializeField] private VideoPlayerType _videoPlayerType = VideoPlayerType.AVProVideoPlayer;
 
     [UdonSynced] private VRCUrl _defaultUrl = VRCUrl.Empty;
+    // The playlist that whoever saved the URL agreed to lose for it, or empty.
+    // Synced, as the load runs on the player's owner, who was not asked.
+    [UdonSynced] private string _replaceableKey = string.Empty;
 
     public VRCUrl DefaultUrl => _defaultUrl;
 
@@ -54,12 +57,18 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
 
     public int PlaylistSlotCount => _playlistLoader == null ? 0 : _playlistLoader.UsableSlotCount;
 
-    public void SetDefaultUrl(VRCUrl url)
+    public void SetDefaultUrl(VRCUrl url) => SetDefaultUrl(url, string.Empty);
+
+    // replaceableKey names the playlist that may make room in a full list
+    // (DynamicPlaylist.SourceKey). Without one, none does, and a playlist that
+    // needs the room is not loaded.
+    public void SetDefaultUrl(VRCUrl url, string replaceableKey)
     {
       if (!CanEditDefaultUrl()) return;
       if (!Networking.IsOwner(gameObject))
         Networking.SetOwner(Networking.LocalPlayer, gameObject);
       _defaultUrl = url;
+      _replaceableKey = replaceableKey;
       RequestSerialization();
       TryAutoPlay();
     }
@@ -96,7 +105,17 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       if (_playlistLoader.IsOwnPlaylistUrl(_defaultUrl.Get()))
       {
         if (_playlistLoader.IsLoading) return;
-        _playlistLoader.LoadPlaylistFromUrl(_defaultUrl);
+        // Between the save and this, the player may have stopped or the list
+        // have changed, so the question was not asked, or was about another
+        // playlist (issue #129).
+        string expectedKey = _playlistLoader.GetExpectedKey(_defaultUrl);
+        var replaced = _playlistLoader.GetSlotToBeReplaced(expectedKey);
+        if (Utilities.IsValid(replaced) && (string.IsNullOrEmpty(_replaceableKey) || replaced.SourceKey != _replaceableKey))
+        {
+          PrintLog("The playlist list is full, and nobody agreed to replace its oldest playlist: the default playlist is not loaded.");
+          return;
+        }
+        _playlistLoader.LoadPlaylistWithFeedback(_defaultUrl, expectedKey, null, replaced, _replaceableKey, true);
       }
       else
       {

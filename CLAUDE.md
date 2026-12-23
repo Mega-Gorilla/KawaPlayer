@@ -69,7 +69,7 @@ Published VPM versions must not be deleted (breaks projects using source control
 ### Core Runtime (`Runtime/Internal/`)
 
 **Controller** (`Controller.cs` + partial files) — Central UdonSharpBehaviour managing:
-- Playback state machine (Idle, Playing, Paused) with network sync via `[UdonSynced]` fields
+- Playback state machine (Idle, Starting, Playing, Paused) with network sync via `[UdonSynced]` fields
 - Multiple video player handlers with automatic fallback on error
 - Owner-based authority model (VRChat networking): an operation that everyone shares, called by a UI or by a script, checks first, then takes the owner's place (`TakeOwnership`, which does nothing in local mode), then changes and sends, all inside the `Controller`, so its callers take nothing. What the player does by itself while a video plays (auto-forward, section repeat, the pause of slide mode) is the owner's alone, and what follows from a value received (`Synced…`, the private twin of each shared setting, which its `FieldChangeCallback` names) never takes ownership (issue #391)
 

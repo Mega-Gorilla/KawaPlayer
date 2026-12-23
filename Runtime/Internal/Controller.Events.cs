@@ -8,12 +8,6 @@ namespace Yamadev.YamaStream
   {
     public override void AfterVideoPlayed()
     {
-      if (SharesPlayback && !_reloading && !_followingShared && !IsStarting)
-      {
-        UpdateSyncedVideoTime(VideoTime);
-        RequestSerialization();
-      }
-
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
@@ -25,12 +19,6 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPaused()
     {
-      if (SharesPlayback && !_reloading && !_followingShared && !IsStarting)
-      {
-        UpdateSyncedVideoTime(VideoTime);
-        RequestSerialization();
-      }
-
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
@@ -88,6 +76,7 @@ namespace Yamadev.YamaStream
       // A ready peer is still waiting. Keep the owner's retry count until
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
+      _reloading = false;
       _lastCheckedVideoTime = -1f;
       ApplySyncedState();
       CheckRepeat();
@@ -103,7 +92,6 @@ namespace Yamadev.YamaStream
         if (Utilities.IsValid(listener)) listener.AfterVideoReady();
       }
       PrintLog($"{_handler.Type.GetString()}: Video ready.");
-      _reloading = false;
 
       // A change of speed or resolution made while loading reloads now.
       if (_reloadAfterLoad)
@@ -270,7 +258,7 @@ namespace Yamadev.YamaStream
     // waiting, or one whose own time, and own event, is still ahead.
     public void ErrorRetry()
     {
-      if (!RetryWaiting || Time.time < _retryAt - RETRY_TIME_MARGIN) return;
+      if (!RetryWaiting || Time.time < _retryAt - DELAYED_EVENT_MARGIN) return;
       _retryAt = 0f;
       if (IsPlaying && !IsStarting) return;
 

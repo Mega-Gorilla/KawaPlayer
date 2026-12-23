@@ -302,7 +302,7 @@ namespace Yamadev.YamaStream
     // event left from an earlier load finds the time of this one still ahead.
     public void _ReplaceUnansweredLoad()
     {
-      if (!_loading || !_loadInFlight || UnityEngine.Time.time < _loadStartedAt + ANSWER_LIMIT - Controller.RETRY_TIME_MARGIN) return;
+      if (!_loading || !_loadInFlight || UnityEngine.Time.time < _loadStartedAt + ANSWER_LIMIT - Controller.DELAYED_EVENT_MARGIN) return;
       _loadInFlight = false;
       _baseVideoPlayer.Stop();
       _settledAt = UnityEngine.Time.time + SETTLE_TIME;

@@ -21,6 +21,8 @@ namespace Yamadev.YamaStream
     // so that a new owner goes on with it and nothing starts by itself
     // meanwhile.
     [UdonSynced] private bool _autoForward = false;
+    // When this player, as the owner, starts the next track.
+    private float _autoForwardAt;
 
     public Playlist[] Playlists => _playlists;
 
@@ -44,6 +46,14 @@ namespace Yamadev.YamaStream
     public int ActivePlaylistIndex => Utilities.IsValid(ActivePlaylist) ? _activePlaylistIndex : -1;
 
     public int PlayingTrackIndex => Utilities.IsValid(ActivePlaylist) ? _playingTrackIndex : -1;
+
+    // Whether the track has a place in a playlist, to go on or back from.
+    public bool HasPlaylistPlace => PlayingTrackIndex >= 0 && ActivePlaylist.TrackCount > 0;
+
+    public bool HasNextTrack => (Utilities.IsValid(_queue) && _queue.TrackCount > 0) || HasPlaylistPlace;
+
+    // Between two tracks. With no track to come, nothing is waited for.
+    private bool WaitingForNextTrack => _autoForward && HasNextTrack;
 
     public QueueList Queue => _queue;
 
@@ -76,8 +86,11 @@ namespace Yamadev.YamaStream
       }
     }
 
+    // Whatever changes the place, a track chosen or a stop, also ends the wait
+    // for the next track after the old one.
     private void SetPlaylistPlace(int playlistIndex, int trackIndex)
     {
+      _autoForward = false;
       _activePlaylistIndex = playlistIndex;
       _playingTrackIndex = trackIndex;
       _activePlaylistKey = playlistIndex < 0 ? string.Empty : _playlists[playlistIndex].Key;
@@ -134,7 +147,7 @@ namespace Yamadev.YamaStream
 
     public void Backward()
     {
-      if (!Utilities.IsValid(ActivePlaylist) || _playingTrackIndex < 0 || ActivePlaylist.TrackCount == 0) return;
+      if (!HasPlaylistPlace) return;
       int next = _playingTrackIndex - 1 < 0 ? ActivePlaylist.TrackCount - 1 : _playingTrackIndex - 1;
       PlayTrack(ActivePlaylist, next);
     }
@@ -163,14 +176,16 @@ namespace Yamadev.YamaStream
 
     private void WaitForAutoForward()
     {
+      _autoForwardAt = Time.time + _forwardInterval;
       SendCustomEventDelayedSeconds(nameof(AutoForward), _forwardInterval);
     }
 
     // Someone else may have become the owner since the video ended: the wait
-    // is theirs then (OnOwnershipTransferred).
+    // is theirs then (OnOwnershipTransferred). An event left from an earlier
+    // wait finds the time of this one still ahead.
     public void AutoForward()
     {
-      if (!_autoForward || !OwnsPlayback) return;
+      if (!_autoForward || !OwnsPlayback || Time.time < _autoForwardAt - DELAYED_EVENT_MARGIN) return;
       _autoForward = false;
       Share();
       Forward();
@@ -184,7 +199,7 @@ namespace Yamadev.YamaStream
         return;
       }
 
-      if (!Utilities.IsValid(ActivePlaylist) || _playingTrackIndex < 0 || ActivePlaylist.TrackCount == 0) return;
+      if (!HasPlaylistPlace) return;
 
       int next;
       if (_shuffle)

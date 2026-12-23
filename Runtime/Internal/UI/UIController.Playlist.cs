@@ -451,7 +451,7 @@ namespace Yamadev.YamaStream.UI
 
       _pendingDeletePlaylistIndex = _playlistIndex;
       _pendingDeleteSlot = slot;
-      _pendingDeleteSourceKey = slot.CanRefresh ? slot.SourceKey : string.Empty;
+      _pendingDeleteSourceKey = slot.SourceKey;
     }
 
     public void DeletePlaylistInternal()
@@ -464,7 +464,7 @@ namespace Yamadev.YamaStream.UI
       _pendingDeleteSourceKey = string.Empty;
 
       var slot = FindDynamicPlaylist(index);
-      string currentSourceKey = Utilities.IsValid(slot) && slot.CanRefresh ? slot.SourceKey : string.Empty;
+      string currentSourceKey = Utilities.IsValid(slot) ? slot.SourceKey : string.Empty;
 
       // Anything other than the exact playlist the dialog was opened on is
       // left alone: the slot may have been refilled by someone else while

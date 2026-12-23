@@ -254,23 +254,18 @@ BaseVideoPlayerHandler.OnVideoReady()        (BaseVideoPlayerHandler.cs:349-359)
     └── _listener.AfterVideoReady()
             │
             ▼
-Controller.AfterVideoReady()                 (Controller.Events.cs:78-101)
+Controller.AfterVideoReady()                 (Controller.Events.cs)
     │
-    ├── _errorRetryCount = 0                 エラーカウンタリセット
-    ├── _retryTargetUrl = VRCUrl.Empty
+    ├── _errorRetryCount = 0                 開始待ちでなければリセット
     │
-    ├── SyncedState に基づくアクション:
-    │   ├── Playing → Handler.Play()         ★ 再生開始
-    │   └── Idle    → Handler.Stop()         停止
+    ├── ApplySyncedState(): SyncedState に合わせる
+    │   ├── Starting → オーナーだけが Handler.Play()   ★ ほかの人は準備のまま待つ
+    │   ├── Playing  → Handler.Play()
+    │   ├── Paused   → Handler.Pause()
+    │   └── Idle     → Handler.Stop()
     │
     ├── CheckRepeat()                        リピート区間チェック開始
-    │
-    ├── オーナーかつ非ローカルかつ非リロード:
-    │   ├── UpdateSyncedVideoTime(0f)        時刻同期リセット
-    │   └── RequestSerialization()           ネットワーク同期
-    │
-    ├── それ以外 (非オーナー / ローカルモード / リロード時):
-    │   └── EnsureVideoTime()               時刻同期合わせ
+    ├── EnsureVideoTime(true)                共有の時刻があれば、その位置へ
     │
     └── 全リスナーに AfterVideoReady 通知
 ```
@@ -343,7 +338,7 @@ private void Update()
 
 ```csharp
 // Controller.cs + Controller.Sync.cs
-[UdonSynced] byte _syncedState;           // PlayerState (Idle/Playing/Paused)
+[UdonSynced] byte _syncedState;           // PlayerState (Idle/Playing/Paused/Starting)
 [UdonSynced] VideoPlayerType _playerType; // プレイヤー種別
 [UdonSynced] string _title;               // トラックタイトル
 [UdonSynced] VRCUrl _url;                 // トラックURL
@@ -351,7 +346,7 @@ private void Update()
 [UdonSynced] float _speed;                // 再生速度
 [UdonSynced] ulong _repeat;              // リピート区間 (ビットパック)
 [UdonSynced] float _syncedVideoTime;     // 同期再生時刻
-[UdonSynced] long _networkDataTimeTicks;  // ネットワーク基準時刻
+[UdonSynced] int _syncedServerTimeMs;     // その位置だったときのサーバー時刻 (0 はまだない)
 [UdonSynced] int _activePlaylistIndex;    // アクティブプレイリスト
 [UdonSynced] int _playingTrackIndex;      // 再生中トラック番号
 [UdonSynced] string _activePlaylistKey;   // 選んだときのプレイリストの識別
@@ -394,24 +389,23 @@ PlayTrack() / LoadTrack()
 
 ### 時刻同期の仕組み
 
-iwaSync3 がサーバー時刻を使うのに対し、YamaPlayer は **NetworkDateTime (Ticks)** を使用する。
+VRChat の **サーバーの時刻** を使う。だれが、いつ値を送り、いつ合わせるかは [再生の同期](playback-sync.md) にある。
 
 ```csharp
 // Controller.Sync.cs
 UpdateSyncedVideoTime(time):
     _syncedVideoTime = Clamp(time - _localDelay, 0, Duration)
-    _networkDataTimeTicks = Networking.GetNetworkDateTime().Ticks
+    _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()
 
-EnsureVideoTime():
-    offset = (現在Ticks - _networkDataTimeTicks) / TicksPerSecond × Speed
+EnsureVideoTime(force):
+    offset = サーバー時刻の差 (秒) × Speed
     targetTime = Clamp(_syncedVideoTime + offset + _localDelay, 0, Duration)
-    if |VideoTime - targetTime| >= _syncMargin (0.3秒):
-        SetTime(targetTime)
+    if force または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
+        SeekLocal(targetTime)
 ```
 
 **特徴**:
-- 同期間隔: `_syncFrequency` = 5.0秒 (設定可能 1-10秒)
-- 同期マージン: `_syncMargin` = 0.3秒 (設定可能 0-1秒)
+- 1 秒ごとに確かめる。前に確かめたときから動画が進んでいなければ、何もしない (バッファ中)
 - 速度倍率 (`_speed`) を考慮した時刻計算
 - ローカルディレイ (`_localDelay`) によるリップシンク補正
 - 一時停止中は offset = 0 (時刻ドリフトなし)

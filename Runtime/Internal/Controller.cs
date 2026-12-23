@@ -56,7 +56,7 @@ namespace Yamadev.YamaStream
 
     public const float SAFETY_RETRY_INTERVAL = 5.1f;
     // A delayed event may come a little before the time it was asked for.
-    public const float RETRY_TIME_MARGIN = 0.05f;
+    public const float DELAYED_EVENT_MARGIN = 0.05f;
     // A reload while loading waits this long, so a load that is only slow is
     // not restarted: normal loads took up to 8.1 s in VRChat, resolving the
     // URL alone 3 to 5 s (issue #232). An error can be reloaded at once. The
@@ -127,13 +127,15 @@ namespace Yamadev.YamaStream
     // Whether there is a video here to play, pause or seek. One still loading
     // has no place of its own yet: sharing it sent everyone to the start.
     public bool CanControl => !IsStarting && !IsLoading && !Stopped;
-    // Nothing plays here, and nothing is about to: no owner's start, nor a
-    // retry after an error, is waited for.
-    public bool IsIdle => Stopped && !IsStarting && !RetryWaiting;
-    // Whether something may start by itself. What this player has stopped,
-    // or cannot load, may be playing for everyone else, and between two tracks
-    // the next one is on its way.
-    public bool CanAutoStart => !_autoForward && (_isLocal ? IsIdle : SyncedState == PlayerState.Idle);
+    // Nothing plays, for anyone. What this player's own screen shows does not
+    // say: a video that failed here may be playing for everyone else. A local
+    // player shares nothing, and asks itself.
+    public bool IsIdle => _isLocal ? Stopped && !RetryWaiting : SyncedState == PlayerState.Idle;
+    // Whether something may start by itself: not between two tracks, where the
+    // next one is on its way.
+    public bool CanAutoStart => IsIdle && !WaitingForNextTrack;
+    // Whether a stop would do anything, for this player or for the others.
+    public bool CanStop => !Stopped || IsError || !CanAutoStart;
     public bool Paused => ActiveHandler.IsPaused;
     public bool Stopped => ActiveHandler.IsStopped;
     public bool IsPlaying => ActiveHandler.IsPlaying;
@@ -369,8 +371,16 @@ namespace Yamadev.YamaStream
     {
       if (!CanControl || IsPlaying) return;
       TakeOwnership();
+      if (SharesPlayback)
+      {
+        // A paused video goes on from the place that is shared. The player is
+        // not asked: just after a ReSync sent it there, it may not say so yet.
+        if (SyncedState == PlayerState.Paused && HasSyncedVideoTime) _syncedServerTimeMs = SharedClockNow();
+        else UpdateSyncedVideoTime(VideoTime);
+      }
       _syncedState = (byte)PlayerState.Playing;
       ActiveHandler.Play();
+      Share();
     }
 
     // Pauses for everyone also when this player's own video failed or is still
@@ -393,9 +403,8 @@ namespace Yamadev.YamaStream
       // A reload asked for before the stop, still waiting for its time, would
       // start the video again.
       _reloadRequestedAt = 0f;
-      if (Stopped && !IsError && !RetryWaiting && !_autoForward && SyncedState == PlayerState.Idle) return;
+      if (!CanStop) return;
       TakeOwnership();
-      _autoForward = false;
       SetPlaylistPlace(-1, -1);
       StopAndReport();
     }

@@ -59,7 +59,14 @@ namespace Yamadev.YamaStream
       switch (SyncedState)
       {
         case PlayerState.Starting:
-          if (!Networking.IsOwner(gameObject) || _startRequested) break;
+          if (!Networking.IsOwner(gameObject))
+          {
+            // It started here before someone still loading, who had not heard
+            // of that, became the owner: the start is theirs to give now.
+            if (IsPlaying) ActiveHandler.Pause();
+            break;
+          }
+          if (_startRequested) break;
           _startRequested = true;
           ActiveHandler.Play();
           // One that started here before, while the player was someone

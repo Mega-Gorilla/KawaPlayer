@@ -182,7 +182,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // Either nothing is lost, or there is no modal to ask with. Loading
       // anyway is what happens today, and refusing instead would strand a
       // player whose panel has no way to delete anything either.
-      StartLoad(url, fetched, expectedKey, null, string.Empty, addOnly);
+      StartLoad(url, fetched, expectedKey, replaced, Utilities.IsValid(replaced) ? replaced.SourceKey : string.Empty, addOnly);
     }
 
     // A response fetched already is loaded as it is; else the URL is fetched.
@@ -202,8 +202,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _pendingUi = ui;
       _pendingReplaced = replaced;
       _pendingAddOnly = addOnly;
-      // A slot's key means something only while it holds something.
-      _pendingReplacedKey = replaced.CanRefresh ? replaced.SourceKey : string.Empty;
+      _pendingReplacedKey = replaced.SourceKey;
       _awaitingConfirm = true;
 
       // A playlist the server gave no name for still has to be named in the
