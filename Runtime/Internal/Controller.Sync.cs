@@ -41,6 +41,10 @@ namespace Yamadev.YamaStream
     // A load can finish before or after the owner's state arrives. Both
     // paths use this decision, as does a new owner already ready to start.
     private bool _startRequested;
+    // This player's video is being brought to what is shared, which must not
+    // share its place in turn: a load that follows a running time would send
+    // everyone to the start.
+    private bool _followingShared;
 
     private void ApplySyncedState()
     {
@@ -51,10 +55,11 @@ namespace Yamadev.YamaStream
         return;
       }
       if (Stopped || IsLoading || !ActiveHandler.IsReady) return;
+      _followingShared = true;
       switch (SyncedState)
       {
         case PlayerState.Starting:
-          if (!Networking.IsOwner(gameObject) || _startRequested) return;
+          if (!Networking.IsOwner(gameObject) || _startRequested) break;
           _startRequested = true;
           ActiveHandler.Play();
           // One that started here before, while the player was someone
@@ -62,14 +67,13 @@ namespace Yamadev.YamaStream
           if (_startRequested && ActiveHandler.HasStarted) AfterVideoStarted();
           break;
         case PlayerState.Playing:
-          if (IsPlaying) return;
-          ActiveHandler.Play();
+          if (!IsPlaying) ActiveHandler.Play();
           break;
         case PlayerState.Paused:
-          if (Paused) return;
-          ActiveHandler.Pause();
+          if (!Paused) ActiveHandler.Pause();
           break;
       }
+      _followingShared = false;
     }
 
     public float LocalDelay
@@ -95,12 +99,13 @@ namespace Yamadev.YamaStream
     }
 
     // Before the speed changes, or a pause: the time shared so far ran at the
-    // old speed. An owner whose own video is still loading, or failed, has no
-    // place to read, and moves the shared time on instead.
+    // old speed. An owner whose own video is still loading, failed, or has yet
+    // to be brought to the shared time, has no place to read, and moves the
+    // shared time on instead.
     private void CloseSyncedVideoTime()
     {
       if (!SharesPlayback) return;
-      if (CanControl)
+      if (CanControl && !_followingShared)
       {
         UpdateSyncedVideoTime(VideoTime);
         return;
@@ -212,10 +217,12 @@ namespace Yamadev.YamaStream
       RequestSerialization();
     }
 
-    // A title can be found after its track was shared.
+    // A title can be found after its track was shared. One shared already is
+    // kept by a player whose own copy has none.
     private void UpdateSharedTitle()
     {
-      if (TrackUtils.GetUrl(Track).Get() == SharedUrl) _title = TrackUtils.GetTitle(Track);
+      string title = TrackUtils.GetTitle(Track);
+      if (!string.IsNullOrEmpty(title) && TrackUtils.GetUrl(Track).Get() == SharedUrl) _title = title;
     }
 
     public override void OnPreSerialization() => UpdateSharedTitle();
@@ -237,6 +244,10 @@ namespace Yamadev.YamaStream
         ? TrackUtils.NewTrackWithExtension(_videoPlayerHandlers[handlerIndex].Type, _title, _url, _trackExtension)
         : TrackUtils.NewTrack(_videoPlayerHandlers[handlerIndex].Type, _title, _url);
     }
+
+    // What a retry or a reload loads: the track that everyone has, also when
+    // this player's own copy is gone.
+    private object[] TrackToLoadAgain => _isLocal ? Track : BuildSyncedTrack(SyncedHandlerIndex());
 
     public override void OnDeserialization()
     {

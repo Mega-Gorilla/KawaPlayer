@@ -37,6 +37,9 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // search number now points at another playlist. Nothing is written; a
     // slot being refreshed keeps what it had.
     public const int LoadResultIdentityChanged = 9;
+    // The playlist to refresh was removed or replaced during the download.
+    // Nothing is written.
+    public const int LoadResultRefreshGone = 10;
 
     // What a playlist the server gave no name for is called, wherever it has
     // to be named: in PlaylistLoaderUI's load message, and in the question
@@ -135,7 +138,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     {
       base.Start();
       if (!Utilities.IsValid(_controller)) return;
-      if (!Networking.IsMaster && !_controller.IsLocal) return;
+      if (!_controller.OwnsPlayback) return;
       if (!_autoLoadOnStart) return;
       if (string.IsNullOrEmpty(_autoLoadUrl.Get())) return;
       if (_redirectPool.Length == 0) return;
@@ -553,6 +556,14 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // search are the same playlist, in either order (issue #145).
       var existing = FindSlotByKey(sourceKey);
       bool reusedExistingSlot = Utilities.IsValid(existing);
+      // The playlist to refresh was removed or replaced during the download:
+      // it takes no other one's slot, which nobody agreed to.
+      if (_isRefresh && !reusedExistingSlot)
+      {
+        PrintWarning("The playlist to refresh is no longer in the list.");
+        NotifyResult(LoadResultRefreshGone, playlistName, 0, 0, 0, false);
+        return;
+      }
       var slot = reusedExistingSlot ? existing : SelectFreeOrOldestSlot();
       if (!Utilities.IsValid(slot))
       {
@@ -598,7 +609,8 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // - 何も再生していない場合のみ自動再生する。開始待ちとエラーのあとの
       //   再試行待ちは、手元が停止していても「再生していない」に数えない
       // - 再生を頼んでいない読み込み (Auto Load・DefaultUrl と、一覧の「更新」)
-      //   は、自分の画面ではなく全員の状態が停止中のときだけ
+      //   は、自分の画面ではなく全員の状態が停止中で、曲と曲のあいだの待ち
+      //   時間でもないときだけ。自動の読み込みは、オーナーのままの人だけが始める
       // - 停止中は読み込んだプレイリストの先頭 (シャッフル時はランダム) から再生
       // - 既に再生中・一時停止中の場合は読み込むのみ
       // - 一覧の「＋」から足したときは、停止中でも読み込むのみ (#335)
@@ -606,7 +618,10 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // ただし Queue に曲がある間は Forward() が Queue を優先し、
       // Controller.PlayTrack(object[]) はプレイリストの中の場所を消すため、
       // Queue 消化後にプレイリストへは自動復帰しない (上流と同じ挙動)。
-      bool mayStart = _feedbackUi == null || _isRefresh ? _controller.CanAutoStart : _controller.IsIdle;
+      bool mayStart;
+      if (_feedbackUi == null) mayStart = _controller.OwnsPlayback && _controller.CanAutoStart;
+      else if (_isRefresh) mayStart = _controller.CanAutoStart;
+      else mayStart = _controller.IsIdle;
       if (_playWhenStopped && mayStart)
       {
         if (_controller.ShufflePlay) _controller.PlayRandomTrack(slot.Playlist);

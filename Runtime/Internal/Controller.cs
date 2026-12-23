@@ -131,8 +131,9 @@ namespace Yamadev.YamaStream
     // retry after an error, is waited for.
     public bool IsIdle => Stopped && !IsStarting && !RetryWaiting;
     // Whether something may start by itself. What this player has stopped,
-    // or cannot load, may be playing for everyone else.
-    public bool CanAutoStart => _isLocal ? IsIdle : SyncedState == PlayerState.Idle;
+    // or cannot load, may be playing for everyone else, and between two tracks
+    // the next one is on its way.
+    public bool CanAutoStart => !_autoForward && (_isLocal ? IsIdle : SyncedState == PlayerState.Idle);
     public bool Paused => ActiveHandler.IsPaused;
     public bool Stopped => ActiveHandler.IsStopped;
     public bool IsPlaying => ActiveHandler.IsPlaying;
@@ -187,15 +188,20 @@ namespace Yamadev.YamaStream
         }
         return _handler;
       }
-      private set
-      {
-        SetUseFallback(false);
-        _handler = value;
-        _handlerIndex = Array.IndexOf(_videoPlayerHandlers, value);
-        Share();
-        NotifyPlayerHandlerChanged();
-        PrintLog($"Player handler changed to {_handler.Type.GetString()}.");
-      }
+#if !COMPILER_UDONSHARP
+      [Obsolete("Handler への代入はなくなりました。SetPlayerType(VideoPlayerType.…) を呼んでください。 / Handler can no longer be assigned. Call SetPlayerType(VideoPlayerType.…) instead.", true)]
+      set { }
+#endif
+    }
+
+    private void SetHandler(PlayerHandler handler)
+    {
+      SetUseFallback(false);
+      _handler = handler;
+      _handlerIndex = Array.IndexOf(_videoPlayerHandlers, handler);
+      Share();
+      NotifyPlayerHandlerChanged();
+      PrintLog($"Player handler changed to {_handler.Type.GetString()}.");
     }
 
     public bool HandlerFromTrack => _handlerFromTrack;
@@ -320,7 +326,7 @@ namespace Yamadev.YamaStream
       if (next == _handler) return true;
 
       StopLocal();
-      Handler = next;
+      SetHandler(next);
       return true;
     }
 
@@ -383,17 +389,31 @@ namespace Yamadev.YamaStream
     // own video failed.
     public void Stop()
     {
-      _autoForward = false;
       _reloading = false;
       // A reload asked for before the stop, still waiting for its time, would
       // start the video again.
       _reloadRequestedAt = 0f;
-      if (Stopped && !IsError && !RetryWaiting && SyncedState == PlayerState.Idle) return;
+      if (Stopped && !IsError && !RetryWaiting && !_autoForward && SyncedState == PlayerState.Idle) return;
       TakeOwnership();
-      _syncedState = (byte)PlayerState.Idle;
-      ClearPlaylistIndexes();
+      _autoForward = false;
+      SetPlaylistPlace(-1, -1);
       StopAndReport();
     }
+
+#if !COMPILER_UDONSHARP
+    // Calls of 1.5.0 that are gone, here only so that a script that still has
+    // one is told in Unity's console what to write instead, as are the setters
+    // of Handler and Track. They are errors, and in no world: U# does not see
+    // them.
+    [Obsolete("Play の引数はなくなりました。Play() と書いてください。 / Play no longer takes an argument. Write Play().", true)]
+    public void Play(bool force) { }
+    [Obsolete("Pause の引数はなくなりました。Pause() と書いてください。 / Pause no longer takes an argument. Write Pause().", true)]
+    public void Pause(bool force) { }
+    [Obsolete("Stop の引数はなくなりました。Stop() と書いてください。 / Stop no longer takes an argument. Write Stop().", true)]
+    public void Stop(bool force) { }
+    [Obsolete("ClearPlaylistIndexes はなくなりました。この行を消してください。再生中の曲のプレイリストの中の場所は、KawaPlayer が片付けます。 / ClearPlaylistIndexes is gone. Remove this line: KawaPlayer clears the place in the playlist itself.", true)]
+    public void ClearPlaylistIndexes() { }
+#endif
 
     // A player stopped already, by an error or because a retry has yet to
     // load on it, does not report the stop. It is shared and shown all the
@@ -408,7 +428,6 @@ namespace Yamadev.YamaStream
 
     private void StopLocal()
     {
-      _autoForward = false;
       _startRequested = false;
       ActiveHandler.Stop();
     }
@@ -491,14 +510,15 @@ namespace Yamadev.YamaStream
     private void ReloadNow()
     {
       _errorRetryCount = 0;
-      if (string.IsNullOrEmpty(TrackUtils.GetUrl(Track).Get())) return;
+      var track = TrackToLoadAgain;
+      if (string.IsNullOrEmpty(TrackUtils.GetUrl(track).Get())) return;
 
       // Marked as a reload before anything stops: the fallback player reports
       // a stop, which otherwise reads as the owner stopping the video,
       // clearing the track and the shared time.
       _reloading = true;
       SetUseFallback(false);
-      LoadTrackLocal(Track, true);
+      LoadTrackLocal(track, true);
     }
 
     // Each setting that everyone shares has two ways in. The public one is the
@@ -545,7 +565,8 @@ namespace Yamadev.YamaStream
       get => _speed;
       set
       {
-        if (_speed == value) return;
+        // Not while the start is waited for: on AVPro it reloads the video.
+        if (_speed == value || IsStarting) return;
         TakeOwnership();
         CloseSyncedVideoTime();
         SyncedSpeed = value;
@@ -691,15 +712,20 @@ namespace Yamadev.YamaStream
         }
         return _track;
       }
-      private set
+#if !COMPILER_UDONSHARP
+      [Obsolete("Track への代入はなくなりました。曲を流すには PlayTrack(track) を呼んでください。 / Track can no longer be assigned. Call PlayTrack(track) to play a track.", true)]
+      set { }
+#endif
+    }
+
+    private void SetTrack(object[] track)
+    {
+      _track = track;
+      int len = _listeners.Length;
+      for (int i = 0; i < len; i++)
       {
-        _track = value;
-        int len = _listeners.Length;
-        for (int i = 0; i < len; i++)
-        {
-          var listener = _listeners[i];
-          if (Utilities.IsValid(listener)) listener.AfterTrackUpdated();
-        }
+        var listener = _listeners[i];
+        if (Utilities.IsValid(listener)) listener.AfterTrackUpdated();
       }
     }
 
@@ -718,13 +744,14 @@ namespace Yamadev.YamaStream
         return;
       }
 
+      // The caller may go on to use its array for something else.
+      track = TrackUtils.Copy(track);
       TakeOwnership();
       // The track that everyone had ends here and goes into the history, also
       // when this player's own video of it had failed.
       Stop();
 
-      _activePlaylistIndex = playlistIndex;
-      _playingTrackIndex = trackIndex;
+      SetPlaylistPlace(playlistIndex, trackIndex);
       // Only a switch counts: a track on the player chosen leaves it chosen.
       if (_videoPlayerHandlers[index] != Handler) SetHandlerFromTrack(true);
       SwitchToHandlerIndex(index);
@@ -751,14 +778,14 @@ namespace Yamadev.YamaStream
     private void LoadTrackLocal(object[] track, bool isReload)
     {
       _reloading = isReload;
-      StopLocal();
+      if (!Stopped) StopLocal();
 
       if (!isReload)
       {
         SetUseFallback(false);
         _errorRetryCount = 0;
-        Track = track;
       }
+      if (!isReload || string.IsNullOrEmpty(TrackUtils.GetUrl(Track).Get())) SetTrack(track);
       MarkLoadStarted();
       ActiveHandler.LoadTrack(track);
 

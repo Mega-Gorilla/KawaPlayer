@@ -14,24 +14,36 @@ namespace Yamadev.YamaStream
     [SerializeField, UdonSynced, FieldChangeCallback(nameof(SyncedShuffle))] private bool _shuffle = false;
     [UdonSynced] private int _activePlaylistIndex = -1;
     [UdonSynced] private int _playingTrackIndex = -1;
-    private bool _autoForward = false;
+    // Which playlist the track was chosen from, where the index names only a
+    // slot that another playlist can take (Playlist.Key).
+    [UdonSynced] private string _activePlaylistKey = string.Empty;
+    // The video ended, and the next track starts after the interval. Synced,
+    // so that a new owner goes on with it and nothing starts by itself
+    // meanwhile.
+    [UdonSynced] private bool _autoForward = false;
 
     public Playlist[] Playlists => _playlists;
 
     public int PlaylistCount => _playlists.Length;
 
+    // The playlist the track was chosen from, or null when there is none any
+    // more: it was removed, or another took its slot. The video goes on, but
+    // has no place in the new one, even where the same video stands in both.
+    // A track of a new playlist can arrive before the playlist itself: its
+    // place counts once that is there.
     public Playlist ActivePlaylist
     {
       get
       {
         if (_activePlaylistIndex < 0 || _activePlaylistIndex >= PlaylistCount) return null;
-        return _playlists[_activePlaylistIndex];
+        var playlist = _playlists[_activePlaylistIndex];
+        return playlist.Key == _activePlaylistKey ? playlist : null;
       }
     }
 
-    public int ActivePlaylistIndex => _activePlaylistIndex;
+    public int ActivePlaylistIndex => Utilities.IsValid(ActivePlaylist) ? _activePlaylistIndex : -1;
 
-    public int PlayingTrackIndex => _playingTrackIndex;
+    public int PlayingTrackIndex => Utilities.IsValid(ActivePlaylist) ? _playingTrackIndex : -1;
 
     public QueueList Queue => _queue;
 
@@ -64,25 +76,11 @@ namespace Yamadev.YamaStream
       }
     }
 
-    private void ClearPlaylistIndexes()
+    private void SetPlaylistPlace(int playlistIndex, int trackIndex)
     {
-      _activePlaylistIndex = -1;
-      _playingTrackIndex = -1;
-    }
-
-    // A playlist was emptied, or another took its place, by whomever: the
-    // video goes on, but its place in the list is gone, and the list there now
-    // is not the one to go on with. Everyone forgets the place, so that
-    // whoever is or becomes the owner shares none; nobody has to take the
-    // owner's place for it. A track of the new list can be shared before the
-    // list itself arrives: that place stays.
-    public void LeavePlaylist(Playlist playlist)
-    {
-      if (ActivePlaylist != playlist) return;
-      string playing = _isLocal ? TrackUtils.GetUrl(Track).Get() : SharedUrl;
-      if (!string.IsNullOrEmpty(playing) && TrackUtils.GetUrl(playlist.GetTrack(_playingTrackIndex)).Get() == playing) return;
-      ClearPlaylistIndexes();
-      Share();
+      _activePlaylistIndex = playlistIndex;
+      _playingTrackIndex = trackIndex;
+      _activePlaylistKey = playlistIndex < 0 ? string.Empty : _playlists[playlistIndex].Key;
     }
 
     private void ReadPlaylists()
@@ -163,10 +161,18 @@ namespace Yamadev.YamaStream
       PlayTrack(playlist, index);
     }
 
-    // Someone else may have become the owner since the video ended.
+    private void WaitForAutoForward()
+    {
+      SendCustomEventDelayedSeconds(nameof(AutoForward), _forwardInterval);
+    }
+
+    // Someone else may have become the owner since the video ended: the wait
+    // is theirs then (OnOwnershipTransferred).
     public void AutoForward()
     {
       if (!_autoForward || !OwnsPlayback) return;
+      _autoForward = false;
+      Share();
       Forward();
     }
 

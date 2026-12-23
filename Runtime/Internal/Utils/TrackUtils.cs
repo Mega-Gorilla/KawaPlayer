@@ -21,6 +21,11 @@ namespace Yamadev.YamaStream
       return new object[] { (int)player, title, url, bytes };
     }
 
+    public static object[] Copy(object[] track)
+    {
+      return NewTrackWithExtension(GetPlayerType(track), GetTitle(track), GetUrl(track), GetExtension(track));
+    }
+
     public static object[] CreateEmptyTrack()
     {
       return new object[] { 0, string.Empty, VRCUrl.Empty };

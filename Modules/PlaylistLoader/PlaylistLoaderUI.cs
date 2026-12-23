@@ -414,6 +414,11 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
         ShowError(ui, "errorIdentityChanged");
         return;
       }
+      if (resultCode == PlaylistLoader.LoadResultRefreshGone)
+      {
+        ShowError(ui, "errorRefreshGone");
+        return;
+      }
       ShowError(ui, "errorInvalidResponse");
     }
 

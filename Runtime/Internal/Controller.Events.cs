@@ -6,13 +6,9 @@ namespace Yamadev.YamaStream
 {
   public partial class Controller
   {
-    // A load following an existing clock must not publish a new one
-    // when Play calls back synchronously.
-    private bool _playingOnReady;
-
     public override void AfterVideoPlayed()
     {
-      if (SharesPlayback && !_reloading && !_playingOnReady && !IsStarting)
+      if (SharesPlayback && !_reloading && !_followingShared && !IsStarting)
       {
         UpdateSyncedVideoTime(VideoTime);
         RequestSerialization();
@@ -29,7 +25,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPaused()
     {
-      if (SharesPlayback && !_reloading && !IsStarting)
+      if (SharesPlayback && !_reloading && !_followingShared && !IsStarting)
       {
         UpdateSyncedVideoTime(VideoTime);
         RequestSerialization();
@@ -57,10 +53,15 @@ namespace Yamadev.YamaStream
         // took over from.
         if (Handler.IsError) Handler.Stop();
 
-        // Shared, like the track, so it is the owner's to clear.
-        if (OwnsPlayback) _repeat = 0;
+        // Shared, like the track, so they are the owner's to clear, also when
+        // a script stopped the video player itself.
+        if (OwnsPlayback)
+        {
+          _syncedState = (byte)PlayerState.Idle;
+          _repeat = 0;
+        }
         if (SharesPlayback) EndSharedTrack();
-        Track = TrackUtils.CreateEmptyTrack();
+        SetTrack(TrackUtils.CreateEmptyTrack());
       }
 
       int len = _listeners.Length;
@@ -88,9 +89,7 @@ namespace Yamadev.YamaStream
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
       _lastCheckedVideoTime = -1f;
-      _playingOnReady = true;
       ApplySyncedState();
-      _playingOnReady = false;
       CheckRepeat();
 
       // A late joiner or reload follows the established clock exactly.
@@ -134,6 +133,16 @@ namespace Yamadev.YamaStream
       }
       _errorRetryCount = 0;
 
+      // Someone paused between this player's Play and its start, and on Unity
+      // Video Player a pause given before the start does not hold. The start
+      // is told once it plays on.
+      if (SyncedState == PlayerState.Paused && IsPlaying)
+      {
+        ApplySyncedState();
+        EnsureVideoTime(true);
+        return;
+      }
+
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
@@ -169,13 +178,12 @@ namespace Yamadev.YamaStream
         if (_forwardInterval >= 0)
         {
           _autoForward = true;
-          SendCustomEventDelayedSeconds(nameof(AutoForward), _forwardInterval);
+          WaitForAutoForward();
         }
         else
         {
-          ClearPlaylistIndexes();
+          SetPlaylistPlace(-1, -1);
         }
-        _syncedState = (byte)PlayerState.Idle;
         ActiveHandler.Stop();
       }
 
@@ -229,7 +237,7 @@ namespace Yamadev.YamaStream
           // The other player may not take the URL (Unity plays no rtmp):
           // that retry then stays on the track's own.
           if (_useFallbackAfterErrors > 0 && _errorRetryCount == _useFallbackAfterErrors - 1
-            && Utilities.IsValid(Handler.FallbackHandler) && Handler.FallbackHandler.IsValidTrack(Track))
+            && Utilities.IsValid(Handler.FallbackHandler) && Handler.FallbackHandler.IsValidTrack(TrackToLoadAgain))
           {
             SetUseFallback(true);
             PrintLog($"Switching to fallback handler: {Handler.FallbackHandler.Type.GetString()}");
@@ -267,7 +275,7 @@ namespace Yamadev.YamaStream
       if (IsPlaying && !IsStarting) return;
 
       MarkLoadStarted();
-      ActiveHandler.LoadTrack(Track);
+      ActiveHandler.LoadTrack(TrackToLoadAgain);
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
@@ -301,6 +309,7 @@ namespace Yamadev.YamaStream
           ActiveHandler.Pause();
         }
       }
+      if (_autoForward && Networking.IsOwner(gameObject)) WaitForAutoForward();
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
@@ -313,16 +322,17 @@ namespace Yamadev.YamaStream
     {
       if (!IsStarting || !Networking.IsOwner(gameObject)) return;
       if (RetryWaiting) return;
-      if (!IsError)
+      if (IsError)
       {
-        ApplySyncedState();
-        return;
+        // Its video had failed while the start was still someone else's to
+        // give. Told once more, now that all have stopped, the listeners stop
+        // too, and the error stays on the screen.
+        EndFailedStart();
+        NotifyError(GetVideoError(0));
       }
-      // Its video had failed while the start was still someone else's to give.
-      // Told once more, now that all have stopped, the listeners stop too, and
-      // the error stays on the screen.
-      EndFailedStart();
-      NotifyError(GetVideoError(0));
+      // Stopped here alone, by a script that stopped the video player itself.
+      else if (Stopped) RequestReload();
+      else ApplySyncedState();
     }
   }
 }

@@ -221,6 +221,7 @@ public partial class Controller
     [SerializeField] Playlist[] _playlists;           // ビルド時注入
     [UdonSynced] int _activePlaylistIndex = -1;       // 再生中のプレイリスト
     [UdonSynced] int _playingTrackIndex = -1;         // 再生中のトラック番号
+    [UdonSynced] string _activePlaylistKey = "";      // 選んだときのプレイリストの識別 (Playlist.Key)
 
     // 動的リスト
     [SerializeField] QueueList _queue;
@@ -231,7 +232,7 @@ public partial class Controller
 
     // 自動進行
     [SerializeField] float _forwardInterval = 0;      // 0秒 = 即時進行
-    bool _autoForward;
+    [UdonSynced] bool _autoForward;                   // 次の曲までの待ち時間のあいだ
 }
 ```
 
@@ -268,9 +269,12 @@ Controller.PlayTrack(Playlist playlist, int index)
     │
     ├── TakeOwnership() → Stop()（今の曲を終え、履歴に入れる）
     │
-    ├── _activePlaylistIndex = Array.IndexOf(_playlists, playlist)
-    ├── _playingTrackIndex = index
-    │   └── この2つが UdonSynced → 全クライアントに同期
+    ├── SetPlaylistPlace(...)
+    │   ├── _activePlaylistIndex = Array.IndexOf(_playlists, playlist)
+    │   ├── _playingTrackIndex = index
+    │   ├── _activePlaylistKey = playlist.Key
+    │   └── この3つが UdonSynced → 全クライアントに同期
+    │       (識別が枠の今のプレイリストと違えば、場所はないと扱う)
     │
     ├── _syncedState = Starting（時刻を合わせる動画。オーナーの再生が始まったら Playing）
     │   └── 画像とローカルモードは Playing
@@ -292,7 +296,7 @@ Controller.PlayQueueTrack(int index)          (Controller.Playlist.cs:86-94、#3
     │                                        キューの行を押したときは UIController.PressPlaylistTrack() からその行の番号で
     ├── track = _queue.GetTrack(index)
     ├── PlayTrack(track)                    再生開始
-    │   └── ClearPlaylistIndexes()          プレイリストインデックスクリア
+    │   └── SetPlaylistPlace(-1, -1)        プレイリストの中の場所をなくす
     │
     └── _queue.RemoveTrack(index)           キューから削除
         └── RequestSerialization()          他クライアントに同期
@@ -414,12 +418,14 @@ OnVideoEnd() → AfterVideoEnded()
     │   └── SendCustomEventDelayedSeconds("AutoForward", _forwardInterval)
     │
     └── _forwardInterval < 0:
-        └── ClearPlaylistIndexes() (自動進行無効)
+        └── SetPlaylistPlace(-1, -1) (自動進行無効)
 
 AutoForward()                                (Controller.Playlist.cs:151-155)
     │
     ├── _autoForward == false → return (キャンセル済み)
-    ├── オーナーでない → return (待つあいだに替わった)
+    ├── オーナーでない → return (待つあいだに替わった。新しいオーナーが
+    │                          OnOwnershipTransferred から予約し直す)
+    ├── _autoForward = false
     └── Forward()
 ```
 
@@ -499,6 +505,8 @@ public int GetRandomIndex(int trackCount, int exclude = -1)
 Controller (BehaviourSyncMode.Manual):
     [UdonSynced] int _activePlaylistIndex    // どのプレイリストか
     [UdonSynced] int _playingTrackIndex      // 何番目のトラックか
+    [UdonSynced] string _activePlaylistKey   // 選んだときのプレイリストの識別
+    [UdonSynced] bool _autoForward           // 次の曲までの待ち時間のあいだ
     [UdonSynced] bool _shuffle               // シャッフルモード
     [UdonSynced] VRCUrl _url                 // 再生中URL
     [UdonSynced] string _title               // トラックタイトル

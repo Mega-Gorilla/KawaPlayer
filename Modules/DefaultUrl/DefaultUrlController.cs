@@ -35,7 +35,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     // VHub playlist, a slot is free, the same playlist is already held and is
     // refreshed in place, or nothing would load because the player is busy.
     // The same conditions TryAutoPlay loads under, apart from who runs it:
-    // the load happens on the master, but the question belongs to whoever is
+    // the load happens on the owner, but the question belongs to whoever is
     // saving. The slots and player state it reads are synced; IsLoading is
     // not -- see below.
     public DynamicPlaylist GetSlotReplacedBySaving(VRCUrl url)
@@ -45,10 +45,10 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       if (!_controller.CanAutoStart) return null;
       if (!_playlistLoader.IsOwnPlaylistUrl(url.Get())) return null;
       // IsLoading is this player's own download. It says the save loads
-      // nothing only where the load would run: on the master, or on every
+      // nothing only where the load would run: on the owner, or on every
       // player when the player is local. Anyone else asks anyway, since
-      // their own download says nothing about the master's.
-      if (_playlistLoader.IsLoading && (Networking.IsMaster || _controller.IsLocal)) return null;
+      // their own download says nothing about the owner's.
+      if (_playlistLoader.IsLoading && _controller.OwnsPlayback) return null;
       return _playlistLoader.GetSlotToBeReplaced(_playlistLoader.GetExpectedKey(url));
     }
 
@@ -72,7 +72,9 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     private void TryAutoPlay()
     {
       if (_controller == null) return;
-      if (!Networking.IsMaster && !_controller.IsLocal) return;
+      // The owner starts it, whoever saved it, so that nobody's place is taken
+      // for what starts by itself.
+      if (!_controller.OwnsPlayback) return;
 
       if (!Utilities.IsValid(_defaultUrl)) return;
       if (string.IsNullOrEmpty(_defaultUrl.Get())) return;

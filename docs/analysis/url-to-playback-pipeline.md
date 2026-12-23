@@ -146,9 +146,10 @@ Controller.PlayTrack(track)                  (Controller.cs:332-352)
     ├── TakeOwnership() — オーナーになる（ローカルモードでは何もしない）
     ├── Stop() — 今の曲を終え、履歴に入れる
     │
-    ├── ClearPlaylistIndexes()
+    ├── SetPlaylistPlace(-1, -1)
     │   └── _activePlaylistIndex = -1
     │       _playingTrackIndex = -1
+    │       _activePlaylistKey = ""
     │
     ├── _syncedState = PlayerState.Starting（画像とローカルモードは Playing）
     │
@@ -161,7 +162,6 @@ Controller.PlayTrack(track)                  (Controller.cs:332-352)
 // Controller.cs:354-379
 LoadTrack(track, isReload = false)
     │
-    ├── _autoForward = false               自動次トラック無効化
     ├── Handler.Stop()                     現在のハンドラーを停止
     │
     ├── SetPlayerType(trackPlayerType)     ハンドラー切替
@@ -354,6 +354,8 @@ private void Update()
 [UdonSynced] long _networkDataTimeTicks;  // ネットワーク基準時刻
 [UdonSynced] int _activePlaylistIndex;    // アクティブプレイリスト
 [UdonSynced] int _playingTrackIndex;      // 再生中トラック番号
+[UdonSynced] string _activePlaylistKey;   // 選んだときのプレイリストの識別
+[UdonSynced] bool _autoForward;           // 次の曲までの待ち時間のあいだ
 [UdonSynced] bool _shuffle;               // シャッフルフラグ
 ```
 
@@ -486,7 +488,7 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs:131-155)
     │   │           └── プレイリスト内 → 次のトラック (循環)
     │   │
     │   └── _forwardInterval < 0:
-    │       └── ClearPlaylistIndexes() (自動進行なし)
+    │       └── SetPlaylistPlace(-1, -1) (自動進行なし)
     │
     ├── _syncedState = Idle
     ├── Handler.Stop()

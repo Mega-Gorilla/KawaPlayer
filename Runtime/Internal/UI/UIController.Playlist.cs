@@ -480,7 +480,7 @@ namespace Yamadev.YamaStream.UI
       // Deleting the playlist that is playing leaves the current video
       // alone: stopping someone else playback as a side effect of a list
       // edit would be worse than the list going away. Its place in the
-      // list is dropped (Controller.LeavePlaylist), so playback simply does
+      // list is gone (Controller.ActivePlaylist), so playback simply does
       // not advance when the video ends.
       //
       // Clear() raises AfterPlaylistsUpdated on every listener, on every
