@@ -26,9 +26,7 @@ namespace Yamadev.YamaStream
     [UdonSynced] private int _syncedServerTimeMs = 0;
     // Which selection of a track this is; only compared for being the same.
     [UdonSynced] private int _trackVersion = 0;
-    // The track last taken from what is shared, or shared from here. Not what
-    // plays here: a player may have stopped that, which stays stopped until
-    // the next track.
+    // The track last taken from what is shared, or shared from here.
     private int _appliedTrackVersion = 0;
     private string _appliedUrl = string.Empty;
     private int _appliedHandlerIndex = 0;
@@ -96,11 +94,12 @@ namespace Yamadev.YamaStream
       _syncedServerTimeMs = SharedClockNow();
     }
 
-    // Before the speed changes: the time shared so far ran at the old one. An
-    // owner whose own video is still loading, or failed, has no place to
-    // read, and moves the shared time on instead.
+    // Before the speed changes, or a pause: the time shared so far ran at the
+    // old speed. An owner whose own video is still loading, or failed, has no
+    // place to read, and moves the shared time on instead.
     private void CloseSyncedVideoTime()
     {
+      if (!SharesPlayback) return;
       if (CanControl)
       {
         UpdateSyncedVideoTime(VideoTime);
@@ -199,13 +198,27 @@ namespace Yamadev.YamaStream
 
     private bool HasSharedTrack => !string.IsNullOrEmpty(SharedUrl);
 
-    private bool IsSharedTrackHere => TrackUtils.GetUrl(Track).Get() == SharedUrl;
+    // The history gets the track that everyone had, made from what is shared:
+    // this player's own copy may be gone, as after an error.
+    private void EndSharedTrack()
+    {
+      if (HasSharedTrack && Utilities.IsValid(_history))
+      {
+        UpdateSharedTitle();
+        _history.AddTrack(BuildSyncedTrack(SyncedHandlerIndex()));
+      }
+      ShareTrack(TrackUtils.CreateEmptyTrack());
+      ResetSyncedVideoTime();
+      RequestSerialization();
+    }
 
     // A title can be found after its track was shared.
-    public override void OnPreSerialization()
+    private void UpdateSharedTitle()
     {
-      if (HasSharedTrack && IsSharedTrackHere) _title = TrackUtils.GetTitle(Track);
+      if (TrackUtils.GetUrl(Track).Get() == SharedUrl) _title = TrackUtils.GetTitle(Track);
     }
+
+    public override void OnPreSerialization() => UpdateSharedTitle();
 
     // The player the owner shares, or the one in use when the shared index
     // is not one of ours.

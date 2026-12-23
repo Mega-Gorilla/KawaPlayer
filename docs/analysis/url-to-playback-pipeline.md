@@ -133,8 +133,6 @@ PlayUrlInternal(playerType, url)             (UIController.cs:368-378)
     │   └── リスナーにキャンセル機会を提供 (PermissionManagement等)
     │       └── キャンセルされた場合 → UpdateUI(), return
     │
-    ├── _controller.TakeOwnership()          オーナーシップ取得
-    │
     └── _controller.PlayTrack(
     │       TrackUtils.NewTrack(playerType, "", url)
     │   )
@@ -145,14 +143,14 @@ Controller.PlayTrack(track)                  (Controller.cs:332-352)
     ├── URL バリデーション: url.IsValidUrl()
     │   └── 無効 → PrintError(), return
     │
-    ├── 再生中かつオーナーの場合:
-    │   └── Stop() — 現在の再生を停止
+    ├── TakeOwnership() — オーナーになる（ローカルモードでは何もしない）
+    ├── Stop() — 今の曲を終え、履歴に入れる
     │
     ├── ClearPlaylistIndexes()
     │   └── _activePlaylistIndex = -1
     │       _playingTrackIndex = -1
     │
-    ├── _syncedState = PlayerState.Playing
+    ├── _syncedState = PlayerState.Starting（画像とローカルモードは Playing）
     │
     └── LoadTrack(track)
 ```
@@ -532,7 +530,6 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs:131-155)
             ├── InvokeBeforeEvent("BeforeUserPlayTrack")
             │   └── キャンセル可能 (権限チェック等)
             │
-            ├── TakeOwnership()
             └── PlayTrack(NewTrack(type, "", url))
                     │
 [Phase 3] ロード開始

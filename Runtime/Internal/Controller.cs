@@ -25,9 +25,9 @@ namespace Yamadev.YamaStream
     [SerializeField] private string _timeFormat = @"hh\:mm\:ss";
     [SerializeField] private bool _isLocal;
     [SerializeField, Range(0, 10)] private int _maxErrorRetry = 5;
-    [SerializeField, UdonSynced, FieldChangeCallback(nameof(Loop))] private bool _loop;
-    [UdonSynced, FieldChangeCallback(nameof(Speed))] private float _speed = 1f;
-    [UdonSynced, FieldChangeCallback(nameof(Repeat))] private ulong _repeat;
+    [SerializeField, UdonSynced, FieldChangeCallback(nameof(SyncedLoop))] private bool _loop;
+    [UdonSynced, FieldChangeCallback(nameof(SyncedSpeed))] private float _speed = 1f;
+    [UdonSynced, FieldChangeCallback(nameof(SyncedRepeat))] private ulong _repeat;
     [UdonSynced] private byte _syncedState;
     [UdonSynced] private int _handlerIndex;
     [UdonSynced] private string _title = string.Empty;
@@ -94,6 +94,27 @@ namespace Yamadev.YamaStream
       if (Time.time - _lastSync <= SYNC_INTERVAL) return;
       if (IsPlaying) CheckVideoTime();
       else _lastSync = Time.time;
+    }
+
+    // Whoever plays, stops, seeks or changes a setting that everyone shares
+    // becomes the owner first, whether from a UI or from a script: only the
+    // owner's changes are sent, and one made by anyone else would stay on
+    // their own screen, and go out later as if it were everyone's. What the
+    // player does by itself is left to the owner. A local player shares
+    // nothing, so nothing is taken.
+    public override void TakeOwnership()
+    {
+      if (!_isLocal) base.TakeOwnership();
+    }
+
+    // Whether this player's playback is the one that counts: the owner's, or
+    // a local player's own.
+    public bool OwnsPlayback => _isLocal || Networking.IsOwner(gameObject);
+    private bool SharesPlayback => !_isLocal && Networking.IsOwner(gameObject);
+
+    private void Share()
+    {
+      if (SharesPlayback) RequestSerialization();
     }
 
     public string Version => _version;
@@ -166,12 +187,12 @@ namespace Yamadev.YamaStream
         }
         return _handler;
       }
-      set
+      private set
       {
         SetUseFallback(false);
         _handler = value;
         _handlerIndex = Array.IndexOf(_videoPlayerHandlers, value);
-        if (Networking.IsOwner(gameObject) && !_isLocal) RequestSerialization();
+        Share();
         NotifyPlayerHandlerChanged();
         PrintLog($"Player handler changed to {_handler.Type.GetString()}.");
       }
@@ -242,44 +263,35 @@ namespace Yamadev.YamaStream
       set => _allowAutoSwitchHandler = value;
     }
 
-    // Both choose the player rather than switch to it for a track: it stays
-    // for the URLs entered next, even when a track had switched to it
-    // already.
     public void SetPlayerType(VideoPlayerType playerType)
     {
-      if (Utilities.IsValid(Handler) && Handler.Type == playerType)
-      {
-        KeepHandler();
-        return;
-      }
-      Stop();
-      SwitchToChosenHandler(FindHandlerIndexByType(playerType));
+      if (Handler.Type == playerType) SetPlayerHandler(Array.IndexOf(_videoPlayerHandlers, Handler));
+      else SetPlayerHandler(FindHandlerIndexByType(playerType));
     }
 
+    // Chooses the player rather than switches to it for a track: it stays for
+    // the URLs entered next, even when a track had switched to it already.
+    // The listeners told of a switch see it as chosen.
     public void SetPlayerHandler(int index)
     {
-      if (index >= 0 && index < _videoPlayerHandlers.Length && _videoPlayerHandlers[index] == Handler)
+      if (!IsValidHandlerIndex(index))
       {
-        KeepHandler();
+        PrintError($"Cannot switch handler: invalid handler index {index}.");
         return;
       }
-      Stop();
-      SwitchToChosenHandler(index);
-    }
+      bool inUse = _videoPlayerHandlers[index] == Handler;
+      if (inUse && !_handlerFromTrack) return;
 
-    private void KeepHandler()
-    {
-      if (!_handlerFromTrack) return;
+      TakeOwnership();
+      if (!inUse) Stop();
       SetHandlerFromTrack(false);
-      if (Networking.IsOwner(gameObject) && !_isLocal) RequestSerialization();
+      if (!inUse)
+      {
+        SwitchToHandlerIndex(index);
+        return;
+      }
+      Share();
       NotifyPlayerHandlerChanged();
-    }
-
-    // Cleared before switching, so the listeners told of the switch see it.
-    private void SwitchToChosenHandler(int index)
-    {
-      if (IsValidHandlerIndex(index)) SetHandlerFromTrack(false);
-      SwitchToHandlerIndex(index);
     }
 
     // The applied copy follows every change made here, so OnDeserialization
@@ -347,34 +359,39 @@ namespace Yamadev.YamaStream
       return -1;
     }
 
-    public void Play(bool force = false)
+    public void Play()
     {
-      if (IsStarting || IsLoading || ((Stopped || IsPlaying) && !force)) return;
+      if (!CanControl || IsPlaying) return;
+      TakeOwnership();
       _syncedState = (byte)PlayerState.Playing;
       ActiveHandler.Play();
     }
 
-    public void Pause(bool force = false)
+    // Pauses for everyone also when this player's own video failed or is still
+    // loading: slide mode, which pauses, can be switched on then as well.
+    public void Pause()
     {
-      if (IsStarting || IsLoading || ((Stopped || Paused) && !force)) return;
+      if (IsStarting || SyncedState == PlayerState.Idle || (SyncedState == PlayerState.Paused && !IsPlaying)) return;
+      TakeOwnership();
+      CloseSyncedVideoTime();
       _syncedState = (byte)PlayerState.Paused;
       ActiveHandler.Pause();
+      Share();
     }
 
-    public void Stop(bool force = false)
+    // Stops for everyone, also what plays for the others when this player's
+    // own video failed.
+    public void Stop()
     {
       _autoForward = false;
       _reloading = false;
-      bool share = _isLocal || Networking.IsOwner(gameObject);
-      if (Stopped && !IsError && !RetryWaiting && (!share || SyncedState == PlayerState.Idle) && !force) return;
-      // A player who stops without taking the owner's place stops only what
-      // plays here. What is shared stays as it came, or it would go out as
-      // stopped when they later take that place for something else.
-      if (share || !HasSharedTrack)
-      {
-        _syncedState = (byte)PlayerState.Idle;
-        ClearPlaylistIndexes();
-      }
+      // A reload asked for before the stop, still waiting for its time, would
+      // start the video again.
+      _reloadRequestedAt = 0f;
+      if (Stopped && !IsError && !RetryWaiting && SyncedState == PlayerState.Idle) return;
+      TakeOwnership();
+      _syncedState = (byte)PlayerState.Idle;
+      ClearPlaylistIndexes();
       StopAndReport();
     }
 
@@ -435,7 +452,7 @@ namespace Yamadev.YamaStream
 
     // Asks for a reload. It runs once this Controller's last load is 5.1 s
     // old, as VRChat turns away a second load within 5 s, and requests made
-    // while it waits make one reload, of whatever is shared when it runs.
+    // while it waits make one reload, of the track there is when it runs.
     private void RequestReload()
     {
       _reloadRequestedAt = Time.time;
@@ -469,29 +486,38 @@ namespace Yamadev.YamaStream
       ReloadNow();
     }
 
-    // Reloads the track that is shared, on the player it is shared for,
-    // whatever this player had here. A local player reloads its own. A reload
-    // never changes what is shared.
+    // Reloads this player's video on the track's own player. A reload never
+    // changes what is shared.
     private void ReloadNow()
     {
       _errorRetryCount = 0;
+      if (string.IsNullOrEmpty(TrackUtils.GetUrl(Track).Get())) return;
 
-      if (!_isLocal && !HasSharedTrack) return;
-      int handlerIndex = _isLocal ? Array.IndexOf(_videoPlayerHandlers, Handler) : SyncedHandlerIndex();
-      if (!_isLocal && !IsSharedTrackHere) Track = BuildSyncedTrack(handlerIndex);
-      object[] track = Track;
-      if (string.IsNullOrEmpty(TrackUtils.GetUrl(track).Get())) return;
-
-      // Marked as a reload before anything stops: the fallback player, or the
-      // one switched from, reports a stop, which otherwise reads as the owner
-      // stopping the video, clearing the track and the shared time.
+      // Marked as a reload before anything stops: the fallback player reports
+      // a stop, which otherwise reads as the owner stopping the video,
+      // clearing the track and the shared time.
       _reloading = true;
       SetUseFallback(false);
-      if (IsValidHandlerIndex(handlerIndex) && _videoPlayerHandlers[handlerIndex] != Handler) SwitchToHandlerIndex(handlerIndex);
-      LoadTrackLocal(track, true);
+      LoadTrackLocal(Track, true);
     }
 
+    // Each setting that everyone shares has two ways in. The public one is the
+    // operation: it takes the owner's place, and sends. The Synced one is what
+    // follows from the value on every client, and also runs when the value
+    // comes in, so it must take nothing.
     public bool Loop
+    {
+      get => _loop;
+      set
+      {
+        if (_loop == value) return;
+        TakeOwnership();
+        SyncedLoop = value;
+        Share();
+      }
+    }
+
+    private bool SyncedLoop
     {
       get => _loop;
       set
@@ -504,7 +530,6 @@ namespace Yamadev.YamaStream
           if (Utilities.IsValid(handler)) handler.Loop = _loop;
         }
 
-        if (Networking.IsOwner(gameObject) && !_isLocal) RequestSerialization();
         int listenerLen = _listeners.Length;
         for (int i = 0; i < listenerLen; i++)
         {
@@ -520,11 +545,21 @@ namespace Yamadev.YamaStream
       get => _speed;
       set
       {
-        bool share = Networking.IsOwner(gameObject) && !_isLocal;
-        if (share) CloseSyncedVideoTime();
+        if (_speed == value) return;
+        TakeOwnership();
+        CloseSyncedVideoTime();
+        SyncedSpeed = value;
+        Share();
+      }
+    }
+
+    private float SyncedSpeed
+    {
+      get => _speed;
+      set
+      {
         _speed = value;
         UpdateSpeed();
-        if (share) RequestSerialization();
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
         {
@@ -553,9 +588,20 @@ namespace Yamadev.YamaStream
       get => _repeat;
       set
       {
+        if (_repeat == value) return;
+        TakeOwnership();
+        SyncedRepeat = value;
+        Share();
+      }
+    }
+
+    private ulong SyncedRepeat
+    {
+      get => _repeat;
+      set
+      {
         _repeat = value;
         CheckRepeat();
-        if (Networking.IsOwner(gameObject) && !_isLocal) RequestSerialization();
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
         {
@@ -582,7 +628,9 @@ namespace Yamadev.YamaStream
         return;
       }
 
-      if (IsPlaying)
+      // Everyone else follows the seek. It runs on their clients too, as any
+      // of them may become the owner meanwhile.
+      if (OwnsPlayback && IsPlaying)
       {
         var start = RepeatUtils.GetStartTime(_repeat);
         var end = RepeatUtils.GetEndTime(_repeat);
@@ -597,8 +645,9 @@ namespace Yamadev.YamaStream
       if (!CanControl || IsLive || Time.frameCount == _lastSetTimeFrame) return;
       _lastSetTimeFrame = Time.frameCount;
 
+      TakeOwnership();
       ActiveHandler.Time = time;
-      if (Networking.IsOwner(gameObject) && !_isLocal)
+      if (SharesPlayback)
       {
         UpdateSyncedVideoTime(time);
         RequestSerialization();
@@ -642,7 +691,7 @@ namespace Yamadev.YamaStream
         }
         return _track;
       }
-      set
+      private set
       {
         _track = value;
         int len = _listeners.Length;
@@ -654,60 +703,49 @@ namespace Yamadev.YamaStream
       }
     }
 
-    public void PlayTrack(object[] track)
+    public void PlayTrack(object[] track) => SelectTrack(track, -1, -1);
+
+    // Every track that is played comes through here, with its place in a
+    // playlist, or -1 when it has none.
+    private void SelectTrack(object[] track, int playlistIndex, int trackIndex)
     {
       if (!Utilities.IsValid(track)) return;
 
-      if (ResolveHandlerIndexForTrack(track) < 0)
+      int index = ResolveHandlerIndexForTrack(track);
+      if (index < 0)
       {
         PrintError($"Track is not playable: url={TrackUtils.GetUrl(track).Get()}, extension={TrackUtils.GetExtensionString(track)}.");
         return;
       }
 
-      if (IsPlaying && (Networking.IsOwner(gameObject) || _isLocal))
-      {
-        Stop();
-      }
+      TakeOwnership();
+      // The track that everyone had ends here and goes into the history, also
+      // when this player's own video of it had failed.
+      Stop();
 
-      ClearPlaylistIndexes();
+      _activePlaylistIndex = playlistIndex;
+      _playingTrackIndex = trackIndex;
+      // Only a switch counts: a track on the player chosen leaves it chosen.
+      if (_videoPlayerHandlers[index] != Handler) SetHandlerFromTrack(true);
+      SwitchToHandlerIndex(index);
 
-      ResolveAndLoadTrack(track);
-    }
-
-    private void ResolveAndLoadTrack(object[] track)
-    {
-      _reloading = false;
-
-      int index = ResolveHandlerIndexForTrack(track);
-      if (index >= 0)
-      {
-        // Only a switch counts: a track on the player chosen leaves it chosen.
-        if (_videoPlayerHandlers[index] != Handler) SetHandlerFromTrack(true);
-        SwitchToHandlerIndex(index);
-      }
-
-      // Only synced video has an owner start to wait for: a track that a
-      // non-owner plays without taking ownership is its own, and images
-      // loaded with LoadUrl have no OnVideoStart event.
-      bool share = !_isLocal && Networking.IsOwner(gameObject);
+      // Images, loaded with LoadUrl, have no OnVideoStart event to wait for,
+      // and a local player has nobody who waits.
       // Not a conditional expression: U# leaves the value of one an int, which
       // the byte field cannot hold, and the Controller stops.
-      if (share && Handler.Type != VideoPlayerType.ImageViewer)
-        _syncedState = (byte)PlayerState.Starting;
-      else
+      if (_isLocal || Handler.Type == VideoPlayerType.ImageViewer)
         _syncedState = (byte)PlayerState.Playing;
-      if (share)
+      else
+        _syncedState = (byte)PlayerState.Starting;
+      if (!_isLocal)
       {
         _trackVersion = NextTrackVersion();
         ResetSyncedVideoTime();
       }
       LoadTrackLocal(track, false);
-      // Not before: loading stops what played, which shares the stop.
-      if (share)
-      {
-        ShareTrack(Track);
-        RequestSerialization();
-      }
+      if (_isLocal) return;
+      ShareTrack(track);
+      RequestSerialization();
     }
 
     private void LoadTrackLocal(object[] track, bool isReload)

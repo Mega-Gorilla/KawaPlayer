@@ -328,7 +328,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _resultAddOnly = false;
       // A refresh takes back the slot it already owns, so it never costs
       // anyone a playlist and makes no promise to check.
-      _loader.LoadPlaylistWithFeedback(refreshUrl, expectedKey, this, null, string.Empty, true);
+      _loader.RefreshWithFeedback(refreshUrl, expectedKey, this);
     }
 
     // Called by PlaylistLoader exactly once per feedback load, on every

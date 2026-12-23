@@ -60,22 +60,20 @@ namespace Yamadev.YamaStream
       return _tracks[index];
     }
 
+    // The queue is everyone's: whoever changes it becomes the owner first.
+    private void ChangeTracks(object[][] tracks)
+    {
+      TakeOwnership();
+      _tracks = tracks;
+      if (!_controller.IsLocal) RequestSerialization();
+      _controller.SendCustomVideoEvent(nameof(AfterQueueUpdated));
+    }
+
     public void AddTrack(object[] track)
     {
-      int currentLength = _tracks.Length;
-      object[][] newTracks = new object[currentLength + 1][];
-      for (int i = 0; i < currentLength; i++)
-      {
-        newTracks[i] = _tracks[i];
-      }
-      newTracks[currentLength] = track;
-      _tracks = newTracks;
-
-      if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal)
-      {
-        RequestSerialization();
-      }
-      _controller.SendCustomVideoEvent(nameof(AfterQueueUpdated));
+      var tracks = new object[1][];
+      tracks[0] = track;
+      AddTracks(tracks);
     }
 
     public void AddTracks(object[][] tracks)
@@ -93,13 +91,7 @@ namespace Yamadev.YamaStream
       {
         newTracks[currentLength + i] = tracks[i];
       }
-      _tracks = newTracks;
-
-      if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal)
-      {
-        RequestSerialization();
-      }
-      _controller.SendCustomVideoEvent(nameof(AfterQueueUpdated));
+      ChangeTracks(newTracks);
     }
 
     public void RemoveTrack(int index)
@@ -115,43 +107,25 @@ namespace Yamadev.YamaStream
           j++;
         }
       }
-      _tracks = newTracks;
-
-      if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal)
-      {
-        RequestSerialization();
-      }
-      _controller.SendCustomVideoEvent(nameof(AfterQueueUpdated));
+      ChangeTracks(newTracks);
     }
 
-    public void MoveUp(int index)
-    {
-      if (index <= 0 || index >= _tracks.Length) return;
+    public void MoveUp(int index) => SwapWithNext(index - 1);
 
-      object[] track = _tracks[index];
-      _tracks[index] = _tracks[index - 1];
-      _tracks[index - 1] = track;
+    public void MoveDown(int index) => SwapWithNext(index);
 
-      if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal)
-      {
-        RequestSerialization();
-      }
-      _controller.SendCustomVideoEvent(nameof(AfterQueueUpdated));
-    }
-
-    public void MoveDown(int index)
+    private void SwapWithNext(int index)
     {
       if (index < 0 || index >= _tracks.Length - 1) return;
 
-      object[] track = _tracks[index];
-      _tracks[index] = _tracks[index + 1];
-      _tracks[index + 1] = track;
-
-      if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal)
+      object[][] newTracks = new object[_tracks.Length][];
+      for (int i = 0; i < _tracks.Length; i++)
       {
-        RequestSerialization();
+        newTracks[i] = _tracks[i];
       }
-      _controller.SendCustomVideoEvent(nameof(AfterQueueUpdated));
+      newTracks[index] = _tracks[index + 1];
+      newTracks[index + 1] = _tracks[index];
+      ChangeTracks(newTracks);
     }
 
     public override void OnPreSerialization()
@@ -190,10 +164,12 @@ namespace Yamadev.YamaStream
       _controller.SendCustomVideoEvent(nameof(AfterQueueUpdated));
     }
 
+    // With the Controller, and like it, not in local mode.
     public override void TakeOwnership()
     {
+      if (!Utilities.IsValid(_controller) || _controller.IsLocal) return;
       base.TakeOwnership();
-      if (Utilities.IsValid(_controller)) _controller.TakeOwnership();
+      _controller.TakeOwnership();
     }
 
     public override void AfterOwnerChanged()

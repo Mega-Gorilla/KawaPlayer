@@ -164,7 +164,7 @@ Udon の `Start` で、各部品が自分を相手のリストに足す。リス
 
 ### 4.1 命令（E1）
 
-UI やモジュールは、`Controller` の public メソッドを直接呼ぶ。同期する操作は、呼ぶ前に `Controller.TakeOwnership()` でオーナーになる。オーナーになるだけでは、共有の曲と状態は変わらない（[playback-sync.md](playback-sync.md) の「オーナーが替わるとき」）。
+UI やモジュールは、`Controller` の public メソッドを直接呼ぶ。全員に共有する操作では、`Controller` が自分でオーナーになるので、呼ぶ側は `TakeOwnership()` を呼ばなくてよい（[playback-sync.md](playback-sync.md) の「操作の入口」）。
 
 **表 7** `Controller` の public メンバーの分類（代表的なもの）
 

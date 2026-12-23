@@ -8,7 +8,7 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
   [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
   public class PitchShifter : YamaPlayerModule
   {
-    [SerializeField, Range(-12f, 12f), TranslationKey("module.pitchshifter.semitones"), UdonSynced, FieldChangeCallback(nameof(Semitones))] private float _semitones = 0f;
+    [SerializeField, Range(-12f, 12f), TranslationKey("module.pitchshifter.semitones"), UdonSynced, FieldChangeCallback(nameof(SyncedSemitones))] private float _semitones = 0f;
     [SerializeField, TranslationKey("module.pitchshifter.bufferLength")] private int _bufferLength = 1024 * 2;
     [SerializeField, HideInInspector] private AudioSource[] _outputSources;
 
@@ -50,9 +50,22 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
         float newValue = Mathf.Clamp(value, -12f, 12f);
         if (Mathf.Approximately(_semitones, newValue)) return;
 
+        TakeOwnership();
+        SyncedSemitones = newValue;
+        Share();
+      }
+    }
+
+    // What follows from the value on every client, as the Controller's Synced
+    // settings do.
+    private float SyncedSemitones
+    {
+      get => _semitones;
+      set
+      {
         bool wasZero = Mathf.Approximately(_semitones, 0f);
-        bool isZero = Mathf.Approximately(newValue, 0f);
-        _semitones = newValue;
+        bool isZero = Mathf.Approximately(value, 0f);
+        _semitones = value;
 
         if (wasZero && !isZero)
         {
@@ -63,7 +76,6 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
           DeactivatePitchShift();
         }
 
-        if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal) RequestSerialization();
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
         {

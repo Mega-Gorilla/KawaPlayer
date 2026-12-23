@@ -165,7 +165,6 @@ namespace Yamadev.YamaStream.Modules.SlideShower
     {
       if (!Utilities.IsValid(_slideShower) || !Utilities.IsValid(_slideModeOn) || !_slideModeOn.isOn) return;
       if (!MayChangeSetting()) return;
-      _slideShower.TakeOwnership();
       _slideShower.SlideMode = true;
     }
 
@@ -173,7 +172,6 @@ namespace Yamadev.YamaStream.Modules.SlideShower
     {
       if (!Utilities.IsValid(_slideShower) || !Utilities.IsValid(_slideModeOff) || !_slideModeOff.isOn) return;
       if (!MayChangeSetting()) return;
-      _slideShower.TakeOwnership();
       _slideShower.SlideMode = false;
     }
 
@@ -181,7 +179,6 @@ namespace Yamadev.YamaStream.Modules.SlideShower
     {
       if (!Utilities.IsValid(_slideShower)) return;
       if (!MayChangeSetting()) return;
-      _slideShower.TakeOwnership();
       _slideShower.SlideSeconds = seconds;
     }
 
@@ -238,7 +235,6 @@ namespace Yamadev.YamaStream.Modules.SlideShower
       _askingTurn = false;
       if (!allowed) return;
 
-      _slideShower.TakeOwnership();
       if (turn == TurnToPage) _slideShower.SetSlidePage(_pendingTurnPage);
       else if (turn == TurnPrevious) _slideShower.PreviousSlide();
       else _slideShower.NextSlide();

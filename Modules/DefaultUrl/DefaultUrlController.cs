@@ -87,7 +87,6 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       {
         if (PlaylistUrlUtils.Classify(_defaultUrl.Get(), PlaylistUrlUtils.DefaultPoolBaseUrl, "") != PlaylistUrlUtils.KindNotOurs)
           return;
-        _controller.TakeOwnership();
         _controller.PlayTrack(TrackUtils.NewTrack(_videoPlayerType, "", _defaultUrl));
         return;
       }
@@ -99,7 +98,6 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       }
       else
       {
-        _controller.TakeOwnership();
         _controller.PlayTrack(TrackUtils.NewTrack(_videoPlayerType, "", _defaultUrl));
       }
     }

@@ -266,13 +266,14 @@ Controller.PlayTrack(Playlist playlist, int index)
     │   ├── index が範囲内か
     │   └── URL が有効か
     │
-    ├── 再生中かつオーナー → Stop()
+    ├── TakeOwnership() → Stop()（今の曲を終え、履歴に入れる）
     │
     ├── _activePlaylistIndex = Array.IndexOf(_playlists, playlist)
     ├── _playingTrackIndex = index
     │   └── この2つが UdonSynced → 全クライアントに同期
     │
-    ├── _syncedState = Playing
+    ├── _syncedState = Starting（時刻を合わせる動画。オーナーの再生が始まったら Playing）
+    │   └── 画像とローカルモードは Playing
     │
     └── LoadTrack(track)
         └── (url-to-playback-pipeline.md Phase 3 参照)
@@ -324,9 +325,7 @@ UIController.AddUrlToQueueEventInternal(playerType, url)
     ├── InvokeBeforeEvent("BeforeUserAddTrackToQueue")
     │   └── 権限チェック等
     │
-    ├── _controller.TakeOwnership()
-    │
-    └── _controller.Queue.AddTrack(
+    └── _controller.Queue.AddTrack(          キューと Controller のオーナーになってから足す
             TrackUtils.NewTrack(playerType, "", url)
         )
             │
@@ -384,23 +383,22 @@ QueueList.RemoveTrack(index)                 (QueueList.cs:64-84)
 ## 履歴管理パイプライン
 
 ```
-動画停止時 (AfterVideoStopped)              (Controller.Events.cs:43-76)
+動画停止時 (AfterVideoStopped)
     │
-    ├── オーナーかつ非リロード:
-    │   ├── Track の URL が空でない場合:
-    │   │   └── _history.AddTrack(Track)     履歴に追加
-    │   │       │
-    │   │       └── HistoryList.AddTrack()   (HistoryList.cs:47-63)
-    │   │           ├── _tracks 末尾に追加
-    │   │           ├── RequestSerialization()
-    │   │           └── AfterHistoryUpdated イベント
+    ├── 読み込み直しでなければ:
+    │   ├── オーナーかつ同期する設定なら EndSharedTrack()  (Controller.Sync.cs)
+    │   │   ├── 共有の曲があれば _history.AddTrack(共有の値から作った曲)
+    │   │   │   ├── _tracks 末尾に追加
+    │   │   │   ├── RequestSerialization()
+    │   │   │   └── AfterHistoryUpdated イベント
+    │   │   └── 共有の曲と時刻を空にして送る
     │   │
-    │   ├── Track = CreateEmptyTrack()       トラッククリア
-    │   ├── ResetSyncedVideoTime()
-    │   └── RequestSerialization()
+    │   └── Track = CreateEmptyTrack()       手元の曲も空にする
     │
     └── 全リスナーに AfterVideoStopped 通知
 ```
+
+履歴に入れる曲は、手元の `Track` ではなく、全員に共有している値から作る。手元の動画がエラーで止まっていても、全員が見ていた曲が入る。オーナーの読み込みが最後まで失敗して再生を始められなかった曲も、`EndFailedStart` から同じ `EndSharedTrack` を通って入る (#391)。
 
 ---
 
@@ -421,6 +419,7 @@ OnVideoEnd() → AfterVideoEnded()
 AutoForward()                                (Controller.Playlist.cs:151-155)
     │
     ├── _autoForward == false → return (キャンセル済み)
+    ├── オーナーでない → return (待つあいだに替わった)
     └── Forward()
 ```
 

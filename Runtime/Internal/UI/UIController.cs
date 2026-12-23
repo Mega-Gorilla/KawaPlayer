@@ -575,7 +575,6 @@ namespace Yamadev.YamaStream.UI
         UpdateUI();
         return;
       }
-      _controller.TakeOwnership();
       _controller.SetPlayerType(VideoPlayerType.AVProVideoPlayer);
     }
 
@@ -600,7 +599,6 @@ namespace Yamadev.YamaStream.UI
         UpdateUI();
         return;
       }
-      _controller.TakeOwnership();
       _controller.SetPlayerType(VideoPlayerType.ImageViewer);
     }
 
@@ -774,7 +772,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Queue.AddTrack(TrackUtils.NewTrack(playerType, "", url));
     }
 
@@ -821,7 +818,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.PlayTrack(TrackUtils.NewTrack(playerType, "", url));
     }
 
@@ -834,7 +830,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Play();
     }
 
@@ -847,7 +842,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Pause();
     }
 
@@ -859,7 +853,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Stop();
     }
 
@@ -875,7 +868,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.SetTime(_controller.Duration * _progressSlider.value);
     }
 
@@ -888,7 +880,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.SetTime(_controller.Duration * _progressSliderHelper.Percent);
     }
 
@@ -900,7 +891,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Loop = true;
     }
 
@@ -912,7 +902,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Loop = false;
     }
 
@@ -952,7 +941,6 @@ namespace Yamadev.YamaStream.UI
       var repeat = RepeatUtils.NewRepeatStatus(_controller.Repeat);
       if (!on)
       {
-        _controller.TakeOwnership();
         RepeatUtils.TurnOff(repeat);
         _controller.Repeat = RepeatUtils.GetPackedData(repeat);
         return;
@@ -970,7 +958,6 @@ namespace Yamadev.YamaStream.UI
       var endTime = Mathf.Clamp(_controller.Duration * _repeatRangeSlider.RightValue, 0f, _controller.Duration);
 
       repeat = RepeatUtils.NewRepeatStatus(true, startTime, endTime);
-      _controller.TakeOwnership();
       _controller.Repeat = RepeatUtils.GetPackedData(repeat);
     }
 
@@ -1032,7 +1019,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.ShufflePlay = true;
     }
 
@@ -1044,7 +1030,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.ShufflePlay = false;
     }
 
@@ -1056,7 +1041,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Backward();
     }
 
@@ -1068,7 +1052,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Forward();
     }
 
@@ -1086,7 +1069,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Speed = _speedSlider.value / 20f;
     }
 

@@ -11,7 +11,7 @@ namespace Yamadev.YamaStream
     [SerializeField] private HistoryList _history;
     [SerializeField] private Playlist[] _playlists = new Playlist[0];
     [SerializeField, Range(0, 60)] private float _forwardInterval = 0;
-    [SerializeField, UdonSynced, FieldChangeCallback(nameof(ShufflePlay))] private bool _shuffle = false;
+    [SerializeField, UdonSynced, FieldChangeCallback(nameof(SyncedShuffle))] private bool _shuffle = false;
     [UdonSynced] private int _activePlaylistIndex = -1;
     [UdonSynced] private int _playingTrackIndex = -1;
     private bool _autoForward = false;
@@ -42,8 +42,19 @@ namespace Yamadev.YamaStream
       get => _shuffle;
       set
       {
+        if (_shuffle == value) return;
+        TakeOwnership();
+        SyncedShuffle = value;
+        Share();
+      }
+    }
+
+    private bool SyncedShuffle
+    {
+      get => _shuffle;
+      set
+      {
         _shuffle = value;
-        if (Networking.IsOwner(gameObject) && !_isLocal) RequestSerialization();
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
         {
@@ -53,21 +64,25 @@ namespace Yamadev.YamaStream
       }
     }
 
-    public void ClearPlaylistIndexes()
+    private void ClearPlaylistIndexes()
     {
       _activePlaylistIndex = -1;
       _playingTrackIndex = -1;
     }
 
-    // A playlist was emptied, by whomever: the video goes on, but its place
-    // in the list is gone, and a list put in there later is not the one to go
-    // on with. Everyone forgets the place, so that whoever is or becomes the
-    // owner shares none; nobody has to take the owner's place for it.
+    // A playlist was emptied, or another took its place, by whomever: the
+    // video goes on, but its place in the list is gone, and the list there now
+    // is not the one to go on with. Everyone forgets the place, so that
+    // whoever is or becomes the owner shares none; nobody has to take the
+    // owner's place for it. A track of the new list can be shared before the
+    // list itself arrives: that place stays.
     public void LeavePlaylist(Playlist playlist)
     {
       if (ActivePlaylist != playlist) return;
+      string playing = _isLocal ? TrackUtils.GetUrl(Track).Get() : SharedUrl;
+      if (!string.IsNullOrEmpty(playing) && TrackUtils.GetUrl(playlist.GetTrack(_playingTrackIndex)).Get() == playing) return;
       ClearPlaylistIndexes();
-      if (Networking.IsOwner(gameObject) && !_isLocal) RequestSerialization();
+      Share();
     }
 
     private void ReadPlaylists()
@@ -116,25 +131,7 @@ namespace Yamadev.YamaStream
     {
       if (!Utilities.IsValid(playlist) || index < 0 || index >= playlist.TrackCount) return;
 
-      var track = playlist.GetTrack(index);
-      if (!Utilities.IsValid(track)) return;
-
-      var url = TrackUtils.GetUrl(track);
-      if (ResolveHandlerIndexForTrack(track) < 0)
-      {
-        PrintError($"URL {url.Get()} is not valid.");
-        return;
-      }
-
-      if (IsPlaying && (Networking.IsOwner(gameObject) || _isLocal))
-      {
-        Stop();
-      }
-
-      _activePlaylistIndex = Array.IndexOf(_playlists, playlist);
-      _playingTrackIndex = index;
-
-      ResolveAndLoadTrack(track);
+      SelectTrack(playlist.GetTrack(index), Array.IndexOf(_playlists, playlist), index);
     }
 
     public void Backward()
@@ -166,9 +163,10 @@ namespace Yamadev.YamaStream
       PlayTrack(playlist, index);
     }
 
+    // Someone else may have become the owner since the video ended.
     public void AutoForward()
     {
-      if (!_autoForward) return;
+      if (!_autoForward || !OwnsPlayback) return;
       Forward();
     }
 

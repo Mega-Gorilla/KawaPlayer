@@ -100,6 +100,8 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // with feedback can turn it off (the list's "+", #335); DefaultUrl and
     // auto load always start it.
     private bool _playWhenStopped = true;
+    // Whether this load only fetches a playlist of the list again.
+    private bool _isRefresh;
 
     public VRCUrl[] RedirectPool => _redirectPool;
     public string PoolId => _poolId;
@@ -223,6 +225,22 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       StartLoad(resolveUrl, expectedKey);
     }
 
+    // Fetches a playlist of the list again, into the slot it has, so nothing
+    // is replaced. It asks for no playback: it starts the playlist only when
+    // the player is stopped for everyone, whatever this player's own screen
+    // shows.
+    public void RefreshWithFeedback(VRCUrl resolveUrl, string expectedKey, PlaylistLoaderUI feedbackUi)
+    {
+      if (_isLoading)
+      {
+        PrintWarning("Already loading a playlist.");
+        return;
+      }
+      NoteFeedback(feedbackUi, null, string.Empty, true);
+      _isRefresh = true;
+      StartLoad(resolveUrl, expectedKey);
+    }
+
     public override void OnStringLoadSuccess(IVRCStringDownload result)
     {
       if (!Utilities.IsValid(_pendingResolveUrl) ||
@@ -341,6 +359,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _expectedReplacedKey = string.Empty;
       _pendingExpectedKey = string.Empty;
       _playWhenStopped = true;
+      _isRefresh = false;
       if (_feedbackUi == null) return;
       var ui = _feedbackUi;
       _feedbackUi = null;
@@ -578,19 +597,18 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // 自動再生仕様:
       // - 何も再生していない場合のみ自動再生する。開始待ちとエラーのあとの
       //   再試行待ちは、手元が停止していても「再生していない」に数えない
-      // - 誰も頼んでいない読み込み (Auto Load・DefaultUrl) は、自分の画面では
-      //   なく全員の状態が停止中のときだけ
+      // - 再生を頼んでいない読み込み (Auto Load・DefaultUrl と、一覧の「更新」)
+      //   は、自分の画面ではなく全員の状態が停止中のときだけ
       // - 停止中は読み込んだプレイリストの先頭 (シャッフル時はランダム) から再生
       // - 既に再生中・一時停止中の場合は読み込むのみ
       // - 一覧の「＋」から足したときは、停止中でも読み込むのみ (#335)
       // Queue には触れないため、ユーザーが手動で積んだキューの挙動は変わらない。
       // ただし Queue に曲がある間は Forward() が Queue を優先し、
-      // Controller.PlayTrack(object[]) が ClearPlaylistIndexes() を呼ぶため、
+      // Controller.PlayTrack(object[]) はプレイリストの中の場所を消すため、
       // Queue 消化後にプレイリストへは自動復帰しない (上流と同じ挙動)。
-      bool mayStart = _feedbackUi == null ? _controller.CanAutoStart : _controller.IsIdle;
+      bool mayStart = _feedbackUi == null || _isRefresh ? _controller.CanAutoStart : _controller.IsIdle;
       if (_playWhenStopped && mayStart)
       {
-        _controller.TakeOwnership();
         if (_controller.ShufflePlay) _controller.PlayRandomTrack(slot.Playlist);
         else _controller.PlayTrack(slot.Playlist, 0);
       }

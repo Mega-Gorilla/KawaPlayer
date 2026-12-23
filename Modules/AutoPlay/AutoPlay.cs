@@ -52,18 +52,10 @@ namespace Yamadev.YamaStream.Modules.AutoPlay
       }
     }
 
-    // Someone may have taken the player and stopped it again by now. What a
-    // non-owner plays reaches nobody else.
-    private void ShareFromHere()
-    {
-      if (!_controller.IsLocal) _controller.TakeOwnership();
-    }
-
     private void PlayFromTrack()
     {
       if (string.IsNullOrEmpty(_url.Get())) return;
       object[] track = TrackUtils.NewTrack(_videoPlayerType, _title, _url);
-      ShareFromHere();
       _controller.PlayTrack(track);
     }
 
@@ -74,7 +66,6 @@ namespace Yamadev.YamaStream.Modules.AutoPlay
       var playlist = _controller.Playlists[_playlistIndex];
       if (!Utilities.IsValid(playlist)) return;
 
-      ShareFromHere();
       if (_playlistTrackIndex < 0)
       {
         _controller.PlayRandomTrack(playlist);

@@ -62,6 +62,7 @@ namespace Yamadev.YamaStream
 
     public void AddTrack(object[] track)
     {
+      TakeOwnership();
       int currentLength = _tracks.Length;
       object[][] newTracks = new object[currentLength + 1][];
       for (int i = 0; i < currentLength; i++)
@@ -71,10 +72,7 @@ namespace Yamadev.YamaStream
       newTracks[currentLength] = track;
       _tracks = newTracks;
 
-      if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal)
-      {
-        RequestSerialization();
-      }
+      if (!_controller.IsLocal) RequestSerialization();
       _controller.SendCustomVideoEvent(nameof(AfterHistoryUpdated));
     }
 
@@ -114,10 +112,12 @@ namespace Yamadev.YamaStream
       _controller.SendCustomVideoEvent(nameof(AfterHistoryUpdated));
     }
 
+    // With the Controller, and like it, not in local mode.
     public override void TakeOwnership()
     {
+      if (!Utilities.IsValid(_controller) || _controller.IsLocal) return;
       base.TakeOwnership();
-      if (Utilities.IsValid(_controller)) _controller.TakeOwnership();
+      _controller.TakeOwnership();
     }
 
     public override void AfterOwnerChanged()

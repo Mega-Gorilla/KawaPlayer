@@ -12,7 +12,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPlayed()
     {
-      if (Networking.IsOwner(gameObject) && !_isLocal && !_reloading && !_playingOnReady && !IsStarting)
+      if (SharesPlayback && !_reloading && !_playingOnReady && !IsStarting)
       {
         UpdateSyncedVideoTime(VideoTime);
         RequestSerialization();
@@ -29,7 +29,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPaused()
     {
-      if (Networking.IsOwner(gameObject) && !_isLocal && !_reloading && !IsStarting)
+      if (SharesPlayback && !_reloading && !IsStarting)
       {
         UpdateSyncedVideoTime(VideoTime);
         RequestSerialization();
@@ -52,27 +52,15 @@ namespace Yamadev.YamaStream
 
       if (!_reloading)
       {
-        _repeat = 0;
         SetUseFallback(false);
         // The track's own player still holds the error that the fallback
         // took over from.
         if (Handler.IsError) Handler.Stop();
 
-        if (Networking.IsOwner(gameObject) && !_isLocal)
-        {
-          if (!string.IsNullOrEmpty(TrackUtils.GetUrl(Track).Get()) && Utilities.IsValid(_history))
-          {
-            _history.AddTrack(Track);
-          }
-          Track = TrackUtils.CreateEmptyTrack();
-          ShareTrack(Track);
-          ResetSyncedVideoTime();
-          RequestSerialization();
-        }
-        else
-        {
-          Track = TrackUtils.CreateEmptyTrack();
-        }
+        // Shared, like the track, so it is the owner's to clear.
+        if (OwnsPlayback) _repeat = 0;
+        if (SharesPlayback) EndSharedTrack();
+        Track = TrackUtils.CreateEmptyTrack();
       }
 
       int len = _listeners.Length;
@@ -158,7 +146,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoLooped()
     {
       if (IsStarting) return;
-      if (Networking.IsOwner(gameObject) && !_isLocal)
+      if (SharesPlayback)
       {
         UpdateSyncedVideoTime(0f);
         RequestSerialization();
@@ -176,7 +164,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoEnded()
     {
       if (IsStarting) return;
-      if (Networking.IsOwner(gameObject) || _isLocal)
+      if (OwnsPlayback)
       {
         if (_forwardInterval >= 0)
         {
@@ -295,8 +283,7 @@ namespace Yamadev.YamaStream
     private void EndFailedStart()
     {
       _syncedState = (byte)PlayerState.Idle;
-      ShareTrack(TrackUtils.CreateEmptyTrack());
-      RequestSerialization();
+      EndSharedTrack();
     }
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
@@ -326,13 +313,6 @@ namespace Yamadev.YamaStream
     {
       if (!IsStarting || !Networking.IsOwner(gameObject)) return;
       if (RetryWaiting) return;
-      // Stopped here, or playing something of its own: the start is this
-      // player's to give now, and it needs the video that everyone waits for.
-      if (!IsSharedTrackHere)
-      {
-        RequestReload();
-        return;
-      }
       if (!IsError)
       {
         ApplySyncedState();

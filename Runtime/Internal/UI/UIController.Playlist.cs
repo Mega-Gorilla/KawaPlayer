@@ -747,7 +747,6 @@ namespace Yamadev.YamaStream.UI
       if (!InvokeBeforeEvent("BeforeUserRemoveTrackFromQueue")) return;
       if (!_playlistTracksScroll || _playlistTrackIndex < 0) return;
 
-      _controller.Queue.TakeOwnership();
       if (_playlistTrackIndex < _controller.Queue.TrackCount) _controller.Queue.RemoveTrack(_playlistTrackIndex);
     }
 
@@ -769,7 +768,6 @@ namespace Yamadev.YamaStream.UI
       var track = SelectedTrack();
       if (track == null) return;
 
-      _controller.TakeOwnership();
       _controller.Queue.AddTrack(track);
     }
 
@@ -789,14 +787,12 @@ namespace Yamadev.YamaStream.UI
     public void MoveUp()
     {
       if (!InvokeBeforeEvent("BeforeUserMoveTrackUp")) return;
-      _controller.TakeOwnership();
       _controller.Queue.MoveUp(_playlistTrackIndex);
     }
 
     public void MoveDown()
     {
       if (!InvokeBeforeEvent("BeforeUserMoveTrackDown")) return;
-      _controller.TakeOwnership();
       _controller.Queue.MoveDown(_playlistTrackIndex);
     }
 
@@ -812,21 +808,18 @@ namespace Yamadev.YamaStream.UI
 
       if (IsQueuePage)
       {
-        _controller.Queue.TakeOwnership();
         _controller.PlayQueueTrack(_playlistTrackIndex);
         return;
       }
 
       if (IsHistoryPage)
       {
-        _controller.TakeOwnership();
         _controller.PlayTrackFromHistory(_playlistTrackIndex);
         return;
       }
 
       if (_playlistIndex >= 0 && _playlistIndex < _controller.Playlists.Length)
       {
-        _controller.TakeOwnership();
         _controller.PlayTrack(_controller.Playlists[_playlistIndex], _playlistTrackIndex);
         GeneratePlaylistTracks();
       }

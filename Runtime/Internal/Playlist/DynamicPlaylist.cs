@@ -62,6 +62,8 @@ namespace Yamadev.YamaStream
     [UdonSynced] private byte[] _extensionsBlob = new byte[0];
     [UdonSynced] private int[] _extensionOffsets = new int[0];
     private object[][] _tracks = new object[0][];
+    // The playlist the slot held here until now.
+    private string _appliedSourceKey = string.Empty;
 
     private void Start()
     {
@@ -143,11 +145,16 @@ namespace Yamadev.YamaStream
 
     // Pushes the current tracks into the child Playlist and lets the UI
     // know the playlist set changed. Called on the filling client directly
-    // and on every other client from OnDeserialization.
+    // and on every other client from OnDeserialization. A slot emptied and
+    // filled again before it was sent arrives only as another playlist, never
+    // as empty, so the key is compared too. The same playlist fetched again
+    // keeps its key, and its place.
     private void ApplyLocal()
     {
+      bool replaced = !string.IsNullOrEmpty(_appliedSourceKey) && _appliedSourceKey != _sourceKey;
+      _appliedSourceKey = _sourceKey;
       _playlist.SetTracks(_playlistName, _tracks);
-      if (IsEmpty) _controller.LeavePlaylist(_playlist);
+      if (IsEmpty || replaced) _controller.LeavePlaylist(_playlist);
       _controller.SendCustomVideoEvent(nameof(AfterPlaylistsUpdated));
     }
 

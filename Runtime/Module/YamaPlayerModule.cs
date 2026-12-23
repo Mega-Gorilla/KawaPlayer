@@ -20,13 +20,19 @@ namespace Yamadev.YamaStream
       _controller.AddListener(this);
     }
 
+    // A synced module has the owner that the Controller has, and like it takes
+    // and sends nothing in local mode.
     public override void TakeOwnership()
     {
+      bool withController = IsSyncedModule && Utilities.IsValid(_controller);
+      if (withController && _controller.IsLocal) return;
       base.TakeOwnership();
-      if (IsSyncedModule && Utilities.IsValid(_controller))
-      {
-        _controller.TakeOwnership();
-      }
+      if (withController) _controller.TakeOwnership();
+    }
+
+    protected void Share()
+    {
+      if (!_controller.IsLocal) RequestSerialization();
     }
 
     public override void AfterOwnerChanged()
