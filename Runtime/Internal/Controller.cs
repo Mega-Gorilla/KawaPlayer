@@ -757,10 +757,15 @@ namespace Yamadev.YamaStream
     // the place may never come to rest: the rounds have an end.
     private void MoveVideo(float time)
     {
-      if (IsAtMovedTo(VideoTime)) _movesOpen = 0;
+      // The one move it had left is done when the video is where only that move
+      // can have brought it.
+      float from = VideoTime;
+      if (_movesOpen == 1 && CanHavePlayed(_movedTo, from) && !CanHavePlayed(_movedFrom, from)) _movesOpen = 0;
       ActiveHandler.Time = time;
+      _movedFrom = from;
       _movedTo = time;
-      _movedAt = Time.time;
+      _playedSinceMove = 0f;
+      _playingFrom = Time.time;
       _movesOpen++;
       _wentOnFor = 0;
       _lastCheckedVideoTime = VideoTime;

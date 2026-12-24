@@ -138,49 +138,52 @@ PlayUrlInternal(playerType, url)             (UIController.cs:368-378)
     │   )
     │
     ▼
-Controller.PlayTrack(track)                  (Controller.cs:332-352)
+Controller.PlayTrack(track)                  (Controller.cs)
     │
-    ├── URL バリデーション: url.IsValidUrl()
-    │   └── 無効 → PrintError(), return
+    └── ChooseTrack(track, -1, -1, "", false)
+        │   曲の写し、プレイリストの中の位置、プレイリストキーを控える。
+        │   プレイリストの曲は、PlayTrack(playlist, index) が
+        │   その番号と playlist.Key を渡して、同じ処理に入る
+        │
+        └── 知らせの途中なら、すべてのリスナーに知らせ終わるまで待つ
+            └── PlayChosenTrack()
+
+PlayChosenTrack()
     │
-    ├── 停止の知らせの途中なら、すべてのリスナーに知らせ終わるまで待つ
+    ├── キューの曲なら、キューから外す
+    ├── ResolveHandlerIndexForTrack(track)    再生できるハンドラーを探す
+    │   └── ない → PrintError(), return
     │
     ├── TakeOwnership() — オーナーになる（ローカルモードでは何もしない）
     ├── Stop() — 今の曲を終え、履歴に入れる
     │
-    ├── SetPlaylistPlace(-1, -1)
-    │   └── _activePlaylistIndex = -1
-    │       _playingTrackIndex = -1
-    │       _activePlaylistKey = ""
+    ├── SetPlaylistPlace(playlistIndex, trackIndex, playlistKey)
+    ├── SwitchToHandlerIndex(index)           ハンドラー切替
+    │   └── AfterPlayerHandlerChanged イベント発火
     │
     ├── _syncedState = PlayerState.Starting（画像とローカルモードは Playing）
+    ├── ローカルモードでなければ、曲と世代の番号を共有する
+    │   └── RequestSerialization()            ネットワーク同期開始
     │
-    └── LoadTrack(track)
+    └── LoadTrackLocal(track, false)
 ```
 
-### Phase 3: トラックロード (LoadTrack)
+### Phase 3: トラックロード (LoadTrackLocal)
+
+自分の画面で読み込むだけの処理で、何も共有しない。受け取った側と ReSync も、同じ処理を使う。
 
 ```csharp
-// Controller.cs:354-379
-LoadTrack(track, isReload = false)
+// Controller.cs
+LoadTrackLocal(track, isReload)
     │
-    ├── Handler.Stop()                     現在のハンドラーを停止
+    ├── 止まっていなければ ActiveHandler.Stop()
+    ├── リロードでなければ、曲自身のハンドラーに戻し、再試行の回数を 0 に
+    ├── 共有の状態が停止なら return
     │
-    ├── SetPlayerType(trackPlayerType)     ハンドラー切替
-    │   │
-    │   └── トラックの playerType に合致する
-    │       PlayerHandler を _videoPlayerHandlers[] から検索
-    │       └── Handler プロパティにセット
-    │           └── AfterPlayerHandlerChanged イベント発火
+    ├── _track = track（リロードでは、曲を持っていないときだけ）
+    ├── ActiveHandler.LoadTrack(track)     ★ ハンドラーに曲を渡す
     │
-    ├── Track = track                      Track プロパティ更新
-    │   └── AfterTrackUpdated イベント発火 (全リスナーに通知)
-    │
-    ├── Handler.LoadUrl(url)               ★ ハンドラーにURL渡し
-    │
-    ├── オーナーかつ非ローカルかつ非リロード:
-    │   └── RequestSerialization()         ネットワーク同期開始
-    │
+    ├── 曲が変わったなら AfterTrackUpdated イベント発火 (全リスナーに通知)
     └── AfterTrackLoaded イベント発火
 ```
 

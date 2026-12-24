@@ -24,6 +24,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoPlayed()
     {
       _resumeDue = false;
+      _playingFrom = Time.time;
       _playbackNotice++;
       int notice = _playbackNotice;
       int len = _listeners.Length;
@@ -37,6 +38,9 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPaused()
     {
+      // Told again when a video that went on by itself is paused once more.
+      _playedSinceMove += Time.time - _playingFrom;
+      _playingFrom = Time.time;
       _playbackNotice++;
       int notice = _playbackNotice;
       int len = _listeners.Length;

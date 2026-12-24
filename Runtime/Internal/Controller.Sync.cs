@@ -55,14 +55,17 @@ namespace Yamadev.YamaStream
     // be: it is placed once the shared place has gone far enough.
     private bool _beforeBeginning;
 
-    // Where the video was moved to last, when, and how many moves it may still
-    // have to make. VRChat does not tell when a move is done. Until then the
-    // video player may give the place it was at before, and, as Unity Video
-    // Player makes several one after the other, that of an earlier move.
+    // Where the video was moved to last, from where, for how long it may have
+    // played since, and how many moves it may still have to make. VRChat does
+    // not tell when a move is done. Until then the video player may give the
+    // place it was at before, and, as Unity Video Player makes several one
+    // after the other, that of an earlier move.
     private const float MOVED_MARGIN = 0.1f;
     private const float PLAYED_MARGIN = 0.5f;
     private float _movedTo;
-    private float _movedAt;
+    private float _movedFrom;
+    private float _playedSinceMove;
+    private float _playingFrom;
     private int _movesOpen;
 
     // The move being told of (MoveVideo).
@@ -146,6 +149,10 @@ namespace Yamadev.YamaStream
     {
       if (!SharesPlayback || !HasSyncedVideoTime) return;
       _syncedVideoTime = SharedVideoPlace();
+      // While this player's video is held up, the shared time may run past the
+      // end of a repeated section, which it goes back at.
+      if (RepeatUtils.IsOn(_repeat))
+        _syncedVideoTime = Mathf.Min(_syncedVideoTime, RepeatUtils.GetEndTime(_repeat) - _localDelay);
       MarkSharedTime(SharedClockNow());
     }
 
@@ -200,19 +207,26 @@ namespace Yamadev.YamaStream
       bool leavesBeginning = _beforeBeginning && place >= 0f;
       _beforeBeginning = place < 0f;
       float targetTime = Mathf.Clamp(place, 0, Duration);
-      // In seconds of real time.
+      // In seconds of real time. The owner's video, which goes back at the end
+      // of a repeated section, is not taken past it.
       if (force || leavesBeginning || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
-        SeekLocal(targetTime);
+      {
+        if (!force && OwnsPlayback && RepeatUtils.IsOn(_repeat) && targetTime > RepeatUtils.GetEndTime(_repeat))
+          SetTime(RepeatUtils.GetStartTime(_repeat));
+        else
+          SeekLocal(targetTime);
+      }
 
       _lastSync = Time.time;
     }
 
-    // Whether a place is one the video can have played on to from where it was
-    // moved to last.
-    private bool IsAtMovedTo(float time)
+    // Whether the video can have played on from one place to another in the time
+    // it has played since it was moved last. While it is paused, none goes by.
+    private bool CanHavePlayed(float from, float to)
     {
-      float played = (time - _movedTo) / Mathf.Max(_speed, 0.1f);
-      return played >= -MOVED_MARGIN && played <= Time.time - _movedAt + MOVED_MARGIN;
+      float played = (to - from) / Mathf.Max(_speed, 0.1f);
+      float since = _playedSinceMove + (IsPlaying ? Time.time - _playingFrom : 0f);
+      return played >= -MOVED_MARGIN && played <= since + MOVED_MARGIN;
     }
 
     // Where the video is, or is on its way to. VideoTime is what the video
@@ -222,7 +236,7 @@ namespace Yamadev.YamaStream
       get
       {
         float time = VideoTime;
-        return _movesOpen == 0 || (_movesOpen == 1 && IsAtMovedTo(time)) ? time : _movedTo;
+        return _movesOpen == 0 || CanHavePlayed(_movedTo, time) ? time : _movedTo;
       }
     }
 
@@ -232,15 +246,15 @@ namespace Yamadev.YamaStream
     // The check made once a second while playing. A video that has not gone on
     // since the last check is buffering, or still has a move to make: moving it
     // again would throw away what has loaded, and leave it stuck. A move can
-    // look like going on, once each, so away from where the video was moved to
-    // it has to go on for more checks than there are moves left.
+    // look like going on, once each, wherever it leads, so the video has to go
+    // on for more checks than there are moves left.
     private void CheckVideoTime()
     {
       float videoTime = VideoTime;
       float played = (videoTime - _lastCheckedVideoTime) / Mathf.Max(_speed, 0.1f);
       _lastCheckedVideoTime = videoTime;
       _wentOnFor = played > 0f && played <= Time.time - _lastSync + PLAYED_MARGIN ? _wentOnFor + 1 : 0;
-      if (_wentOnFor >= 2 && (_wentOnFor > _movesOpen || IsAtMovedTo(videoTime))) _movesOpen = 0;
+      if (_wentOnFor > _movesOpen) _movesOpen = 0;
       if (!VideoGoesOn)
       {
         _lastSync = Time.time;
