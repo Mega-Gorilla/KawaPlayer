@@ -60,6 +60,30 @@ namespace Yamadev.YamaStream
       return rest.Substring(slashIndex);
     }
 
+    // The translation key of the name of a site, which the screen names while
+    // it loads one (issue #384), or empty for any other URL. The sites are
+    // those tried on VRChat, whether their videos played (the guide's list)
+    // or not (GetUnsupportedSiteKey).
+    public static string GetSiteKey(string url)
+    {
+      if (IsYouTubeUrl(url)) return "site.youtube";
+      string host = GetHostFromUrl(url);
+      if (string.IsNullOrEmpty(host)) return string.Empty;
+      if (host.StartsWith("www.") || host.StartsWith("m.")) host = host.Substring(host.IndexOf('.') + 1);
+      if (host == "twitch.tv" || host == "clips.twitch.tv") return "site.twitch";
+      if (host == "twitcasting.tv") return "site.twitcasting";
+      if (host == "facebook.com" || host == "fb.watch") return "site.facebook";
+      if (host == "x.com" || host == "twitter.com" || host == "mobile.twitter.com") return "site.x";
+      if (host == "soundcloud.com" || host == "on.soundcloud.com") return "site.soundcloud";
+      if (host == "mixcloud.com") return "site.mixcloud";
+      if (host == "nicovideo.jp") return "site.niconico";
+      if (host == "vimeo.com" || host == "player.vimeo.com") return "site.vimeoName";
+      if (host == "tiktok.com") return "site.tiktok";
+      if (host == "dailymotion.com") return "site.dailymotion";
+      if (host == "v.youku.com") return "site.youku";
+      return string.Empty;
+    }
+
     // The translation key of the name of a site not supported, as its videos
     // failed when tried on VRChat (issue #361), or empty for any other URL. Only
     // the forms of URL that were tried: it is read after a video has failed, so
@@ -117,11 +141,13 @@ namespace Yamadev.YamaStream
       return text.Substring(start, end - start).Replace("&amp;", "&");
     }
 
+    // youtube-nocookie.com is YouTube's own, for its embeds that track less.
     public static bool IsYouTubeUrl(string url)
     {
       string host = GetHostFromUrl(url);
       if (string.IsNullOrEmpty(host)) return false;
-      return host == "youtube.com" || host.EndsWith(".youtube.com") || host == "youtu.be";
+      return host == "youtube.com" || host.EndsWith(".youtube.com") || host == "youtu.be"
+        || host == "youtube-nocookie.com" || host.EndsWith(".youtube-nocookie.com");
     }
   }
 }

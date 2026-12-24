@@ -132,6 +132,8 @@ namespace Yamadev.YamaStream.UI
 
     [Header("Loading & Message")]
     [SerializeField] private GameObject _loadingIndicator;
+    // The indicator's icon, which turns yellow or red (issue #384).
+    [SerializeField] private Image _loadingIcon;
     [SerializeField] private Text _statusMessageText;
     [SerializeField, RegisterEvent(nameof(InputField.onValueChanged), nameof(RestoreErrorCopyUrl))] private InputField _errorCopyField;
     [SerializeField] private Text _errorCopyLabel;
@@ -427,8 +429,8 @@ namespace Yamadev.YamaStream.UI
 
     // The bar's other buttons follow the same rule, pressable only when
     // pressing would do anything (#258 P5b): play and stop do nothing while
-    // stopped (stop still clears an error), back needs a place in a playlist,
-    // and next a place or a track in the queue. While stopped, the URL field
+    // stopped (stop still clears an error, and a retry waiting), back needs a
+    // place in a playlist, and next a place or a track in the queue. While stopped, the URL field
     // is the main action and shows its filled ground (its child Emphasis).
     private void UpdateControlsView()
     {
@@ -438,7 +440,7 @@ namespace Yamadev.YamaStream.UI
       var queue = _controller.Queue;
       bool queued = Utilities.IsValid(queue) && queue.TrackCount > 0;
       SetPressable(_playButton, !stopped);
-      SetPressable(_stopButton, !stopped || _controller.IsError);
+      SetPressable(_stopButton, _controller.CanStop);
       SetPressable(_backwardButton, inPlaylist);
       SetPressable(_forwardButton, inPlaylist || queued);
       if (Utilities.IsValid(_urlInputField))
@@ -930,7 +932,7 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.Reload();
+      _controller.ReloadFor("msg.reload.resync", string.Empty);
     }
 
     public void Repeat()
@@ -1073,7 +1075,9 @@ namespace Yamadev.YamaStream.UI
     public void SetSpeed()
     {
       if (!Utilities.IsValid(_speedSlider)) return;
-      if (_controller.SyncedState != PlayerState.Idle && (_controller.Stopped || _controller.IsLoading))
+      // Not while this player loads or has failed, but a retry waiting takes
+      // the change.
+      if (_controller.SyncedState != PlayerState.Idle && !_controller.RetryWaiting && (_controller.Stopped || _controller.IsLoading))
       {
         UpdateUI();
         return;
@@ -1208,7 +1212,7 @@ namespace Yamadev.YamaStream.UI
       UpdatePlaybackView();
       UpdateScreenView();
       UpdateTrackView();
-      UpdateLoadingView();
+      UpdateStatusView();
       UpdateAudioView();
       UpdateReloadButton();
     }
@@ -1382,183 +1386,6 @@ namespace Yamadev.YamaStream.UI
       if (Utilities.IsValid(_brightnessValueText)) _brightnessValueText.text = $"{Mathf.Ceil(_controller.Brightness * 100)}%";
     }
 
-    // What shows behind an error's message.
-    private void ShowErrorScreen()
-    {
-      if (Utilities.IsValid(_loadingIndicator)) _loadingIndicator.SetActive(true);
-      if (Utilities.IsValid(_userUIAnimator)) _userUIAnimator.SetBool("Loading", false);
-      UpdateIdleScreenShown(true);
-    }
-
-    private void UpdateErrorView(VideoError videoError)
-    {
-      ShowErrorScreen();
-      if (!_statusMessageText) return;
-      string message;
-      switch (videoError)
-      {
-        case VideoError.Unknown:
-          message = GetTranslation("error.unknown");
-          break;
-        case VideoError.InvalidURL:
-          message = GetTranslation("error.invalidUrl");
-          break;
-        case VideoError.AccessDenied:
-          message = GetTranslation("error.accessDenied");
-          break;
-        case VideoError.RateLimited:
-          message = GetTranslation("error.rateLimited");
-          break;
-        case VideoError.PlayerError:
-          message = GetTranslation("error.playerError");
-          break;
-        default:
-          return;
-      }
-      if (TrySetSiteMessage(videoError))
-      {
-        // Says more than the message it replaces, whose kind of error is still
-        // in the details. The screen has room for three lines above them.
-        message = _siteMessage;
-        UpdateErrorCopyField();
-      }
-      else
-      {
-        // The latest error says what is wrong now: a site's message kept from
-        // an earlier try would come back with the next redraw (see below).
-        ClearSiteMessage();
-        string hint = GetErrorHint(videoError);
-        if (!string.IsNullOrEmpty(hint)) message = $"{message}\n{hint}";
-      }
-      _statusMessageText.text = message;
-      SetErrorDetailsButtonShown(true);
-    }
-
-    // Udon is told only PlayerError, whatever went wrong, so the viewer cannot
-    // tell a fault from a site VRChat cannot play. A site that failed when
-    // tried is named as not supported (issue #361). False for any other URL
-    // or kind of error.
-    private bool TrySetSiteMessage(VideoError videoError)
-    {
-      string url = TrackUtils.GetUrl(_controller.Track).Get();
-
-      // An embed code never plays, whichever error it ends in.
-      if (UrlUtils.IsVimeoEmbedCode(url))
-      {
-        _errorCopyUrl = UrlUtils.GetVimeoEmbedUrl(url);
-        _siteMessage = GetTranslation("error.vimeoEmbedCode");
-        return true;
-      }
-
-      if (videoError != VideoError.PlayerError || _playbackImage) return false;
-
-      string siteKey = UrlUtils.GetUnsupportedSiteKey(url);
-      if (string.IsNullOrEmpty(siteKey)) return false;
-
-      _siteMessage = GetTranslation("error.siteUnsupported").Replace("{0}", GetTranslation(siteKey));
-      if (siteKey != "site.vimeo") return true;
-
-      // Vimeo's player can play a video the page's address cannot, though not
-      // all of those tried, and some with no sound. The screen's text cannot be
-      // copied and a world cannot make a URL from text, so the viewer copies the
-      // URL from a field and enters it (issue #361).
-      _errorCopyUrl = UrlUtils.GetVimeoPlayerUrl(url);
-      _siteMessage += "\n" + GetTranslation(string.IsNullOrEmpty(_errorCopyUrl) ? "error.vimeoShareEmbed" : "error.vimeoShareEmbedOrCopy");
-      return true;
-    }
-
-    // A named site's message stays until another video loads, this one stops or
-    // gets ready, or another kind of error comes: the retries would otherwise
-    // take it, and the field being copied from, away every few seconds.
-    private string _siteMessage = string.Empty;
-    private string _errorCopyUrl = string.Empty;
-
-    private void ClearSiteMessage()
-    {
-      _siteMessage = string.Empty;
-      _errorCopyUrl = string.Empty;
-      UpdateErrorCopyField();
-    }
-
-    private void UpdateErrorCopyField()
-    {
-      if (!Utilities.IsValid(_errorCopyField)) return;
-      bool shown = !string.IsNullOrEmpty(_errorCopyUrl);
-      if (shown)
-      {
-        _errorCopyField.text = _errorCopyUrl;
-        if (Utilities.IsValid(_errorCopyLabel)) _errorCopyLabel.text = GetTranslation("button.copyUrl");
-      }
-      _errorCopyField.gameObject.SetActive(shown);
-    }
-
-    // The field is not read-only, so that VRChat treats it as any other field;
-    // what the viewer types in is undone, as in the dialog's.
-    public void RestoreErrorCopyUrl()
-    {
-      if (Utilities.IsValid(_errorCopyField) && _errorCopyField.text != _errorCopyUrl) _errorCopyField.text = _errorCopyUrl;
-    }
-
-    // YouTube has its own line, and any other failure the same one (a track
-    // from VHub comes by VHub's address, which names no site).
-    private string GetErrorHint(VideoError videoError)
-    {
-      if (ShouldShowYouTubeHint(videoError))
-      {
-        // InvalidURL gets its own wording: a YouTube URL that passed the host
-        // check is syntactically valid, so the failure is in resolution (video
-        // missing/private, or a yt-dlp failure - the editor resolver maps
-        // empty yt-dlp output to InvalidURL). Retrying is not suggested there
-        // because the video may simply not exist.
-        return GetTranslation(videoError == VideoError.InvalidURL ? "error.youtubeHintInvalidUrl" : "error.youtubeHint");
-      }
-      if (videoError != VideoError.PlayerError || _playbackImage) return string.Empty;
-      return GetTranslation("error.siteMayFail");
-    }
-
-    private bool ShouldShowYouTubeHint(VideoError videoError)
-    {
-      // Unknown, InvalidURL and PlayerError: YouTube playback failures
-      // observed on the real client arrived as PlayerError (issue #80), while
-      // the editor resolver maps them to InvalidURL. PlayerError alone cannot
-      // tell where the failure happened (resolver, YouTube, AVPro, network),
-      // but the hint only states the observed result and a retry suggestion,
-      // so it stays accurate. AccessDenied already carries an actionable
-      // base message (Allow Untrusted URLs) and RateLimited is VRChat's 5s
-      // limit, so those get no hint. Detection is additive: direct YouTube
-      // URLs match by host, and PlaylistLoader tracks (VHub redirect URLs)
-      // match by the provider carried in the track extension when the server
-      // supplies one (issue #72).
-      switch (videoError)
-      {
-        case VideoError.Unknown:
-        case VideoError.InvalidURL:
-        case VideoError.PlayerError:
-          var track = _controller.Track;
-          return UrlUtils.IsYouTubeUrl(TrackUtils.GetUrl(track).Get())
-              || TrackProviderUtils.IsYouTube(track);
-        default:
-          return false;
-      }
-    }
-
-    private void UpdateLoadingView()
-    {
-      if (!string.IsNullOrEmpty(_siteMessage))
-      {
-        ShowErrorScreen();
-        _statusMessageText.text = _siteMessage;
-        SetErrorDetailsButtonShown(true);
-        return;
-      }
-      if (Utilities.IsValid(_loadingIndicator)) _loadingIndicator.SetActive(_controller.IsLoading);
-      if (Utilities.IsValid(_userUIAnimator)) _userUIAnimator.SetBool("Loading", _controller.IsLoading);
-      if (Utilities.IsValid(_statusMessageText)) _statusMessageText.text = GetTranslation("msg.videoLoading");
-      SetErrorDetailsButtonShown(false);
-      // UpdateUI and a retry after an error both come here.
-      UpdateIdleScreenShown(false);
-    }
-
     // The settings' About category (issue #341). UI Text wraps only at
     // spaces, so a Japanese line of the update log with an early space
     // broke there and left a stub of a line: spaces that do not break let
@@ -1619,13 +1446,13 @@ namespace Yamadev.YamaStream.UI
       if (Utilities.IsValid(_soundOnlyText)) _soundOnlyText.gameObject.SetActive(soundOnly);
     }
 
-    // The idle screen shows while stopped, loading or showing an error, and
-    // the logo and name over the default image. The loading icon and words,
-    // and an error's message, are drawn where the name is (#332), so while
-    // either shows, the logo and name give way and the background stays.
-    private void UpdateIdleScreenShown(bool error)
+    // The idle screen shows while stopped or while a message shows (loading,
+    // a retry, an error), and the logo and name over the default image. The
+    // loading icon and words, and an error's message, are drawn where the
+    // name is (#332), so while either shows, the logo and name give way and
+    // the background stays.
+    private void UpdateIdleScreenShown(bool message)
     {
-      bool message = error || _controller.IsLoading;
       if (Utilities.IsValid(_idleScreenLogo))
         _idleScreenLogo.SetActive(Utilities.IsValid(_idleScreenSprite) && _idleScreenSprite == _defaultIdleScreenSprite && !message);
       if (Utilities.IsValid(_idleScreenImage) && Utilities.IsValid(_idleScreenSprite))
@@ -1648,11 +1475,7 @@ namespace Yamadev.YamaStream.UI
     // at once, on every UI, shown or not (#356). They mark it to be redrawn
     // in Update, once, and not until the UI is on, unless an error or
     // another redraw comes first.
-    public override void AfterVideoReady()
-    {
-      ClearSiteMessage();
-      RequestUpdateUI();
-    }
+    public override void AfterVideoReady() => RequestUpdateUI();
     public override void AfterVideoStarted()
     {
       RequestUpdateUI();
@@ -1669,23 +1492,15 @@ namespace Yamadev.YamaStream.UI
     public override void AfterVideoStopped()
     {
       SetSoundOnly(false);
-      ClearSiteMessage();
       RequestUpdateUI();
       RequestTracksRedraw();
     }
+    // The controller keeps the error and its retry (issue #384), so a redraw
+    // left for Update, or a UI that starts later, draws the same.
     public override void AfterVideoErrorOccurred(VideoError videoError)
     {
-      // The error is drawn from this event, not from the controller, whose
-      // player in use may already be the fallback, not in error. So the
-      // redraw asked for before it is done first, as each event drew at once
-      // before: left for Update, it put the loading words back over the error.
       SetSoundOnly(false);
-      if (_uiUpdateWaiting) UpdateUI();
-      ReadPlaybackState();
-      UpdateErrorView(videoError);
-      // Stop clears an error, so it stays pressable after one.
-      UpdateControlsView();
-      UpdateReloadButton();
+      RedrawStatus();
     }
     public override void AfterPlayerHandlerChanged(VideoPlayerType playerType) => UpdateUI();
     public override void AfterTimeChanged(float time) => UpdateProgressView();
@@ -1697,7 +1512,6 @@ namespace Yamadev.YamaStream.UI
     public override void AfterTrackLoaded()
     {
       SetSoundOnly(false);
-      ClearSiteMessage();
       RequestUpdateUI();
       RequestTracksRedraw();
     }
@@ -1705,10 +1519,7 @@ namespace Yamadev.YamaStream.UI
     public override void AfterVideoRetry()
     {
       SetSoundOnly(false);
-      ReadPlaybackState();
-      UpdateLoadingView();
-      UpdateControlsView();
-      UpdateReloadButton();
+      RedrawStatus();
     }
     public override void AfterQueueUpdated()
     {

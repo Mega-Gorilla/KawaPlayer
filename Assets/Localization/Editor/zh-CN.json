@@ -66,7 +66,7 @@
   "settings.playback.lowLatency.tooltip": "启用后，最大限度减少直播延迟。",
   "settings.playback.maxRetry.tooltip": "视频加载失败时的最大重试次数。",
   "settings.playback.fallbackAfterErrors": "备用播放器切换错误数",
-  "settings.playback.fallbackAfterErrors.tooltip": "发生指定次数错误后切换到备用播放器。设为0则禁用。",
+  "settings.playback.fallbackAfterErrors.tooltip": "连续计数（会重试的错误不分种类）到这个次数的错误如果是 Player Error，则切换到另一个视频播放器重试。设为0则禁用。YouTube 视频只用 AVPro 重试。",
   "settings.screen.targets": "屏幕目标",
   "settings.screen.mainTextureProperty": "主纹理属性名",
   "settings.screen.mainTextureProperty.tooltip": "指定用于应用视频纹理的着色器属性名。",

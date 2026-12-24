@@ -177,6 +177,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader.Editor
           playerType = (VideoPlayerType)mode,
           title = title,
           url = slotUrl,
+          provider = track["provider"]?.Type == JTokenType.String ? track["provider"].Value<string>() : string.Empty,
         });
       }
 

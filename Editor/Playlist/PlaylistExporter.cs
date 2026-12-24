@@ -179,13 +179,15 @@ namespace Yamadev.YamaStream.Editor
         return false;
       }
       if (!TryString(item, "title", where, out string title, out error)
-        || !TryString(item, "url", where, out string url, out error)) return false;
+        || !TryString(item, "url", where, out string url, out error)
+        || !TryString(item, "provider", where, out string provider, out error)) return false;
 
       track = new PlaylistTrack
       {
         playerType = playerType,
         title = title,
-        url = url
+        url = url,
+        provider = provider
       };
       return true;
     }

@@ -91,10 +91,12 @@ namespace Yamadev.YamaStream.Editor
           var videoPlayerTypes = item.tracks.Select(track => BakedPlayerType(item, track)).ToArray();
           var titles = item.tracks.Select(track => track.title ?? string.Empty).ToArray();
           var urls = item.tracks.Select(track => new VRCUrl(track.url ?? string.Empty)).ToArray();
+          var providers = item.tracks.Select(track => TrackProviderUtils.GetProviderByName(track.provider)).ToArray();
 
           udonPlaylist.SetProgramVariable("_videoPlayerTypes", videoPlayerTypes);
           udonPlaylist.SetProgramVariable("_titles", titles);
           udonPlaylist.SetProgramVariable("_urls", urls);
+          udonPlaylist.SetProgramVariable("_providers", providers);
 
           results.Add(udonPlaylist);
         }

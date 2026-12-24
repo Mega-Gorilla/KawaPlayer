@@ -5919,7 +5919,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: 0}
+  m_AnchoredPosition: {x: 0, y: 30}
   m_SizeDelta: {x: 100, y: 100}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &5062677553248159829
@@ -7112,8 +7112,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0.5}
   m_AnchorMax: {x: 0.5, y: 0.5}
-  m_AnchoredPosition: {x: 0, y: -120}
-  m_SizeDelta: {x: 12000, y: 1000}
+  m_AnchoredPosition: {x: 0, y: -140}
+  m_SizeDelta: {x: 12000, y: 1400}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &1187187972572950605
 CanvasRenderer:
@@ -7154,7 +7154,7 @@ MonoBehaviour:
     m_AlignByGeometry: 0
     m_RichText: 1
     m_HorizontalOverflow: 0
-    m_VerticalOverflow: 0
+    m_VerticalOverflow: 1
     m_LineSpacing: 1
   m_Text: "Access Denied...\n\u300CAllow Untrusted URLs\u300D\u304C\u9069\u7528\u3055\u308C\u3066\u3044\u308B\u304B\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002"
 --- !u!1 &5970894808151845055
@@ -11020,6 +11020,7 @@ MonoBehaviour:
   _maxResolution2160Toggle: {fileID: 3931309612617063973}
   _maxResolution4320Toggle: {fileID: 5178838265408702316}
   _loadingIndicator: {fileID: 4994357436675549797}
+  _loadingIcon: {fileID: 2601028037243676878}
   _statusMessageText: {fileID: 2808110276157664115}
   _errorCopyField: {fileID: 4542603703894578875}
   _errorCopyLabel: {fileID: 538950568076172803}

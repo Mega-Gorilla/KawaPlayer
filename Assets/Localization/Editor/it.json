@@ -68,7 +68,7 @@
   "settings.playback.maxRetry": "Numero Massimo Riprove",
   "settings.playback.maxRetry.tooltip": "Numero massimo di tentativi in caso di errore di caricamento video.",
   "settings.playback.fallbackAfterErrors": "Errori prima del Fallback",
-  "settings.playback.fallbackAfterErrors.tooltip": "Passa al player di fallback dopo il numero specificato di errori. 0 per disabilitare.",
+  "settings.playback.fallbackAfterErrors.tooltip": "Se l'errore con questo numero (contando tutti quelli per cui si riprova) è un Player Error, il nuovo tentativo usa l'altro player video. 0 per disabilitare. I video di YouTube vengono ritentati solo con AVPro.",
   "settings.screen.targets": "Schermi",
   "settings.screen.mainTextureProperty": "Nome Proprietà Texture Principale",
   "settings.screen.mainTextureProperty.tooltip": "Specifica il nome della proprietà shader per applicare la texture video.",
