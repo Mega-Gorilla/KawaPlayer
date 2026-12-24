@@ -71,6 +71,7 @@ namespace Yamadev.YamaStream
       _stopReported = true;
       _playbackNotice++;
       _stopsTold++;
+      _movesOpen = 0;
       _loadUntold = false;
       _startRequested = false;
       _errorRetryCount = 0;
@@ -130,6 +131,8 @@ namespace Yamadev.YamaStream
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
       _lastCheckedVideoTime = -1f;
+      _movesOpen = 0;
+      _wentOnFor = 0;
       ApplySyncedState();
       CheckRepeat();
 
@@ -157,7 +160,9 @@ namespace Yamadev.YamaStream
       }
     }
 
-    public override void AfterVideoStarted()
+    public override void AfterVideoStarted() => StartAt(VideoPlace);
+
+    private void StartAt(float time)
     {
       if (IsStarting)
       {
@@ -172,7 +177,7 @@ namespace Yamadev.YamaStream
         }
         _startRequested = false;
         _syncedState = (byte)PlayerState.Playing;
-        ShareVideoTime(IsLive ? 0f : VideoTime);
+        ShareVideoTime(IsLive ? 0f : time);
         RequestSerialization();
         // Everyone starts at the same place, and only then does the owner's
         // delay move the owner's own video.
@@ -205,6 +210,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoLooped()
     {
       if (IsStarting) return;
+      _movesOpen = 0;
       if (SharesPlayback)
       {
         ShareVideoTime(0f);
@@ -225,6 +231,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoEnded()
     {
       if (IsStarting) return;
+      _movesOpen = 0;
       _noticesUnderWay++;
       if (OwnsPlayback) FinishTrack();
       else _videoEnded = true;

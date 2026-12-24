@@ -149,14 +149,17 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
     {
       if (!_isInitialized) return;
 
-      SetInputSourcesVolume(false, VOLUME_SCALE);
+      SetInputSourcesVolume(VOLUME_SCALE);
       ApplyVolumeToOutputs();
     }
 
-    private void SetInputSourcesVolume(bool mute, float volume)
+    // The input is muted as the player is, whatever the pitch: at VOLUME_SCALE
+    // it could still be heard, faintly.
+    private void SetInputSourcesVolume(float volume)
     {
       if (!Utilities.IsValid(_controller) || !Utilities.IsValid(_controller.AudioSources)) return;
 
+      bool mute = _controller.Mute;
       var audioSources = _controller.AudioSources;
       int len = audioSources.Length;
       for (int i = 0; i < len; i++)
@@ -174,10 +177,7 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
     {
       if (!_isInitialized) return;
 
-      float volume = Utilities.IsValid(_controller) ? _controller.Volume : 1f;
-      bool mute = Utilities.IsValid(_controller) && _controller.Mute;
-
-      SetInputSourcesVolume(mute, volume);
+      SetInputSourcesVolume(Utilities.IsValid(_controller) ? _controller.Volume : 1f);
 
       for (int i = 0; i < _outputSources.Length; i++)
       {
@@ -380,7 +380,7 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
     {
       if (!IsPitchActive) return;
 
-      SetInputSourcesVolume(false, VOLUME_SCALE);
+      SetInputSourcesVolume(VOLUME_SCALE);
       ApplyVolumeToOutputs();
     }
 
@@ -394,7 +394,7 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
       }
       else
       {
-        SetInputSourcesVolume(false, VOLUME_SCALE);
+        SetInputSourcesVolume(VOLUME_SCALE);
         ApplyVolumeToOutputs();
       }
     }

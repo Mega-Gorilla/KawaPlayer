@@ -30,18 +30,6 @@ namespace Yamadev.YamaStream
     private bool _stopped = true;
     private bool _isError;
     private bool _hasStarted;
-    // Seeks take time, and several asked for in a row are done one after the
-    // other. Until the video has come to where it was moved to last, that is
-    // where it is while it stands still, whatever place it gives meanwhile, and
-    // while it plays as long as it gives the place it was at before.
-    private bool _moving;
-    private float _movedFrom;
-    private float _movedTo;
-    private float _movedAt;
-    // In seconds of the video: how far from the place asked for a seek may end.
-    private const float SEEK_MARGIN = 1f;
-    private const float MAX_SPEED = 2f;
-
     // Ready and Error do not say which URL they are for, and Stop does not
     // call off VRChat's resolving of one: its video still opens, even after
     // the video asked for next. So one URL is with the video player at a
@@ -212,28 +200,13 @@ namespace Yamadev.YamaStream
       get
       {
         if (!Utilities.IsValid(_baseVideoPlayer)) return 0;
-        float time = _baseVideoPlayer.GetTime();
-        SettleMove(time);
-        return _moving && (!IsPlaying || time == _movedFrom) ? _movedTo : time;
+        return _baseVideoPlayer.GetTime();
       }
       set
       {
         if (!Utilities.IsValid(_baseVideoPlayer)) return;
-        _movedFrom = _baseVideoPlayer.GetTime();
-        _movedTo = value;
-        _movedAt = UnityEngine.Time.time;
-        _moving = true;
         _baseVideoPlayer.SetTime(value);
       }
-    }
-
-    // A video that plays has come to where it was moved to once it gives a
-    // place that it can have played on to from there.
-    private void SettleMove(float time)
-    {
-      if (!_moving || !IsPlaying || time == _movedFrom) return;
-      float played = time - _movedTo;
-      _moving = played < -SEEK_MARGIN || played > SEEK_MARGIN + (UnityEngine.Time.time - _movedAt) * MAX_SPEED;
     }
 
     public override float Duration
@@ -338,8 +311,6 @@ namespace Yamadev.YamaStream
     public override void Play()
     {
       if (_stopped || IsPlaying || !Utilities.IsValid(_baseVideoPlayer)) return;
-      // It plays on from where it was moved to, not from the place it gives now.
-      _movedFrom = _baseVideoPlayer.GetTime();
       _baseVideoPlayer.Play();
       if (Utilities.IsValid(_listener)) _listener.AfterVideoPlayed();
     }
@@ -347,7 +318,6 @@ namespace Yamadev.YamaStream
     public override void Pause()
     {
       if (_stopped || !IsPlaying || !Utilities.IsValid(_baseVideoPlayer)) return;
-      SettleMove(_baseVideoPlayer.GetTime());
       _baseVideoPlayer.Pause();
       if (Utilities.IsValid(_listener)) _listener.AfterVideoPaused();
     }
@@ -365,7 +335,6 @@ namespace Yamadev.YamaStream
       // would end it without an answer. It is stopped when it answers.
       if (!_loadInFlight) _baseVideoPlayer.Stop();
       _loadedUrl = VRCUrl.Empty;
-      _moving = false;
       _loading = false;
       _stopped = true;
       _isError = false;
@@ -421,7 +390,6 @@ namespace Yamadev.YamaStream
       // this player without telling, and the fallback player may have shown
       // its own and cleared the screens as it stopped.
       _textureNotified = false;
-      _moving = false;
       if (Utilities.IsValid(_listener)) _listener.AfterVideoReady();
     }
 
@@ -435,7 +403,6 @@ namespace Yamadev.YamaStream
     public override void OnVideoEnd()
     {
       if (_stopped || _loading || IsLive || Duration == 0) return;
-      _moving = false;
       if (Utilities.IsValid(_listener)) _listener.AfterVideoEnded();
     }
 
@@ -456,7 +423,6 @@ namespace Yamadev.YamaStream
     public override void OnVideoLoop()
     {
       if (_stopped || _loading) return;
-      _moving = false;
       if (Utilities.IsValid(_listener)) _listener.AfterVideoLooped();
     }
     #endregion

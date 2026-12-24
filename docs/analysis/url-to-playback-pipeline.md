@@ -384,8 +384,8 @@ PlayTrack()
                                                │   Paused   → Handler.Pause()
                                                │   Idle     → Handler.Stop()
                                                │
-                                               ├── EnsureVideoTime()
-                                               │   時刻同期合わせ
+                                               ├── 新しい共有の時刻が届いた場合:
+                                               │   └── EnsureVideoTime(true)
                                                │
                                                └── AfterTrackSynced イベント
 ```
@@ -398,7 +398,7 @@ VRChat の **サーバーの時刻** を使う。だれが、いつ値を送り�
 // Controller.Sync.cs
 ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay
     _syncedVideoTime = Clamp(time, 0, Duration)
-    _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()
+    _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()   // 自分は合わせ終えたものとして覚える
 
 SharedVideoPlace():                   // 全員にとっての今の位置
     offset = 再生中なら サーバー時刻の差 (秒) × Speed、それ以外は 0
@@ -416,7 +416,7 @@ EnsureVideoTime(force):
 ```
 
 **特徴**:
-- 1 秒ごとに確かめる。前に確かめたときから動画が進んでいなければ、何もしない (バッファ中)
+- 1 秒ごとに確かめる。動画が続けて進んでいると分かるまでは、何もしない (バッファ中・シーク中)。見分け方は [再生の同期](playback-sync.md#時刻合わせずれの補正) にある
 - 速度倍率 (`_speed`) を考慮した時刻計算
 - ローカルディレイ (`_localDelay`) によるリップシンク補正。自分の動画だけを動かし、共有の位置には入れない
 - 一時停止中は offset = 0 (時刻ドリフトなし)

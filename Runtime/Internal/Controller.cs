@@ -712,7 +712,8 @@ namespace Yamadev.YamaStream
       {
         var start = RepeatUtils.GetStartTime(_repeat);
         var end = RepeatUtils.GetEndTime(_repeat);
-        if (ActiveHandler.Time > end || ActiveHandler.Time < start) SetTime(start);
+        float place = VideoPlace;
+        if (place > end || place < start) SetTime(start);
       }
 
       SendCustomEventDelayedSeconds(nameof(_CheckRepeat), 0.5f);
@@ -756,8 +757,13 @@ namespace Yamadev.YamaStream
     // the place may never come to rest: the rounds have an end.
     private void MoveVideo(float time)
     {
+      if (IsAtMovedTo(VideoTime)) _movesOpen = 0;
       ActiveHandler.Time = time;
-      _lastCheckedVideoTime = time;
+      _movedTo = time;
+      _movedAt = Time.time;
+      _movesOpen++;
+      _wentOnFor = 0;
+      _lastCheckedVideoTime = VideoTime;
       // One that has ended plays on from there, unless it is still at its end.
       if (_videoEnded || _resumeDue)
       {
@@ -765,7 +771,6 @@ namespace Yamadev.YamaStream
         _resumeDue = !_videoEnded;
       }
 
-      _movedTo = time;
       _moveUntold = true;
       if (_tellingMove) return;
       _tellingMove = true;

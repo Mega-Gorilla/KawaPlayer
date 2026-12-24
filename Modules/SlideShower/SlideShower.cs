@@ -26,7 +26,7 @@ namespace Yamadev.YamaStream.Modules.SlideShower
       get
       {
         if (!_slideMode || _controller.Stopped || _controller.IsLoading || _slideSeconds < 1) return -1;
-        return Mathf.FloorToInt(_controller.VideoTime) / _slideSeconds + 1;
+        return Mathf.FloorToInt(_controller.VideoPlace) / _slideSeconds + 1;
       }
     }
     public int SlidePageCount

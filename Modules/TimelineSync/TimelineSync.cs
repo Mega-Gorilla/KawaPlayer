@@ -14,6 +14,13 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     [SerializeField] private PlayableDirector[] _timelines;
     [SerializeField] private bool[] _hideOnStop;
     private int _currentIndex = -1;
+    // The video gets to where it is played from later than the timeline, which
+    // is there at once. Once the video plays on, the timeline is put right.
+    private const float SETTLE_INTERVAL = 1f;
+    private const float SETTLE_MARGIN = 0.9f;
+    private bool _settleDue;
+    private bool _settleScheduled;
+    private float _settleFrom;
 
     public override void Start()
     {
@@ -67,10 +74,40 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
       CurrentTimeline.time = time;
       CurrentTimeline.Play();
+      SettleTimeline();
+    }
+
+    private void SettleTimeline()
+    {
+      _settleDue = true;
+      if (_settleScheduled) return;
+      _settleScheduled = true;
+      _settleFrom = _controller.VideoTime;
+      SendCustomEventDelayedSeconds(nameof(_SettleTimeline), SETTLE_INTERVAL);
+    }
+
+    public void _SettleTimeline()
+    {
+      _settleScheduled = false;
+      if (!_settleDue || !Utilities.IsValid(CurrentTimeline)) return;
+
+      // Not by a video that stands still to buffer, which VideoGoesOn tells up
+      // to a second late: one that catches up by itself would leave the
+      // timeline behind.
+      float time = _controller.VideoTime;
+      if (!_controller.VideoGoesOn || time - _settleFrom < SETTLE_INTERVAL * _controller.Speed * 0.5f)
+      {
+        SettleTimeline();
+        return;
+      }
+
+      _settleDue = false;
+      if (Mathf.Abs((float)CurrentTimeline.time - time) >= SETTLE_MARGIN) CurrentTimeline.time = time;
     }
 
     private void PauseTimeline(float time)
     {
+      _settleDue = false;
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
       CurrentTimeline.time = time;
@@ -82,10 +119,12 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
       CurrentTimeline.time = time;
+      if (Utilities.IsValid(_controller) && _controller.IsPlaying) SettleTimeline();
     }
 
     private void StopTimeline()
     {
+      _settleDue = false;
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
       CurrentTimeline.time = 0f;
@@ -118,8 +157,8 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       // Other clients stay paused until the shared start reaches them.
       if (!Utilities.IsValid(_controller)) return;
       if (_controller.IsStarting && Networking.IsOwner(_controller.gameObject)) return;
-      if (_controller.SyncedState == PlayerState.Playing) PlayTimeline(_controller.VideoTime);
-      else PauseTimeline(_controller.VideoTime);
+      if (_controller.SyncedState == PlayerState.Playing) PlayTimeline(_controller.VideoPlace);
+      else PauseTimeline(_controller.VideoPlace);
     }
 
     public override void AfterVideoLooped()
@@ -130,13 +169,13 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     public override void AfterVideoPlayed()
     {
       if (!Utilities.IsValid(_controller)) return;
-      PlayTimeline(_controller.VideoTime);
+      PlayTimeline(_controller.VideoPlace);
     }
 
     public override void AfterVideoPaused()
     {
       if (!Utilities.IsValid(_controller)) return;
-      PauseTimeline(_controller.VideoTime);
+      PauseTimeline(_controller.VideoPlace);
     }
 
     // One whose delay is ahead ends before the others do: nothing tells it of
@@ -144,7 +183,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     public override void AfterVideoEnded()
     {
       if (!Utilities.IsValid(_controller)) return;
-      PauseTimeline(_controller.VideoTime);
+      PauseTimeline(_controller.VideoPlace);
     }
 
     public override void AfterVideoStopped()
