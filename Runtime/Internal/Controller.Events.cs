@@ -12,10 +12,14 @@ namespace Yamadev.YamaStream
     // would take it for the newer.
     private int _playbackNotice;
     // Counts the stops told of. What a listener is told of a video that was
-    // loaded, got ready, started or is loaded again stays true when another
-    // pauses it, but not once it was stopped or replaced: those who had still
-    // to hear of it are then not told, or they would take it for the newer.
+    // loaded, got ready, started, was moved or is loaded again stays true when
+    // another pauses it, but not once it was stopped or replaced: those who had
+    // still to hear of it are then not told, or they would take it for the
+    // newer.
     private int _stopsTold;
+    // The load under way is still to be told of. A field, as a listener told of
+    // the track may choose another meanwhile, whose load is then told of first.
+    private bool _loadUntold;
 
     public override void AfterVideoPlayed()
     {
@@ -66,6 +70,7 @@ namespace Yamadev.YamaStream
       _stopReported = true;
       _playbackNotice++;
       _stopsTold++;
+      _loadUntold = false;
       _startRequested = false;
       _errorRetryCount = 0;
       _retryAt = 0f;

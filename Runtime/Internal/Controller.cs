@@ -406,7 +406,9 @@ namespace Yamadev.YamaStream
       TakeOwnership();
       ShareVideoPlace();
       _syncedState = (byte)PlayerState.Playing;
-      ActiveHandler.Play();
+      // Paused while its video had ended here already: that has no end to come.
+      if (_videoEnded) FinishTrack();
+      else ActiveHandler.Play();
       Share();
     }
 
@@ -722,18 +724,13 @@ namespace Yamadev.YamaStream
       _lastSetTimeFrame = Time.frameCount;
 
       TakeOwnership();
-      _videoEnded = false;
-      ActiveHandler.Time = time;
-      // A video that has ended plays on from there.
-      ApplySyncedState();
       if (SharesPlayback)
       {
         UpdateSyncedVideoTime(time);
         RequestSerialization();
       }
-
-      NotifyTimeChanged(time);
       PrintLog($"{ActiveHandler.Type.GetString()}: Set video time: {time}.");
+      MoveVideo(time);
     }
 
     // Places this player's video by the shared time, without sharing a time:
@@ -745,20 +742,32 @@ namespace Yamadev.YamaStream
     {
       if (IsLive || Time.frameCount == _lastSetTimeFrame) return;
 
-      _videoEnded = false;
-      ActiveHandler.Time = time;
-      NotifyTimeChanged(time);
       PrintLog($"{ActiveHandler.Type.GetString()}: Follow the shared time: {time}.");
+      MoveVideo(time);
     }
 
-    private void NotifyTimeChanged(float time)
+    // Whoever seeks has settled what is shared before this: a listener told of
+    // it may stop or choose another track, and nothing is written over that.
+    private void MoveVideo(float time)
     {
+      ActiveHandler.Time = time;
+      // One that has ended plays on from there, unless it is still at its end.
+      if (_videoEnded || _resumeDue)
+      {
+        _videoEnded = time >= Duration;
+        _resumeDue = !_videoEnded;
+      }
+
+      int stops = _stopsTold;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && stops == _stopsTold; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterTimeChanged(time);
       }
+      if (!_resumeDue) return;
+      _resumeDue = false;
+      ApplySyncedState();
     }
 
     public object[] Track
@@ -872,14 +881,17 @@ namespace Yamadev.YamaStream
       // A listener told of the stop that a reload makes stopped for everyone.
       if (SyncedState == PlayerState.Idle) return;
 
-      int stops = _stopsTold;
       bool trackUpdated = !isReload || string.IsNullOrEmpty(TrackUtils.GetUrl(Track).Get());
       if (trackUpdated) _track = track;
       MarkLoadStarted();
+      _loadUntold = true;
       ActiveHandler.LoadTrack(track);
       PrintLog($"Load url: {TrackUtils.GetUrl(track)}.");
 
       if (trackUpdated) NotifyTrackUpdated();
+      if (!_loadUntold) return;
+      _loadUntold = false;
+      int stops = _stopsTold;
       int len = _listeners.Length;
       for (int i = 0; i < len && stops == _stopsTold; i++)
       {

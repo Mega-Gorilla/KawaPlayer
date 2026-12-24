@@ -44,6 +44,9 @@ namespace Yamadev.YamaStream
     // This player's video ended while someone else was the owner, whose own
     // still played. Whoever becomes the owner then has no end to come.
     private bool _videoEnded;
+    // It was moved back from its end, and plays on once the listeners have been
+    // told of the move. A field, as one of them may move it again meanwhile.
+    private bool _resumeDue;
 
     private void ApplySyncedState()
     {
@@ -72,7 +75,8 @@ namespace Yamadev.YamaStream
           if (_startRequested && ActiveHandler.HasStarted) AfterVideoStarted();
           break;
         case PlayerState.Playing:
-          if (!IsPlaying) ActiveHandler.Play();
+          // One that ended here stays there until it is moved from its end.
+          if (!IsPlaying && !_videoEnded) ActiveHandler.Play();
           break;
         case PlayerState.Paused:
           if (!Paused) ActiveHandler.Pause();
