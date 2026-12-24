@@ -1646,7 +1646,13 @@ namespace Yamadev.YamaStream.UI
       if (_hasVideoTexture) SetSoundOnly(false);
     }
     public override void AfterVideoEnded() => RequestUpdateUI();
-    public override void AfterVideoPlayed() => RequestUpdateUI();
+    public override void AfterVideoPlayed()
+    {
+      RequestUpdateUI();
+      // One paused before it started is not told of as started, and AVPro
+      // tells of no second start when it plays on.
+      if (_controller.HasStarted) RequestSoundOnlyCheck();
+    }
     public override void AfterVideoPaused() => RequestUpdateUI();
     public override void AfterVideoStopped()
     {

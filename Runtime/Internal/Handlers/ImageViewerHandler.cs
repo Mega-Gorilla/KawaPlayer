@@ -40,6 +40,9 @@ namespace Yamadev.YamaStream
 
     public override bool IsStopped => !_isReady && !_loading;
 
+    // A picture is there at once, and nothing tells of its start.
+    public override bool HasStarted => _isReady;
+
     public override bool IsError => _isError;
 
     // The downloader's own error and message: the VideoError it maps to

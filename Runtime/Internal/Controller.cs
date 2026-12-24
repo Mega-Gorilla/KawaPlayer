@@ -167,6 +167,8 @@ namespace Yamadev.YamaStream
     public bool Paused => ActiveHandler.IsPaused;
     public bool Stopped => ActiveHandler.IsStopped;
     public bool IsPlaying => ActiveHandler.IsPlaying;
+    // Whether the video loaded has begun to play, and not only been asked to.
+    public bool HasStarted => ActiveHandler.HasStarted;
     public bool IsError => ActiveHandler.IsError;
     public float Duration => ActiveHandler.Duration;
     public float VideoTime => ActiveHandler.Time;
@@ -417,6 +419,7 @@ namespace Yamadev.YamaStream
     public void Pause()
     {
       if (IsStarting || SyncedState == PlayerState.Idle || (SyncedState == PlayerState.Paused && !IsPlaying)) return;
+      bool wasPlaying = IsPlaying;
       TakeOwnership();
       ShareVideoPlace();
       _syncedState = (byte)PlayerState.Paused;
@@ -424,6 +427,9 @@ namespace Yamadev.YamaStream
       ActiveHandler.Pause();
       // Everyone pauses at the same place, this player too.
       EnsureVideoTime(true);
+      // Told as to those who receive it: a video that did not play here tells
+      // of no pause.
+      if (!wasPlaying) NotifyTrackSynced();
     }
 
     // Stops for everyone, also what plays for the others when this player's
