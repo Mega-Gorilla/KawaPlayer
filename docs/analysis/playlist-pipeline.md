@@ -407,7 +407,7 @@ QueueList.RemoveTrack(index)                 (QueueList.cs:64-84)
     └── 知らせのあいだに選ばれた曲があれば PlayChosenTrack()
 ```
 
-履歴に入れる曲は、手元の `Track` ではなく、全員に共有している値から作る。手元の動画がエラーで止まっていても、全員が見ていた曲が入る。オーナーの読み込みが最後まで失敗して再生を始められなかった曲も、`EndFailedStart` から同じ `EndSharedTrack` を通って入る (#391)。
+履歴に入れる曲は、手元の `Track` ではなく、全員に共有している値から作る。手元の動画がエラーで止まっていても、全員が見ていた曲が入る。オーナーの読み込みが最後まで失敗して再生を始められなかった曲も、`TellError` から同じ `EndSharedTrack` を通って入る (#391)。
 
 ---
 
@@ -418,12 +418,21 @@ QueueList.RemoveTrack(index)                 (QueueList.cs:64-84)
 ```
 OnVideoEnd() → AfterVideoEnded()
     │
+    ├── オーナーでない → _videoEnded に覚えておく (先にオーナーになったら、
+    │                     そこで FinishTrack() を呼ぶ)
+    │
+    └── オーナー、ローカルモード → FinishTrack()
+
+FinishTrack()                                (Controller.Events.cs)
+    │
     ├── _forwardInterval >= 0:
     │   ├── _autoForward = true
     │   └── SendCustomEventDelayedSeconds("AutoForward", _forwardInterval)
     │
-    └── _forwardInterval < 0:
-        └── SetPlaylistPlace(-1, -1) (自動進行無効)
+    ├── _forwardInterval < 0:
+    │   └── SetPlaylistPlace(-1, -1) (自動進行無効)
+    │
+    └── ActiveHandler.Stop() → 停止の知らせ (EndTrack)
 
 AutoForward()                                (Controller.Playlist.cs:151-155)
     │
@@ -557,7 +566,7 @@ public override void AfterOwnerChanged()
 }
 ```
 
-Controller のオーナーシップが移転すると、`OnOwnershipTransferred` → `AfterOwnerChanged` イベントを通じて QueueList / HistoryList も追随してオーナーシップを取得する。設計意図として Controller, QueueList, HistoryList は同一オーナーになるよう同期されるが、これは不変条件ではなくイベント駆動の追随取得である (`Controller.Events.cs:247-255`)。
+Controller のオーナーシップが移転すると、`OnOwnershipTransferred` → 次のフレームの `AfterOwnerChanged` イベントを通じて QueueList / HistoryList も追随してオーナーシップを取得する。設計意図として Controller, QueueList, HistoryList は同一オーナーになるよう同期されるが、これは不変条件ではなくイベント駆動の追随取得である (`Controller.Events.cs:247-255`)。
 
 読み込んだプレイリストの枠 (`DynamicPlaylist`) は追随しない。書き換える人がその枠のオーナーにだけなり、Controller のオーナーは替わらない (#391)。
 

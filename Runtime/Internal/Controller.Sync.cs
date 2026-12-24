@@ -41,6 +41,9 @@ namespace Yamadev.YamaStream
     // A load can finish before or after the owner's state arrives. Both
     // paths use this decision, as does a new owner already ready to start.
     private bool _startRequested;
+    // This player's video ended while someone else was the owner, whose own
+    // still played. Whoever becomes the owner then has no end to come.
+    private bool _videoEnded;
 
     private void ApplySyncedState()
     {
@@ -288,7 +291,11 @@ namespace Yamadev.YamaStream
       bool newSharedTime = _syncedServerTimeMs != _appliedSyncedServerTimeMs;
       _appliedSyncedServerTimeMs = _syncedServerTimeMs;
       EnsureVideoTime(newSharedTime);
+      NotifyTrackSynced();
+    }
 
+    private void NotifyTrackSynced()
+    {
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {

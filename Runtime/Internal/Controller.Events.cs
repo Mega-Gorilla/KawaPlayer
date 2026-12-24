@@ -11,6 +11,11 @@ namespace Yamadev.YamaStream
     // still to hear of the first are then not told of it any more, or they
     // would take it for the newer.
     private int _playbackNotice;
+    // Counts the stops told of. What a listener is told of a video that was
+    // loaded, got ready, started or is loaded again stays true when another
+    // pauses it, but not once it was stopped or replaced: those who had still
+    // to hear of it are then not told, or they would take it for the newer.
+    private int _stopsTold;
 
     public override void AfterVideoPlayed()
     {
@@ -43,6 +48,8 @@ namespace Yamadev.YamaStream
     public override void BeforeVideoStop()
     {
       _noticesUnderWay++;
+      _tellingStop = true;
+      _stopReported = false;
       _stopEndsShared = OwnsPlayback && !_reloading && !_receiving;
     }
 
@@ -58,30 +65,12 @@ namespace Yamadev.YamaStream
     {
       _stopReported = true;
       _playbackNotice++;
+      _stopsTold++;
       _startRequested = false;
       _errorRetryCount = 0;
       _retryAt = 0f;
-
-      if (!_reloading)
-      {
-        SetUseFallback(false);
-        // The track's own player still holds the error that the fallback
-        // took over from.
-        if (Handler.IsError) Handler.Stop();
-
-        // Shared, like the track, so they are the owner's to clear, also when
-        // a script stopped the video player itself.
-        if (_stopEndsShared)
-        {
-          _syncedState = (byte)PlayerState.Idle;
-          _repeat = 0;
-        }
-        // Read before the track goes, and told only once all is settled.
-        if (_stopEndsShared && !_isLocal) UpdateSharedTitle();
-        _track = TrackUtils.CreateEmptyTrack();
-        if (_stopEndsShared && !_isLocal) EndSharedTrack();
-        NotifyTrackUpdated();
-      }
+      _videoEnded = false;
+      if (!_reloading) EndTrack();
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
@@ -90,7 +79,29 @@ namespace Yamadev.YamaStream
         if (Utilities.IsValid(listener)) listener.AfterVideoStopped();
       }
       PrintLog($"{_handler.Type.GetString()}: Video stop.");
+      _tellingStop = false;
       EndNotice();
+    }
+
+    private void EndTrack()
+    {
+      SetUseFallback(false);
+      // The track's own player still holds the error that the fallback took
+      // over from.
+      if (Handler.IsError) Handler.Stop();
+
+      // Shared, like the track, so they are the owner's to clear, also when a
+      // script stopped the video player itself.
+      if (_stopEndsShared)
+      {
+        _syncedState = (byte)PlayerState.Idle;
+        _repeat = 0;
+      }
+      // Read before the track goes, and told only once all is settled.
+      if (_stopEndsShared && !_isLocal) UpdateSharedTitle();
+      _track = TrackUtils.CreateEmptyTrack();
+      if (_stopEndsShared && !_isLocal) EndSharedTrack();
+      NotifyTrackUpdated();
     }
 
     // A load really begins, which may be later than the selection when another
@@ -101,6 +112,7 @@ namespace Yamadev.YamaStream
     {
       _lastLoadTime = Time.time;
       _reloadAfterLoad = false;
+      _videoEnded = false;
     }
 
     public override void AfterVideoReady()
@@ -119,8 +131,9 @@ namespace Yamadev.YamaStream
       // another track.
       if (Stopped || IsLoading) return;
 
+      int stops = _stopsTold;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && stops == _stopsTold; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoReady();
@@ -165,8 +178,9 @@ namespace Yamadev.YamaStream
         return;
       }
 
+      int stops = _stopsTold;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && stops == _stopsTold; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoStarted();
@@ -197,28 +211,33 @@ namespace Yamadev.YamaStream
     {
       if (IsStarting) return;
       _noticesUnderWay++;
-      if (OwnsPlayback)
-      {
-        if (_forwardInterval >= 0)
-        {
-          _autoForward = true;
-          WaitForAutoForward();
-        }
-        else
-        {
-          SetPlaylistPlace(-1, -1, string.Empty);
-        }
-        ActiveHandler.Stop();
-      }
+      if (OwnsPlayback) FinishTrack();
+      else _videoEnded = true;
 
+      int notice = _playbackNotice;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && notice == _playbackNotice; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoEnded();
       }
       PrintLog($"{_handler.Type.GetString()}: Video end.");
       EndNotice();
+    }
+
+    // The track is over for everyone once the owner's video has ended.
+    private void FinishTrack()
+    {
+      if (_forwardInterval >= 0)
+      {
+        _autoForward = true;
+        WaitForAutoForward();
+      }
+      else
+      {
+        SetPlaylistPlace(-1, -1, string.Empty);
+      }
+      ActiveHandler.Stop();
     }
 
     public override void AfterVideoErrorOccurred(VideoError videoError)
@@ -309,8 +328,9 @@ namespace Yamadev.YamaStream
       MarkLoadStarted();
       ActiveHandler.LoadTrack(TrackToLoadAgain);
 
+      int stops = _stopsTold;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && stops == _stopsTold; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoRetry();
@@ -319,20 +339,22 @@ namespace Yamadev.YamaStream
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
     {
-      if (IsStarting)
+      if (IsStarting && _startRequested && !Networking.IsOwner(gameObject))
       {
-        if (Networking.IsOwner(gameObject))
-        {
-          // A button may be taking ownership to stop or replace the track.
-          SendCustomEventDelayedFrames(nameof(_ResumePendingStart), 1);
-        }
-        else if (_startRequested)
-        {
-          _startRequested = false;
-          ActiveHandler.Pause();
-        }
+        _startRequested = false;
+        ActiveHandler.Pause();
       }
+      // At once, or the event of an earlier wait of this player's own could
+      // come before the frame is over, and find its time gone by.
       if (_autoForward && Networking.IsOwner(gameObject)) WaitForAutoForward();
+      SendCustomEventDelayedFrames(nameof(_AfterOwnerChanged), 1);
+    }
+
+    // A frame later, as this player may be becoming the owner in the middle of
+    // an operation, such as to stop or replace the track: it is done by now.
+    public void _AfterOwnerChanged()
+    {
+      if (Networking.IsOwner(gameObject)) TakeOverPlayback();
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
@@ -341,14 +363,16 @@ namespace Yamadev.YamaStream
       }
     }
 
-    public void _ResumePendingStart()
+    // What the owner before left for the new one: a track that ended here
+    // first, or a start that all wait for.
+    private void TakeOverPlayback()
     {
-      if (!IsStarting || !Networking.IsOwner(gameObject)) return;
-      // The video may play already for those who had it from the owner before,
-      // which this player had not heard: they wait for its start now, however
-      // long its load takes.
-      RequestSerialization();
-      if (RetryWaiting) return;
+      if (_videoEnded && SyncedState == PlayerState.Playing) FinishTrack();
+      // What was sent as the ownership moved may not have reached everyone. A
+      // video whose start this player had not heard of may play already for
+      // them: they wait for it now, however long its load takes here.
+      Share();
+      if (!IsStarting || RetryWaiting) return;
       // Its video had failed while the start was still someone else's to give.
       // Told once more, now that all stop, the listeners stop too.
       if (IsError) TellError(GetVideoError(0));

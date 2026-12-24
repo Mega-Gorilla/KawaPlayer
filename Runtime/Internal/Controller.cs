@@ -52,6 +52,8 @@ namespace Yamadev.YamaStream
     // asks for, runs once all have heard, or the stop would end that as well.
     private int _noticesUnderWay;
     private bool _stopReported;
+    // A stop is being told. Another one then adds to it, and is not told again.
+    private bool _tellingStop;
     // Whether the stop being told ends the track for everyone. Settled before
     // anyone hears of it: a listener that changes the queue becomes the owner.
     private bool _stopEndsShared;
@@ -156,8 +158,12 @@ namespace Yamadev.YamaStream
     // Whether something may start by itself: not between two tracks, where the
     // next one is on its way.
     public bool CanAutoStart => IsIdle && !WaitingForNextTrack && !Utilities.IsValid(_chosenTrack);
-    // Whether a stop would do anything, for this player or for the others.
-    public bool CanStop => !Stopped || IsError || !CanAutoStart;
+    // Whether there is a video or a track to stop, for this player or for the
+    // others.
+    private bool HasSomethingToStop => !Stopped || IsError || RetryWaiting || SyncedState != PlayerState.Idle;
+    // Whether a stop would do anything: a track that is on its way is called
+    // off as well.
+    public bool CanStop => HasSomethingToStop || WaitingForNextTrack || Utilities.IsValid(_chosenTrack);
     public bool Paused => ActiveHandler.IsPaused;
     public bool Stopped => ActiveHandler.IsStopped;
     public bool IsPlaying => ActiveHandler.IsPlaying;
@@ -419,17 +425,36 @@ namespace Yamadev.YamaStream
     }
 
     // Stops for everyone, also what plays for the others when this player's
-    // own video failed.
+    // own video failed, and calls off what waits: a track chosen, the next
+    // track, a retry, or a reload, which would start the video again.
     public void Stop()
     {
-      // A reload asked for before the stop, still waiting for its time, would
-      // start the video again.
+      bool canStop = CanStop || _autoForward;
       _reloadRequestedAt = 0f;
       _chosenTrack = null;
-      if (!CanStop) return;
+      if (!canStop) return;
       TakeOwnership();
       SetPlaylistPlace(-1, -1, string.Empty);
-      StopAndReport();
+      Share();
+
+      // Every stop is told once. Told of one, a listener may stop as well: the
+      // stop of a reload, or for a track that came in, then ends the track.
+      if (_tellingStop)
+      {
+        _reloading = false;
+        _receiving = false;
+        _stopEndsShared = true;
+        if (_stopReported && SyncedState != PlayerState.Idle) EndTrack();
+      }
+      else if (HasSomethingToStop)
+      {
+        StopAndReport();
+      }
+      else
+      {
+        // Nothing played any more, so there is no stop to tell.
+        NotifyTrackSynced();
+      }
     }
 
 #if !COMPILER_UDONSHARP
@@ -697,7 +722,10 @@ namespace Yamadev.YamaStream
       _lastSetTimeFrame = Time.frameCount;
 
       TakeOwnership();
+      _videoEnded = false;
       ActiveHandler.Time = time;
+      // A video that has ended plays on from there.
+      ApplySyncedState();
       if (SharesPlayback)
       {
         UpdateSyncedVideoTime(time);
@@ -717,6 +745,7 @@ namespace Yamadev.YamaStream
     {
       if (IsLive || Time.frameCount == _lastSetTimeFrame) return;
 
+      _videoEnded = false;
       ActiveHandler.Time = time;
       NotifyTimeChanged(time);
       PrintLog($"{ActiveHandler.Type.GetString()}: Follow the shared time: {time}.");
@@ -843,6 +872,7 @@ namespace Yamadev.YamaStream
       // A listener told of the stop that a reload makes stopped for everyone.
       if (SyncedState == PlayerState.Idle) return;
 
+      int stops = _stopsTold;
       bool trackUpdated = !isReload || string.IsNullOrEmpty(TrackUtils.GetUrl(Track).Get());
       if (trackUpdated) _track = track;
       MarkLoadStarted();
@@ -851,7 +881,7 @@ namespace Yamadev.YamaStream
 
       if (trackUpdated) NotifyTrackUpdated();
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && stops == _stopsTold; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterTrackLoaded();

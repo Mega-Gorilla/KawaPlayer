@@ -426,6 +426,10 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
       }
     }
 
+    // A start given just as the owner's place went to someone else is not told
+    // of, and AVPro tells of none when that video plays on.
+    public override void AfterVideoPlayed() => AfterVideoStarted();
+
     public override void AfterTimeChanged(float time)
     {
       StopAllOutputs();
