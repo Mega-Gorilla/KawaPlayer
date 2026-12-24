@@ -31,7 +31,7 @@ namespace Yamadev.YamaStream
     private string _appliedUrl = string.Empty;
     private int _appliedHandlerIndex = 0;
     private float _lastSync = 0;
-    // Where the video was at the last check, or where it was sent by a seek.
+    // Where the video was at the last check, or where it was moved to since.
     private float _lastCheckedVideoTime = -1f;
     // The shared time last placed by: a new one is the owner's seek, pause or
     // play, and is followed exactly, while other synced changes are not.
@@ -80,9 +80,13 @@ namespace Yamadev.YamaStream
           if (_startRequested) break;
           _startRequested = true;
           ActiveHandler.Play();
+          if (!_startRequested || !ActiveHandler.HasStarted) break;
           // One that started here before, while the player was someone
-          // else's, was paused then, and AVPro tells of no second start.
-          if (_startRequested && ActiveHandler.HasStarted) AfterVideoStarted();
+          // else's, was paused then, and AVPro tells of no second start. It
+          // starts for everyone from the beginning, as at the first start:
+          // the place it was paused at has this player's own delay in it.
+          SeekLocal(0f);
+          if (_startRequested) AfterVideoStarted();
           break;
         case PlayerState.Playing:
           // One that ended here stays there until it is moved from its end.
@@ -178,10 +182,7 @@ namespace Yamadev.YamaStream
       float targetTime = Mathf.Clamp(place, 0, Duration);
       // In seconds of real time.
       if (force || leavesBeginning || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
-      {
         SeekLocal(targetTime);
-        _lastCheckedVideoTime = targetTime;
-      }
 
       _lastSync = Time.time;
     }

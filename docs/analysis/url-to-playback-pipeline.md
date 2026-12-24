@@ -396,21 +396,29 @@ VRChat の **サーバーの時刻** を使う。だれが、いつ値を送り�
 
 ```csharp
 // Controller.Sync.cs
-UpdateSyncedVideoTime(time):
-    _syncedVideoTime = Clamp(time - _localDelay, 0, Duration)
+ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay
+    _syncedVideoTime = Clamp(time, 0, Duration)
     _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()
 
+SharedVideoPlace():                   // 全員にとっての今の位置
+    offset = 再生中なら サーバー時刻の差 (秒) × Speed、それ以外は 0
+    return _syncedVideoTime + offset
+
+ShareVideoPlace():                    // 再生・一時停止・速度の変更の前
+    SharedVideoPlace() を、今の時刻で共有し直す
+
 EnsureVideoTime(force):
-    offset = サーバー時刻の差 (秒) × Speed
-    targetTime = Clamp(_syncedVideoTime + offset + _localDelay, 0, Duration)
-    if force または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
+    place = SharedVideoPlace() + _localDelay
+    leavesBeginning = 前は place < 0 (_beforeBeginning) で、今は place >= 0
+    targetTime = Clamp(place, 0, Duration)
+    if force または leavesBeginning または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
         SeekLocal(targetTime)
 ```
 
 **特徴**:
 - 1 秒ごとに確かめる。前に確かめたときから動画が進んでいなければ、何もしない (バッファ中)
 - 速度倍率 (`_speed`) を考慮した時刻計算
-- ローカルディレイ (`_localDelay`) によるリップシンク補正
+- ローカルディレイ (`_localDelay`) によるリップシンク補正。自分の動画だけを動かし、共有の位置には入れない
 - 一時停止中は offset = 0 (時刻ドリフトなし)
 
 ---

@@ -30,11 +30,17 @@ namespace Yamadev.YamaStream
     private bool _stopped = true;
     private bool _isError;
     private bool _hasStarted;
-    // A video that was moved may give the place it was at until the seek is
-    // done. Until it gives another one, it is where it was moved to.
+    // Seeks take time, and several asked for in a row are done one after the
+    // other. Until the video has come to where it was moved to last, that is
+    // where it is while it stands still, whatever place it gives meanwhile, and
+    // while it plays as long as it gives the place it was at before.
     private bool _moving;
     private float _movedFrom;
     private float _movedTo;
+    private float _movedAt;
+    // In seconds of the video: how far from the place asked for a seek may end.
+    private const float SEEK_MARGIN = 1f;
+    private const float MAX_SPEED = 2f;
 
     // Ready and Error do not say which URL they are for, and Stop does not
     // call off VRChat's resolving of one: its video still opens, even after
@@ -207,18 +213,27 @@ namespace Yamadev.YamaStream
       {
         if (!Utilities.IsValid(_baseVideoPlayer)) return 0;
         float time = _baseVideoPlayer.GetTime();
-        if (_moving && time == _movedFrom) return _movedTo;
-        _moving = false;
-        return time;
+        SettleMove(time);
+        return _moving && (!IsPlaying || time == _movedFrom) ? _movedTo : time;
       }
       set
       {
         if (!Utilities.IsValid(_baseVideoPlayer)) return;
         _movedFrom = _baseVideoPlayer.GetTime();
         _movedTo = value;
+        _movedAt = UnityEngine.Time.time;
         _moving = true;
         _baseVideoPlayer.SetTime(value);
       }
+    }
+
+    // A video that plays has come to where it was moved to once it gives a
+    // place that it can have played on to from there.
+    private void SettleMove(float time)
+    {
+      if (!_moving || !IsPlaying || time == _movedFrom) return;
+      float played = time - _movedTo;
+      _moving = played < -SEEK_MARGIN || played > SEEK_MARGIN + (UnityEngine.Time.time - _movedAt) * MAX_SPEED;
     }
 
     public override float Duration
@@ -323,6 +338,8 @@ namespace Yamadev.YamaStream
     public override void Play()
     {
       if (_stopped || IsPlaying || !Utilities.IsValid(_baseVideoPlayer)) return;
+      // It plays on from where it was moved to, not from the place it gives now.
+      _movedFrom = _baseVideoPlayer.GetTime();
       _baseVideoPlayer.Play();
       if (Utilities.IsValid(_listener)) _listener.AfterVideoPlayed();
     }
@@ -330,6 +347,7 @@ namespace Yamadev.YamaStream
     public override void Pause()
     {
       if (_stopped || !IsPlaying || !Utilities.IsValid(_baseVideoPlayer)) return;
+      SettleMove(_baseVideoPlayer.GetTime());
       _baseVideoPlayer.Pause();
       if (Utilities.IsValid(_listener)) _listener.AfterVideoPaused();
     }

@@ -728,6 +728,7 @@ namespace Yamadev.YamaStream
       {
         // Chosen on this player's screen, whose delay the others do not have.
         ShareVideoTime(time - _localDelay);
+        _beforeBeginning = false;
         RequestSerialization();
       }
       PrintLog($"{ActiveHandler.Type.GetString()}: Set video time: {time}.");
@@ -756,6 +757,7 @@ namespace Yamadev.YamaStream
     private void MoveVideo(float time)
     {
       ActiveHandler.Time = time;
+      _lastCheckedVideoTime = time;
       // One that has ended plays on from there, unless it is still at its end.
       if (_videoEnded || _resumeDue)
       {
