@@ -342,11 +342,14 @@ private void Update()
 ### 同期変数 (Controller)
 
 ```csharp
-// Controller.cs + Controller.Sync.cs
+// Controller.cs + Controller.Playlist.cs + Controller.Sync.cs
 [UdonSynced] byte _syncedState;           // PlayerState (Idle/Playing/Paused/Starting)
-[UdonSynced] VideoPlayerType _playerType; // プレイヤー種別
+[UdonSynced] int _handlerIndex;           // 使うプレイヤーの番号
+[UdonSynced] bool _handlerFromTrack;      // そのプレイヤーを曲が選んだか
 [UdonSynced] string _title;               // トラックタイトル
 [UdonSynced] VRCUrl _url;                 // トラックURL
+[UdonSynced] byte[] _trackExtension;      // トラックの追加の情報
+[UdonSynced] int _trackVersion;           // 何回目に選んだトラックか
 [UdonSynced] bool _loop;                  // ループフラグ
 [UdonSynced] float _speed;                // 再生速度
 [UdonSynced] ulong _repeat;              // リピート区間 (ビットパック)

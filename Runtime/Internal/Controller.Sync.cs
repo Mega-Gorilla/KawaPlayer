@@ -55,18 +55,21 @@ namespace Yamadev.YamaStream
     // be: it is placed once the shared place has gone far enough.
     private bool _beforeBeginning;
 
-    // Where the video was moved to last, from where, for how long it may have
+    // Where the video was moved to last, from where, how much of it may have
     // played since, and how many moves it may still have to make. VRChat does
     // not tell when a move is done. Until then the video player may give the
     // place it was at before, and, as Unity Video Player makes several one
     // after the other, that of an earlier move.
-    private const float MOVED_MARGIN = 0.1f;
+    private const float MOVED_MARGIN = 0.2f;
     private const float PLAYED_MARGIN = 0.5f;
     private float _movedTo;
     private float _movedFrom;
     private float _playedSinceMove;
     private float _playingFrom;
     private int _movesOpen;
+    private const float LOOK_INTERVAL = 0.1f;
+    private float _nextLook;
+    private float _lastSeenVideoTime;
 
     // The move being told of (MoveVideo).
     private const int MOVE_ROUNDS = 3;
@@ -220,13 +223,37 @@ namespace Yamadev.YamaStream
       _lastSync = Time.time;
     }
 
-    // Whether the video can have played on from one place to another in the time
-    // it has played since it was moved last. While it is paused, none goes by.
+    // Whether the video can have played on from one place to another since it
+    // was moved last. While it is paused, it plays nothing.
     private bool CanHavePlayed(float from, float to)
     {
-      float played = (to - from) / Mathf.Max(_speed, 0.1f);
-      float since = _playedSinceMove + (IsPlaying ? Time.time - _playingFrom : 0f);
-      return played >= -MOVED_MARGIN && played <= since + MOVED_MARGIN;
+      float since = _playedSinceMove + (IsPlaying ? (Time.time - _playingFrom) * _speed : 0f);
+      return to - from >= -MOVED_MARGIN && to - from <= since + MOVED_MARGIN;
+    }
+
+    // When it is paused, and before the speed changes: what has played so far
+    // did so at the speed there was.
+    private void CountPlayed()
+    {
+      _playedSinceMove += (Time.time - _playingFrom) * _speed;
+      _playingFrom = Time.time;
+    }
+
+    // Only a move takes a video back (a loop does too, and leaves none open), so
+    // one that went back has made one. While a short section is repeated, the
+    // next move comes before the check made once a second can tell that the last
+    // is done, and they would add up. That check counts anew, or it would take
+    // the same move off twice.
+    private void LookForMoveBack()
+    {
+      _nextLook = Time.time + LOOK_INTERVAL;
+      float videoTime = VideoTime;
+      if (videoTime < _lastSeenVideoTime - MOVED_MARGIN)
+      {
+        _movesOpen--;
+        _wentOnFor = 0;
+      }
+      _lastSeenVideoTime = videoTime;
     }
 
     // Where the video is, or is on its way to. VideoTime is what the video

@@ -113,8 +113,11 @@ namespace Yamadev.YamaStream
     // The time is checked before the handler is asked: IsPlaying is a call
     // into another behaviour, whose answer made garbage, and was asked every
     // frame (#356). While not playing, it is asked again a second later.
+    // While a seek may still be under way, the place is asked for ten times a
+    // second.
     private void Update()
     {
+      if (_movesOpen > 0 && Time.time >= _nextLook) LookForMoveBack();
       if (Time.time - _lastSync <= SYNC_INTERVAL) return;
       if (IsPlaying) CheckVideoTime();
       else _lastSync = Time.time;
@@ -636,6 +639,7 @@ namespace Yamadev.YamaStream
       get => _speed;
       set
       {
+        if (IsPlaying) CountPlayed();
         _speed = value;
         UpdateSpeed();
         int len = _listeners.Length;
@@ -757,12 +761,14 @@ namespace Yamadev.YamaStream
     // the place may never come to rest: the rounds have an end.
     private void MoveVideo(float time)
     {
+      if (_movesOpen > 0) LookForMoveBack();
       // The one move it had left is done when the video is where only that move
       // can have brought it.
       float from = VideoTime;
       if (_movesOpen == 1 && CanHavePlayed(_movedTo, from) && !CanHavePlayed(_movedFrom, from)) _movesOpen = 0;
       ActiveHandler.Time = time;
       _movedFrom = from;
+      _lastSeenVideoTime = from;
       _movedTo = time;
       _playedSinceMove = 0f;
       _playingFrom = Time.time;

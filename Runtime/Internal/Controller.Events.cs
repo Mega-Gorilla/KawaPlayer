@@ -39,8 +39,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoPaused()
     {
       // Told again when a video that went on by itself is paused once more.
-      _playedSinceMove += Time.time - _playingFrom;
-      _playingFrom = Time.time;
+      CountPlayed();
       _playbackNotice++;
       int notice = _playbackNotice;
       int len = _listeners.Length;
