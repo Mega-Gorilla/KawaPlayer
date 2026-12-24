@@ -30,6 +30,11 @@ namespace Yamadev.YamaStream
     private bool _stopped = true;
     private bool _isError;
     private bool _hasStarted;
+    // A video that was moved may give the place it was at until the seek is
+    // done. Until it gives another one, it is where it was moved to.
+    private bool _moving;
+    private float _movedFrom;
+    private float _movedTo;
 
     // Ready and Error do not say which URL they are for, and Stop does not
     // call off VRChat's resolving of one: its video still opens, even after
@@ -201,11 +206,17 @@ namespace Yamadev.YamaStream
       get
       {
         if (!Utilities.IsValid(_baseVideoPlayer)) return 0;
-        return _baseVideoPlayer.GetTime();
+        float time = _baseVideoPlayer.GetTime();
+        if (_moving && time == _movedFrom) return _movedTo;
+        _moving = false;
+        return time;
       }
       set
       {
         if (!Utilities.IsValid(_baseVideoPlayer)) return;
+        _movedFrom = _baseVideoPlayer.GetTime();
+        _movedTo = value;
+        _moving = true;
         _baseVideoPlayer.SetTime(value);
       }
     }
@@ -336,6 +347,7 @@ namespace Yamadev.YamaStream
       // would end it without an answer. It is stopped when it answers.
       if (!_loadInFlight) _baseVideoPlayer.Stop();
       _loadedUrl = VRCUrl.Empty;
+      _moving = false;
       _loading = false;
       _stopped = true;
       _isError = false;
@@ -391,6 +403,7 @@ namespace Yamadev.YamaStream
       // this player without telling, and the fallback player may have shown
       // its own and cleared the screens as it stopped.
       _textureNotified = false;
+      _moving = false;
       if (Utilities.IsValid(_listener)) _listener.AfterVideoReady();
     }
 
@@ -404,6 +417,7 @@ namespace Yamadev.YamaStream
     public override void OnVideoEnd()
     {
       if (_stopped || _loading || IsLive || Duration == 0) return;
+      _moving = false;
       if (Utilities.IsValid(_listener)) _listener.AfterVideoEnded();
     }
 
@@ -424,6 +438,7 @@ namespace Yamadev.YamaStream
     public override void OnVideoLoop()
     {
       if (_stopped || _loading) return;
+      _moving = false;
       if (Utilities.IsValid(_listener)) _listener.AfterVideoLooped();
     }
     #endregion

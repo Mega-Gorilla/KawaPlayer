@@ -14,8 +14,6 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     [SerializeField] private PlayableDirector[] _timelines;
     [SerializeField] private bool[] _hideOnStop;
     private int _currentIndex = -1;
-    private float _pendingTime = 0f;
-    private int _movedFrame = -1;
 
     public override void Start()
     {
@@ -120,8 +118,8 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       // Other clients stay paused until the shared start reaches them.
       if (!Utilities.IsValid(_controller)) return;
       if (_controller.IsStarting && Networking.IsOwner(_controller.gameObject)) return;
-      if (_controller.SyncedState == PlayerState.Playing) PlayTimeline(_pendingTime);
-      else PauseTimeline(_pendingTime);
+      if (_controller.SyncedState == PlayerState.Playing) PlayTimeline(_controller.VideoTime);
+      else PauseTimeline(_controller.VideoTime);
     }
 
     public override void AfterVideoLooped()
@@ -132,11 +130,18 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     public override void AfterVideoPlayed()
     {
       if (!Utilities.IsValid(_controller)) return;
-      // A video that has just been moved may still give the place it was at.
-      PlayTimeline(Time.frameCount == _movedFrame ? _pendingTime : _controller.VideoTime);
+      PlayTimeline(_controller.VideoTime);
     }
 
     public override void AfterVideoPaused()
+    {
+      if (!Utilities.IsValid(_controller)) return;
+      PauseTimeline(_controller.VideoTime);
+    }
+
+    // One whose delay is ahead ends before the others do: nothing tells it of
+    // a pause then, as it stands still already.
+    public override void AfterVideoEnded()
     {
       if (!Utilities.IsValid(_controller)) return;
       PauseTimeline(_controller.VideoTime);
@@ -160,15 +165,12 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
     public override void AfterTimeChanged(float time)
     {
-      _pendingTime = time;
-      _movedFrame = Time.frameCount;
       SetTimelineTime(time);
     }
 
     public override void AfterTrackLoaded()
     {
       if (!Utilities.IsValid(_controller)) return;
-      _pendingTime = 0f;
       UpdateCurrentTimeline();
     }
   }

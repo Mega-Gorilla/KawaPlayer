@@ -48,6 +48,9 @@ namespace Yamadev.YamaStream
     // once the listeners have been told of the move, or, moved while paused,
     // with the next play. Moved to its end again before that, it has ended.
     private bool _resumeDue;
+    // This player's delay puts its video before the beginning, where it cannot
+    // be: it is placed once the shared place has gone far enough.
+    private bool _beforeBeginning;
 
     // The move being told of (MoveVideo).
     private const int MOVE_ROUNDS = 3;
@@ -108,9 +111,9 @@ namespace Yamadev.YamaStream
       }
     }
 
-    private void UpdateSyncedVideoTime(float time)
+    private void ShareVideoTime(float time)
     {
-      _syncedVideoTime = Mathf.Clamp(time - _localDelay, 0f, Duration);
+      _syncedVideoTime = Mathf.Clamp(time, 0f, Duration);
       _syncedServerTimeMs = SharedClockNow();
     }
 
@@ -169,9 +172,12 @@ namespace Yamadev.YamaStream
         return;
       }
 
-      float targetTime = Mathf.Clamp(SharedVideoPlace() + _localDelay, 0, Duration);
+      float place = SharedVideoPlace() + _localDelay;
+      bool leavesBeginning = _beforeBeginning && place >= 0f;
+      _beforeBeginning = place < 0f;
+      float targetTime = Mathf.Clamp(place, 0, Duration);
       // In seconds of real time.
-      if (force || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
+      if (force || leavesBeginning || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
       {
         SeekLocal(targetTime);
         _lastCheckedVideoTime = targetTime;

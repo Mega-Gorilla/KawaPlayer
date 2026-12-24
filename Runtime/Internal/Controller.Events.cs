@@ -121,6 +121,7 @@ namespace Yamadev.YamaStream
       _reloadAfterLoad = false;
       _videoEnded = false;
       _resumeDue = false;
+      _beforeBeginning = false;
     }
 
     public override void AfterVideoReady()
@@ -171,8 +172,13 @@ namespace Yamadev.YamaStream
         }
         _startRequested = false;
         _syncedState = (byte)PlayerState.Playing;
-        UpdateSyncedVideoTime(IsLive ? 0f : VideoTime);
+        ShareVideoTime(IsLive ? 0f : VideoTime);
         RequestSerialization();
+        // Everyone starts at the same place, and only then does the owner's
+        // delay move the owner's own video.
+        if (_localDelay != 0f) EnsureVideoTime(true);
+        // A listener told of that move stopped it or chose another track.
+        if (Stopped || IsLoading) return;
       }
       _errorRetryCount = 0;
 
@@ -201,7 +207,7 @@ namespace Yamadev.YamaStream
       if (IsStarting) return;
       if (SharesPlayback)
       {
-        UpdateSyncedVideoTime(0f);
+        ShareVideoTime(0f);
         RequestSerialization();
       }
 
@@ -213,6 +219,7 @@ namespace Yamadev.YamaStream
         if (Utilities.IsValid(listener)) listener.AfterVideoLooped();
       }
       PrintLog($"{_handler.Type.GetString()}: Video loop.");
+      if (_localDelay != 0f && SharesPlayback) EnsureVideoTime(true);
     }
 
     public override void AfterVideoEnded()
@@ -354,7 +361,7 @@ namespace Yamadev.YamaStream
       }
       // At once, or the event of an earlier wait of this player's own could
       // come before the frame is over, and find its time gone by.
-      if (_autoForward && Networking.IsOwner(gameObject)) WaitForAutoForward();
+      if (_autoForward && SharesPlayback) WaitForAutoForward();
       SendCustomEventDelayedFrames(nameof(_AfterOwnerChanged), 1);
     }
 

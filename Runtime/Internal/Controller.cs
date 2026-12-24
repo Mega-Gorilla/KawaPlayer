@@ -726,7 +726,8 @@ namespace Yamadev.YamaStream
       TakeOwnership();
       if (SharesPlayback)
       {
-        UpdateSyncedVideoTime(time);
+        // Chosen on this player's screen, whose delay the others do not have.
+        ShareVideoTime(time - _localDelay);
         RequestSerialization();
       }
       PrintLog($"{ActiveHandler.Type.GetString()}: Set video time: {time}.");
