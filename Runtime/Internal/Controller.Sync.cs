@@ -134,6 +134,9 @@ namespace Yamadev.YamaStream
       return SyncedState == PlayerState.Playing ? _syncedVideoTime + SecondsSinceSyncedVideoTime() * _speed : _syncedVideoTime;
     }
 
+    // Local mode, a live stream and a picture have no place but the video's own.
+    public bool HasSharedVideoTime => !_isLocal && !IsLive && HasSyncedVideoTime;
+
     // Where this player's video belongs by the shared time. The video itself is
     // there only once a seek under way is done. One that failed gives no length
     // to end at.
@@ -141,7 +144,7 @@ namespace Yamadev.YamaStream
     {
       get
       {
-        if (_isLocal || IsLive || !HasSyncedVideoTime) return VideoTime;
+        if (!HasSharedVideoTime) return VideoTime;
         float place = Mathf.Max(SharedVideoPlace() + _localDelay, 0f);
         return Duration > 0f ? Mathf.Min(place, Duration) : place;
       }

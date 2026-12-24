@@ -172,7 +172,7 @@ UI やモジュールは、`Controller` の public メソッドを直接呼ぶ�
 | --- | --- |
 | 再生の操作 | `Play`・`Pause`・`Stop`・`SetTime`・`Reload`・`Forward`・`Backward`・`PlayTrack`・`PlayTrackFromQueue`・`PlayTrackFromHistory`・`PlayRandomTrack` |
 | 設定 | `Volume`・`Mute`・`Loop`・`ShufflePlay`・`Speed`・`Repeat`・`LocalDelay`・`MirrorFlip`・`Brightness`・`MaxResolution`・`SetPlayerType`・`SetUILanguage` |
-| 状態（読むだけ） | `Stopped`・`Paused`・`IsPlaying`・`IsLoading`・`IsError`・`IsLive`・`Duration`・`VideoTime`・`SharedVideoTime`・`SyncedState`・`CanReload`・`IsLocal`・`Track`・`Queue`・`History`・`Playlists`・`Handler` |
+| 状態（読むだけ） | `Stopped`・`Paused`・`IsPlaying`・`IsLoading`・`IsError`・`IsLive`・`Duration`・`VideoTime`・`HasStarted`・`SharedVideoTime`・`HasSharedVideoTime`・`SyncedState`・`CanReload`・`IsLocal`・`Track`・`Queue`・`History`・`Playlists`・`Handler` |
 | エラーの記録 | `ErrorLogCount`・`GetErrorTitle`・`GetErrorUrl` など 12 個（エラーの詳細の画面が読む） |
 | 登録（E4） | `AddListener`・`AddScreen`・`AddAudioSource`・`AddPlaylist`・`EventListeners`・`SendCustomVideoEvent` |
 

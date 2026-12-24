@@ -125,6 +125,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       _videoLost = false;
       FollowTrack();
       if (_controller.SyncedState == PlayerState.Paused) PauseTimeline(_controller.SharedVideoTime);
+      else _pausedAt = -1f;
     }
 
     public override void AfterVideoLooped()
@@ -134,18 +135,12 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
     // A video is asked to play some time before it starts, and may be paused
     // again meanwhile without a word: a timeline that stands waits for the
-    // start. After a pause it goes on from where it waits, which is where the
-    // video was put: a seek still under way has the video give the place it was
-    // at before, and the shared time, which is never before the beginning, may
-    // be off by this player's delay. Only a shared pause puts the video in its
-    // place, so local mode asks the video.
+    // start.
     public override void AfterVideoPlayed()
     {
       if (!Utilities.IsValid(_controller)) return;
       _startDue = _controller.IsStarting || !_controller.HasStarted;
-      if (_startDue) return;
-      bool fromPause = _pausedAt >= 0f && !_controller.IsLocal && !_controller.IsLive;
-      PlayTimeline(fromPause ? _pausedAt : _controller.SharedVideoTime);
+      if (!_startDue) PlayTimeline(VideoPlace);
     }
 
     // Someone may have paused it since, as slide mode does as it starts.
@@ -153,8 +148,15 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     {
       if (!_startDue || !Utilities.IsValid(_controller)) return;
       _startDue = false;
-      if (_controller.SyncedState == PlayerState.Playing) PlayTimeline(_controller.SharedVideoTime);
+      if (_controller.SyncedState == PlayerState.Playing) PlayTimeline(VideoPlace);
     }
+
+    // After a pause, where the timeline waits, which is where the video was
+    // put: a seek still under way has the video give the place it was at
+    // before, and the shared time, which is never before the beginning, may be
+    // off by this player's delay. Only a shared pause puts the video in its
+    // place; without a shared time the video is asked.
+    private float VideoPlace => _pausedAt >= 0f && _controller.HasSharedVideoTime ? _pausedAt : _controller.SharedVideoTime;
 
     // While everyone waits for the start, it is the video that is put back to
     // wait, and the timeline has yet to show.
@@ -197,6 +199,8 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     // while everyone waited is paused already when a pause is the first thing
     // it hears of. Everyone may also be back to waiting for the start, when
     // someone who had not heard of it became the owner: it begins again then.
+    // Without a shared time nothing tells where to go on from: a timeline that
+    // a reload stopped waits for its video then.
     private void FollowSharedState()
     {
       if (!Utilities.IsValid(_controller)) return;
@@ -205,7 +209,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       switch (_controller.SyncedState)
       {
         case PlayerState.Playing:
-          if (!_running && _hasPlayed && _videoLost) PlayTimeline(SharedPlace);
+          if (!_running && _hasPlayed && _videoLost && _controller.HasSharedVideoTime) PlayTimeline(SharedPlace);
           break;
         case PlayerState.Paused:
           bool unplaced = _pausedAt < 0f && !_controller.Stopped && !_controller.IsLoading;
@@ -218,9 +222,9 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       }
     }
 
-    // Nothing but the video gives a place in local mode and in a live stream:
-    // without it, the timeline goes by its own.
-    private float SharedPlace => _controller.IsLocal || _controller.IsLive ? (float)CurrentTimeline.time : _controller.SharedVideoTime;
+    // Without a shared time nothing but the video gives a place, and without
+    // the video the timeline goes by its own.
+    private float SharedPlace => _controller.HasSharedVideoTime ? _controller.SharedVideoTime : (float)CurrentTimeline.time;
 
     public override void AfterTimeChanged(float time)
     {
