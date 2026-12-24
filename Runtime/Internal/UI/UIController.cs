@@ -220,15 +220,27 @@ namespace Yamadev.YamaStream.UI
     public void ToggleUI()
     {
       if (!Utilities.IsValid(_userUIAnimator)) return;
-      bool showing = !IsUserUIState("ToggleUI", "UIOn");
-      _userUIAnimator.SetTrigger("ToggleUI");
-      if (showing)
+      if (IsUserUIState("ToggleUI", "UIOn"))
       {
-        RefreshShownControls();
-        SwitchOffHiddenListPage();
-        OpenListWithControls();
-        TouchControls();
+        HideControls();
+        return;
       }
+      _userUIAnimator.SetTrigger("ToggleUI");
+      RefreshShownControls();
+      SwitchOffHiddenListPage();
+      OpenListWithControls();
+      TouchControls();
+    }
+
+    // What was opened over the controls closes with them, or it would be
+    // there again when they next show (#396): the volume panel, on an
+    // animator layer of its own, and the strip of a playlist's actions. The
+    // list keeps its place, as the controls also hide by themselves.
+    private void HideControls()
+    {
+      _userUIAnimator.SetTrigger("ToggleUI");
+      _userUIAnimator.SetTrigger("HideVolume");
+      if (Utilities.IsValid(_playlistActionStrip)) _playlistActionStrip.SetActive(false);
     }
 
     // When the controls were last shown or the screen last used, and whether
@@ -268,7 +280,7 @@ namespace Yamadev.YamaStream.UI
       }
       if (CanHideControls())
       {
-        _userUIAnimator.SetTrigger("ToggleUI");
+        HideControls();
         return;
       }
       TouchControls();
