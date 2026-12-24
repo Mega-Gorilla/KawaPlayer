@@ -15,6 +15,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     [SerializeField] private bool[] _hideOnStop;
     private int _currentIndex = -1;
     private float _pendingTime = 0f;
+    private int _movedFrame = -1;
 
     public override void Start()
     {
@@ -131,7 +132,8 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     public override void AfterVideoPlayed()
     {
       if (!Utilities.IsValid(_controller)) return;
-      PlayTimeline(_controller.VideoTime);
+      // A video that has just been moved may still give the place it was at.
+      PlayTimeline(Time.frameCount == _movedFrame ? _pendingTime : _controller.VideoTime);
     }
 
     public override void AfterVideoPaused()
@@ -159,6 +161,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     public override void AfterTimeChanged(float time)
     {
       _pendingTime = time;
+      _movedFrame = Time.frameCount;
       SetTimelineTime(time);
     }
 

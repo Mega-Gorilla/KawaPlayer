@@ -736,11 +736,12 @@ namespace Yamadev.YamaStream
     // Places this player's video by the shared time, without sharing a time:
     // following the shared time is not a seek by the owner. Going through
     // SetTime made the owner send everyone the time they already had, each
-    // time its own video drifted or reloaded (issue #235). It does not count as
-    // the frame's one seek: a script may pause and then seek.
+    // time its own video drifted or reloaded (issue #235). The one seek a frame
+    // is for shared ones: a script may pause and then seek, or seek and then
+    // change the delay.
     private void SeekLocal(float time)
     {
-      if (IsLive || Time.frameCount == _lastSetTimeFrame) return;
+      if (IsLive) return;
 
       PrintLog($"{ActiveHandler.Type.GetString()}: Follow the shared time: {time}.");
       MoveVideo(time);
@@ -748,6 +749,9 @@ namespace Yamadev.YamaStream
 
     // Whoever seeks has settled what is shared before this: a listener told of
     // it may stop or choose another track, and nothing is written over that.
+    // One that moves the video again, by a change of the delay, moves it at
+    // once, and all are told of the last place. A script whose delay depends on
+    // the place may never come to rest: the rounds have an end.
     private void MoveVideo(float time)
     {
       ActiveHandler.Time = time;
@@ -758,16 +762,23 @@ namespace Yamadev.YamaStream
         _resumeDue = !_videoEnded;
       }
 
+      _movedTo = time;
+      _moveUntold = true;
+      if (_tellingMove) return;
+      _tellingMove = true;
       int stops = _stopsTold;
       int len = _listeners.Length;
-      for (int i = 0; i < len && stops == _stopsTold; i++)
+      for (int round = 0; round < MOVE_ROUNDS && _moveUntold && stops == _stopsTold; round++)
       {
-        var listener = _listeners[i];
-        if (Utilities.IsValid(listener)) listener.AfterTimeChanged(time);
+        _moveUntold = false;
+        for (int i = 0; i < len && stops == _stopsTold; i++)
+        {
+          var listener = _listeners[i];
+          if (Utilities.IsValid(listener)) listener.AfterTimeChanged(_movedTo);
+        }
       }
-      if (!_resumeDue) return;
-      _resumeDue = false;
-      ApplySyncedState();
+      _tellingMove = false;
+      if (_resumeDue) ApplySyncedState();
     }
 
     public object[] Track

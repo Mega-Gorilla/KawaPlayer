@@ -23,6 +23,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPlayed()
     {
+      _resumeDue = false;
       _playbackNotice++;
       int notice = _playbackNotice;
       int len = _listeners.Length;
@@ -75,6 +76,7 @@ namespace Yamadev.YamaStream
       _errorRetryCount = 0;
       _retryAt = 0f;
       _videoEnded = false;
+      _resumeDue = false;
       if (!_reloading) EndTrack();
 
       int len = _listeners.Length;
@@ -118,6 +120,7 @@ namespace Yamadev.YamaStream
       _lastLoadTime = Time.time;
       _reloadAfterLoad = false;
       _videoEnded = false;
+      _resumeDue = false;
     }
 
     public override void AfterVideoReady()

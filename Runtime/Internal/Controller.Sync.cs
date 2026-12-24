@@ -44,9 +44,16 @@ namespace Yamadev.YamaStream
     // This player's video ended while someone else was the owner, whose own
     // still played. Whoever becomes the owner then has no end to come.
     private bool _videoEnded;
-    // It was moved back from its end, and plays on once the listeners have been
-    // told of the move. A field, as one of them may move it again meanwhile.
+    // It was moved back from its end, and has not played since: it plays on
+    // once the listeners have been told of the move, or, moved while paused,
+    // with the next play. Moved to its end again before that, it has ended.
     private bool _resumeDue;
+
+    // The move being told of (MoveVideo).
+    private const int MOVE_ROUNDS = 3;
+    private bool _tellingMove;
+    private bool _moveUntold;
+    private float _movedTo;
 
     private void ApplySyncedState()
     {
@@ -89,13 +96,14 @@ namespace Yamadev.YamaStream
       get => _localDelay;
       set
       {
+        if (value == _localDelay) return;
         _localDelay = value;
         EnsureVideoTime(true);
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
         {
           var listener = _listeners[i];
-          if (Utilities.IsValid(listener)) listener.AfterLocalDelayChanged(value);
+          if (Utilities.IsValid(listener)) listener.AfterLocalDelayChanged(_localDelay);
         }
       }
     }
