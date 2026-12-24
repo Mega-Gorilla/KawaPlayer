@@ -135,13 +135,15 @@ namespace Yamadev.YamaStream
     }
 
     // Where this player's video belongs by the shared time. The video itself is
-    // there only once a seek under way is done.
+    // there only once a seek under way is done. One that failed gives no length
+    // to end at.
     public float SharedVideoTime
     {
       get
       {
         if (_isLocal || IsLive || !HasSyncedVideoTime) return VideoTime;
-        return Mathf.Clamp(SharedVideoPlace() + _localDelay, 0f, Duration);
+        float place = Mathf.Max(SharedVideoPlace() + _localDelay, 0f);
+        return Duration > 0f ? Mathf.Min(place, Duration) : place;
       }
     }
 

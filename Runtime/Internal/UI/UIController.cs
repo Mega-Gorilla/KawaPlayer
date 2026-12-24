@@ -389,6 +389,8 @@ namespace Yamadev.YamaStream.UI
       UpdateReloadButton();
     }
 
+    private bool WaitsForStart => _controller.IsStarting && !_controller.IsLoading && !_controller.Stopped;
+
     // Read when the video's state changes: every track event that redraws
     // the view goes through UpdateUI, and an error and a retry, which do not,
     // read it themselves. The player in use, and so the video player read
@@ -397,7 +399,7 @@ namespace Yamadev.YamaStream.UI
     {
       _playbackStopped = _controller.Stopped;
       _playbackLoading = _controller.IsLoading;
-      _waitingForStart = _controller.IsStarting && !_playbackLoading && !_playbackStopped;
+      _waitingForStart = WaitsForStart;
       _playbackLoading = _playbackLoading || _waitingForStart;
       _playbackImage = _controller.Handler.Type == VideoPlayerType.ImageViewer;
       _playbackLive = _controller.IsLive;
@@ -1732,8 +1734,9 @@ namespace Yamadev.YamaStream.UI
     // playlist's own sync, so the card, back and next follow every sync too.
     public override void AfterTrackSynced()
     {
-      // A paused first snapshot may not produce a local play/pause event.
-      if (_waitingForStart && !_controller.IsStarting) RequestUpdateUI();
+      // Nothing else may tell of it: a video that has yet to play here tells of
+      // no play or pause, as the wait for the start ends or comes back.
+      if (WaitsForStart != _waitingForStart) RequestUpdateUI();
       UpdateTrackView();
       UpdateControlsView();
     }

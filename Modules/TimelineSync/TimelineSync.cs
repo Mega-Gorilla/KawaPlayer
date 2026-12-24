@@ -16,9 +16,14 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     private int _currentIndex = -1;
     // Where a paused timeline waits, or -1 while it is not paused.
     private float _pausedAt = -1f;
-    private bool _running;
     // The video was asked to play, and has yet to start.
     private bool _startDue;
+    private object[] _track;
+    private bool _running;
+    // The timeline has played for this track, so it may go on without its video.
+    private bool _hasPlayed;
+    // The video here failed: until it is ready again, it tells of no play or pause.
+    private bool _videoLost;
 
     public override void Start()
     {
@@ -47,43 +52,34 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       }
     }
 
-    private PlayableDirector GetTimelineForUrl(string url)
-    {
-      if (!Utilities.IsValid(_urls) || !Utilities.IsValid(_timelines)) return null;
-      if (string.IsNullOrEmpty(url)) return null;
-
-      for (int i = 0; i < _urls.Length; i++)
-      {
-        if (i >= _timelines.Length) break;
-        if (_urls[i] == url) return _timelines[i];
-      }
-      return null;
-    }
-
     private void PlayTimeline(float time)
     {
-      _pausedAt = -1f;
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
-      if (!CurrentTimeline.gameObject.activeSelf || !CurrentTimeline.enabled)
-      {
-        CurrentTimeline.gameObject.SetActive(true);
-        CurrentTimeline.enabled = true;
-      }
-
+      _pausedAt = -1f;
       _running = true;
+      _hasPlayed = true;
+      ShowTimeline();
       CurrentTimeline.time = time;
       CurrentTimeline.Play();
     }
 
     private void PauseTimeline(float time)
     {
-      _pausedAt = time;
-      _running = false;
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
+      _pausedAt = time;
+      _running = false;
+      ShowTimeline();
       CurrentTimeline.time = time;
       CurrentTimeline.Pause();
+    }
+
+    private void ShowTimeline()
+    {
+      if (CurrentTimeline.gameObject.activeSelf && CurrentTimeline.enabled) return;
+      CurrentTimeline.gameObject.SetActive(true);
+      CurrentTimeline.enabled = true;
     }
 
     private void SetTimelineTime(float time)
@@ -97,37 +93,38 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     private void StopTimeline()
     {
       _pausedAt = -1f;
+      _startDue = false;
       _running = false;
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
       CurrentTimeline.time = 0f;
       CurrentTimeline.Stop();
-      if (_currentIndex >= 0 && _currentIndex < _hideOnStop.Length && _hideOnStop[_currentIndex])
-        _timelines[_currentIndex].gameObject.SetActive(false);
-      _currentIndex = -1;
+      if (_currentIndex < _hideOnStop.Length && _hideOnStop[_currentIndex])
+        CurrentTimeline.gameObject.SetActive(false);
     }
 
-    private void UpdateCurrentTimeline()
+    // A new track, or none, and not the same one loaded again, which keeps its
+    // array. No stop is told of the one before where its video had failed, and
+    // the timeline of the new one may be running in the scene.
+    private void FollowTrack()
     {
-      if (!Utilities.IsValid(_controller) || !Utilities.IsValid(_controller.Track)) return;
-
-      string url = TrackUtils.GetUrl(_controller.Track).Get();
-      var timeline = GetTimelineForUrl(url);
-
-      if (CurrentTimeline != timeline)
-      {
-        StopTimeline();
-        _currentIndex = Array.IndexOf(_urls, url);
-        if (_currentIndex >= 0 && _currentIndex < _hideOnStop.Length && _hideOnStop[_currentIndex])
-          _timelines[_currentIndex].gameObject.SetActive(true);
-      }
+      if (_controller.Track == _track) return;
+      StopTimeline();
+      _track = _controller.Track;
+      _hasPlayed = false;
+      string url = TrackUtils.GetUrl(_track).Get();
+      _currentIndex = string.IsNullOrEmpty(url) ? -1 : Array.IndexOf(_urls, url);
+      StopTimeline();
     }
 
+    // It stands until its video plays; only one paused for everyone shows
+    // where it is.
     public override void AfterVideoReady()
     {
-      UpdateCurrentTimeline();
       if (!Utilities.IsValid(_controller)) return;
-      if (_controller.SyncedState != PlayerState.Playing) PauseTimeline(_controller.SharedVideoTime);
+      _videoLost = false;
+      FollowTrack();
+      if (_controller.SyncedState == PlayerState.Paused) PauseTimeline(_controller.SharedVideoTime);
     }
 
     public override void AfterVideoLooped()
@@ -159,9 +156,11 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       if (_controller.SyncedState == PlayerState.Playing) PlayTimeline(_controller.SharedVideoTime);
     }
 
+    // While everyone waits for the start, it is the video that is put back to
+    // wait, and the timeline has yet to show.
     public override void AfterVideoPaused()
     {
-      if (!Utilities.IsValid(_controller)) return;
+      if (!Utilities.IsValid(_controller) || _controller.IsStarting) return;
       PauseTimeline(_controller.VideoTime);
     }
 
@@ -175,39 +174,63 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
     public override void AfterVideoStopped()
     {
+      _videoLost = false;
       StopTimeline();
+      if (Utilities.IsValid(_controller)) FollowTrack();
     }
 
-    // Once started, the video goes on for everyone else after an error here,
-    // and so does the timeline.
     public override void AfterVideoErrorOccurred(VideoError videoError)
     {
-      if (!Utilities.IsValid(_controller)) return;
-      if (_controller.SyncedState == PlayerState.Idle) StopTimeline();
+      _startDue = false;
+      _videoLost = true;
+      FollowSharedState();
     }
 
-    // Nothing else tells of a pause, or of going on, while this player's video
-    // is not there: one that failed here, and went on for everyone else.
     public override void AfterTrackSynced()
     {
-      if (!Utilities.IsValid(_controller) || !Utilities.IsValid(CurrentTimeline)) return;
-      bool playing = _controller.SyncedState == PlayerState.Playing;
-      if (!playing && _running) PauseTimeline((float)CurrentTimeline.time);
-      else if (playing && _pausedAt >= 0f && _controller.Stopped) PlayTimeline(_pausedAt);
+      FollowSharedState();
     }
+
+    // Follows what is shared where the video here tells nothing of it. Once
+    // started, the video goes on for everyone else after an error here, and so
+    // does the timeline, with their pauses and plays. A video that got ready
+    // while everyone waited is paused already when a pause is the first thing
+    // it hears of. Everyone may also be back to waiting for the start, when
+    // someone who had not heard of it became the owner: it begins again then.
+    private void FollowSharedState()
+    {
+      if (!Utilities.IsValid(_controller)) return;
+      FollowTrack();
+      if (!Utilities.IsValid(CurrentTimeline)) return;
+      switch (_controller.SyncedState)
+      {
+        case PlayerState.Playing:
+          if (!_running && _hasPlayed && _videoLost) PlayTimeline(SharedPlace);
+          break;
+        case PlayerState.Paused:
+          bool unplaced = _pausedAt < 0f && !_controller.Stopped && !_controller.IsLoading;
+          if (_running || unplaced) PauseTimeline(SharedPlace);
+          break;
+        default:
+          _hasPlayed = false;
+          StopTimeline();
+          break;
+      }
+    }
+
+    // Nothing but the video gives a place in local mode and in a live stream:
+    // without it, the timeline goes by its own.
+    private float SharedPlace => _controller.IsLocal || _controller.IsLive ? (float)CurrentTimeline.time : _controller.SharedVideoTime;
 
     public override void AfterTimeChanged(float time)
     {
       SetTimelineTime(time);
     }
 
-    // No stop is told where this player's video had failed: the timeline that
-    // went on without it ends here, also when the new track has the same one.
     public override void AfterTrackLoaded()
     {
       if (!Utilities.IsValid(_controller)) return;
-      if (_controller.IsStarting) StopTimeline();
-      UpdateCurrentTimeline();
+      FollowTrack();
     }
   }
 }
