@@ -14,6 +14,10 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     [SerializeField] private PlayableDirector[] _timelines;
     [SerializeField] private bool[] _hideOnStop;
     private int _currentIndex = -1;
+    // Where a paused timeline waits, or -1 while it is not paused.
+    private float _pausedAt = -1f;
+    // The owner's video was asked to play, and has yet to start.
+    private bool _startDue;
 
     public override void Start()
     {
@@ -57,6 +61,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
     private void PlayTimeline(float time)
     {
+      _pausedAt = -1f;
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
       if (!CurrentTimeline.gameObject.activeSelf || !CurrentTimeline.enabled)
@@ -71,6 +76,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
     private void PauseTimeline(float time)
     {
+      _pausedAt = time;
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
       CurrentTimeline.time = time;
@@ -79,6 +85,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
     private void SetTimelineTime(float time)
     {
+      if (_pausedAt >= 0f) _pausedAt = time;
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
       CurrentTimeline.time = time;
@@ -86,6 +93,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
     private void StopTimeline()
     {
+      _pausedAt = -1f;
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
       CurrentTimeline.time = 0f;
@@ -114,10 +122,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     public override void AfterVideoReady()
     {
       UpdateCurrentTimeline();
-      // The owner's Play already started the timeline in AfterVideoPlayed.
-      // Other clients stay paused until the shared start reaches them.
       if (!Utilities.IsValid(_controller)) return;
-      if (_controller.IsStarting && Networking.IsOwner(_controller.gameObject)) return;
       if (_controller.SyncedState == PlayerState.Playing) PlayTimeline(_controller.SharedVideoTime);
       else PauseTimeline(_controller.SharedVideoTime);
     }
@@ -127,12 +132,27 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       PlayTimeline(0f);
     }
 
-    // A video played while a seek is under way still gives the place it was at
-    // before.
+    // The owner's video is asked to play some time before it starts, and the
+    // timeline waits for that. After a pause it goes on from where it waits,
+    // which is where the video was put: a seek still under way has the video
+    // give the place it was at before, and the shared time, which is never
+    // before the beginning, may be off by this player's delay. Only a shared
+    // pause puts the video in its place, so local mode asks the video.
     public override void AfterVideoPlayed()
     {
       if (!Utilities.IsValid(_controller)) return;
-      PlayTimeline(_controller.SharedVideoTime);
+      _startDue = _controller.IsStarting;
+      if (_startDue) return;
+      bool fromPause = _pausedAt >= 0f && !_controller.IsLocal && !_controller.IsLive;
+      PlayTimeline(fromPause ? _pausedAt : _controller.SharedVideoTime);
+    }
+
+    // Slide mode may have paused the video as it started.
+    public override void AfterVideoStarted()
+    {
+      if (!_startDue || !Utilities.IsValid(_controller)) return;
+      _startDue = false;
+      if (_controller.SyncedState == PlayerState.Playing) PlayTimeline(_controller.SharedVideoTime);
     }
 
     public override void AfterVideoPaused()
@@ -154,15 +174,12 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       StopTimeline();
     }
 
-    // An error before the video ever started: the owner's Play may have set
-    // the timeline going already. It goes back to the beginning while a retry
-    // is to come, and stops when none is. Once started, the video goes on for
-    // everyone else, and so does the timeline.
+    // Once started, the video goes on for everyone else after an error here,
+    // and so does the timeline.
     public override void AfterVideoErrorOccurred(VideoError videoError)
     {
       if (!Utilities.IsValid(_controller)) return;
       if (_controller.SyncedState == PlayerState.Idle) StopTimeline();
-      else if (_controller.IsStarting) PauseTimeline(0f);
     }
 
     public override void AfterTimeChanged(float time)
