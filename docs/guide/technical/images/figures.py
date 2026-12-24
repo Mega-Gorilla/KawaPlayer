@@ -9,8 +9,8 @@ draw, so that every figure looks the same and shows wherever the page is read.
 
 Figure 4 comes from the small model below, not from a measurement: one viewer, a
 network stall, and a fixed re-buffer after every seek. The check copies KawaPlayer's
-rules: once a second while playing, no seek until the video has gone on for two checks
-in a row, and a seek only when it is 0.9 s off. Each SVG carries its own light and
+rules: once a second while playing, no seek while the video has not moved since the
+last check or for 5 s after a seek, and a seek only when it is 0.9 s off. Each SVG carries its own light and
 dark colours (prefers-color-scheme), as the charts of docs/design/228-playback-sync do.
 """
 import os
@@ -106,11 +106,11 @@ def fig_overview():
 def fig_check():
     W, H = 820, 330
     b = [text(24, 30, "1 秒ごとの確かめ", "t1 f14"),
-         text(24, 50, "合わせ直すのは、動画が続けて進んでいて、0.9 秒以上ずれているときだけ", "t2 f12")]
+         text(24, 50, "合わせ直すのは、動画が進んでいて、前のシークから 5 秒たち、0.9 秒以上ずれているときだけ", "t2 f12")]
     y, h = 86, 64
     b.append(node(24, y + 8, 120, 48, ["1 秒ごとに", "比べる"]))
     b.append(node(180, y, 170, h, ["ライブ配信か、", "止まっているか？"], "ask"))
-    b.append(node(390, y, 180, h, ["動画が続けて", "進んでいるか？"], "ask"))
+    b.append(node(390, y, 180, h, ["動画が進んでいて、", "シークから 5 秒たったか？"], "ask"))
     b.append(node(610, y, 186, h, ["ずれが 0.9 秒以上か？", "（実際の時間で）"], "ask"))
     yb = 260
     b.append(node(180, yb, 390, 44, ["何もしない"]))
@@ -121,11 +121,11 @@ def fig_check():
     b.append(arrow([(265, y + h), (265, yb)], label="はい", at=(273, (y + h + yb) / 2 + 4), anchor="start"))
     b.append(arrow([(470, y + h), (470, yb)], label="いいえ", at=(462, (y + h + yb) / 2 - 6), anchor="end"))
     b.append(text(462, (y + h + yb) / 2 + 12, "（読み込み中・", "t2 f12", "end"))
-    b.append(text(462, (y + h + yb) / 2 + 28, "バッファ中・シーク中）", "t2 f12", "end"))
+    b.append(text(462, (y + h + yb) / 2 + 28, "バッファ中・シークの直後）", "t2 f12", "end"))
     b.append(arrow([(650, y + h), (650, 232), (540, 232), (540, yb)], label="いいえ", at=(596, 226)))
     b.append(arrow([(756, y + h), (756, yb)], label="はい", at=(764, (y + h + yb) / 2 + 4), anchor="start"))
     return svg(W, H, "1秒ごとの確かめ",
-               "ライブ配信か止まっていれば何もしない。動画が続けて進んでいなければ（読み込み中・バッファ中・シーク中）何もしない。ずれが0.9秒以上のときだけ、今あるべき位置へシークする。", "".join(b))
+               "ライブ配信か止まっていれば何もしない。動画が進んでいないか（読み込み中・バッファ中）、シークから5秒たっていなければ、何もしない。ずれが0.9秒以上のときだけ、今あるべき位置へシークする。", "".join(b))
 
 
 # Sequence diagrams (figures 5 and 9): participants side by side, steps going down.
@@ -260,25 +260,26 @@ def fig_position():
 # Figure 4: the model of a stall and the check once a second.
 STALL = (8.0, 12.0)
 SEEK_COST = 0.6
+SEEK_WAIT = 5.0
 DT = 0.01
 END = 24.0
 
 
 def run():
     pos, frozen_until, t = 0.0, 0.0, 0.0
-    next_check, last_checked_pos, went_on = 1.0, 0.0, 0
+    next_check, last_checked_pos, last_seek = 1.0, 0.0, -SEEK_WAIT
     trace, seeks, freezes, checks = [], [], [], []
     while t <= END + 1e-9:
         if t >= next_check - 1e-9:
             next_check += 1.0
-            went_on = went_on + 1 if 1e-9 < pos - last_checked_pos <= 1.5 else 0
-            seek = went_on >= 2 and abs(t - pos) >= 0.9
-            checks.append((t, "seek" if seek else ("wait" if went_on < 2 else "ok")))
+            waits = pos - last_checked_pos <= 1e-9 or t - last_seek < SEEK_WAIT - 1e-9
+            seek = not waits and abs(t - pos) >= 0.9
+            checks.append((t, "seek" if seek else ("wait" if waits else "ok")))
             if seek:
                 seeks.append((t, t - pos)); pos = t
                 frozen_until = max(frozen_until, t + SEEK_COST)
                 freezes.append((t, frozen_until))
-                went_on = 0
+                last_seek = t
             last_checked_pos = pos
         stalled = STALL[0] <= t < STALL[1] or t < frozen_until
         trace.append((t, t - pos))
@@ -331,7 +332,7 @@ def fig_drift():
     b.append(text(L - 8, T - 12, "ずれ（秒）", "tm f12", "end"))
     lx, ly = L, H - 8
     b.append(f'<line class="tick" x1="{lx + 4}" x2="{lx + 4}" y1="{ly - 9}" y2="{ly + 1}"/>' + text(lx + 14, ly, "確かめて、そのまま", "t2 f12"))
-    b.append(f'<circle class="h1" cx="{lx + 150}" cy="{ly - 4}" r="4"/>' + text(lx + 160, ly, "進み続けるまで待つ", "t2 f12"))
+    b.append(f'<circle class="h1" cx="{lx + 150}" cy="{ly - 4}" r="4"/>' + text(lx + 160, ly, "確かめて、待つ", "t2 f12"))
     b.append(f'<circle class="d2" cx="{lx + 344}" cy="{ly - 4}" r="5"/>' + text(lx + 355, ly, "シークした", "t2 f12"))
     b.append(f'<rect class="s2" x="{lx + 440}" y="{ly - 7}" width="14" height="6" rx="2"/>' + text(lx + 460, ly, "シークのあとの読み直し", "t2 f12"))
     return svg(W, H, "通信が止まったあとの時刻合わせ（モデル）",

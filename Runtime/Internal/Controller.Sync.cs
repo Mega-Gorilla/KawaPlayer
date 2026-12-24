@@ -31,11 +31,8 @@ namespace Yamadev.YamaStream
     private string _appliedUrl = string.Empty;
     private int _appliedHandlerIndex = 0;
     private float _lastSync = 0;
-    // What the video player gave as the place at the last check, or right
-    // after a move since.
+    // Where the video was at the last check.
     private float _lastCheckedVideoTime = -1f;
-    // How many checks in a row have found that the video went on.
-    private int _wentOnFor;
     // The shared time last placed by: a new one is the owner's seek, pause or
     // play, and is followed exactly, while other synced changes are not.
     private int _appliedSyncedServerTimeMs = 0;
@@ -55,26 +52,18 @@ namespace Yamadev.YamaStream
     // be: it is placed once the shared place has gone far enough.
     private bool _beforeBeginning;
 
-    // Where the video was moved to last, from where, how much of it may have
-    // played since, and how many moves it may still have to make. VRChat does
-    // not tell when a move is done. Until then the video player may give the
-    // place it was at before, and, as Unity Video Player makes several one
-    // after the other, that of an earlier move.
-    private const float MOVED_MARGIN = 0.2f;
-    private const float PLAYED_MARGIN = 0.5f;
-    private float _movedTo;
-    private float _movedFrom;
-    private float _playedSinceMove;
-    private float _playingFrom;
-    private int _movesOpen;
-    private const float LOOK_INTERVAL = 0.1f;
-    private float _nextLook;
-    private float _lastSeenVideoTime;
+    // VRChat does not tell when a seek is done, and until then the video player
+    // may give the place it was at before, or that of an earlier seek. So a
+    // video that was moved is left alone for a while, as VideoTXL does, before
+    // a drift is put right.
+    private const float AFTER_MOVE_WAIT = 5f;
+    private float _lastMoveTime = -AFTER_MOVE_WAIT;
 
     // The move being told of (MoveVideo).
     private const int MOVE_ROUNDS = 3;
     private bool _tellingMove;
     private bool _moveUntold;
+    private float _movedTo;
 
     private void ApplySyncedState()
     {
@@ -143,6 +132,17 @@ namespace Yamadev.YamaStream
     private float SharedVideoPlace()
     {
       return SyncedState == PlayerState.Playing ? _syncedVideoTime + SecondsSinceSyncedVideoTime() * _speed : _syncedVideoTime;
+    }
+
+    // Where this player's video belongs by the shared time. The video itself is
+    // there only once a seek under way is done.
+    public float SharedVideoTime
+    {
+      get
+      {
+        if (_isLocal || IsLive || !HasSyncedVideoTime) return VideoTime;
+        return Mathf.Clamp(SharedVideoPlace() + _localDelay, 0f, Duration);
+      }
     }
 
     // Before a play, a pause or a change of speed: shares the same place as of
@@ -223,66 +223,15 @@ namespace Yamadev.YamaStream
       _lastSync = Time.time;
     }
 
-    // Whether the video can have played on from one place to another since it
-    // was moved last. While it is paused, it plays nothing.
-    private bool CanHavePlayed(float from, float to)
-    {
-      float since = _playedSinceMove + (IsPlaying ? (Time.time - _playingFrom) * _speed : 0f);
-      return to - from >= -MOVED_MARGIN && to - from <= since + MOVED_MARGIN;
-    }
-
-    // When it is paused, and before the speed changes: what has played so far
-    // did so at the speed there was.
-    private void CountPlayed()
-    {
-      _playedSinceMove += (Time.time - _playingFrom) * _speed;
-      _playingFrom = Time.time;
-    }
-
-    // Only a move takes a video back (a loop does too, and leaves none open), so
-    // one that went back has made one. While a short section is repeated, the
-    // next move comes before the check made once a second can tell that the last
-    // is done, and they would add up. That check counts anew, or it would take
-    // the same move off twice.
-    private void LookForMoveBack()
-    {
-      _nextLook = Time.time + LOOK_INTERVAL;
-      float videoTime = VideoTime;
-      if (videoTime < _lastSeenVideoTime - MOVED_MARGIN)
-      {
-        _movesOpen--;
-        _wentOnFor = 0;
-      }
-      _lastSeenVideoTime = videoTime;
-    }
-
-    // Where the video is, or is on its way to. VideoTime is what the video
-    // player gives, which may be a place it is about to leave.
-    public float VideoPlace
-    {
-      get
-      {
-        float time = VideoTime;
-        return _movesOpen == 0 || CanHavePlayed(_movedTo, time) ? time : _movedTo;
-      }
-    }
-
-    // Whether the video plays on, with no move left to make.
-    public bool VideoGoesOn => _movesOpen == 0 && _wentOnFor >= 2;
-
-    // The check made once a second while playing. A video that has not gone on
-    // since the last check is buffering, or still has a move to make: moving it
-    // again would throw away what has loaded, and leave it stuck. A move can
-    // look like going on, once each, wherever it leads, so the video has to go
-    // on for more checks than there are moves left.
+    // The check made once a second while playing. A video that has not moved
+    // since the last check is buffering: seeking again would throw away what
+    // has loaded, and leave it stuck.
     private void CheckVideoTime()
     {
       float videoTime = VideoTime;
-      float played = (videoTime - _lastCheckedVideoTime) / Mathf.Max(_speed, 0.1f);
+      bool moving = videoTime != _lastCheckedVideoTime;
       _lastCheckedVideoTime = videoTime;
-      _wentOnFor = played > 0f && played <= Time.time - _lastSync + PLAYED_MARGIN ? _wentOnFor + 1 : 0;
-      if (_wentOnFor > _movesOpen) _movesOpen = 0;
-      if (!VideoGoesOn)
+      if (!moving || Time.time - _lastMoveTime < AFTER_MOVE_WAIT)
       {
         _lastSync = Time.time;
         return;

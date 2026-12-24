@@ -24,7 +24,6 @@ namespace Yamadev.YamaStream
     public override void AfterVideoPlayed()
     {
       _resumeDue = false;
-      _playingFrom = Time.time;
       _playbackNotice++;
       int notice = _playbackNotice;
       int len = _listeners.Length;
@@ -38,8 +37,6 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPaused()
     {
-      // Told again when a video that went on by itself is paused once more.
-      CountPlayed();
       _playbackNotice++;
       int notice = _playbackNotice;
       int len = _listeners.Length;
@@ -74,7 +71,6 @@ namespace Yamadev.YamaStream
       _stopReported = true;
       _playbackNotice++;
       _stopsTold++;
-      _movesOpen = 0;
       _loadUntold = false;
       _startRequested = false;
       _errorRetryCount = 0;
@@ -134,8 +130,6 @@ namespace Yamadev.YamaStream
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
       _lastCheckedVideoTime = -1f;
-      _movesOpen = 0;
-      _wentOnFor = 0;
       ApplySyncedState();
       CheckRepeat();
 
@@ -163,7 +157,7 @@ namespace Yamadev.YamaStream
       }
     }
 
-    public override void AfterVideoStarted() => StartAt(VideoPlace);
+    public override void AfterVideoStarted() => StartAt(VideoTime);
 
     private void StartAt(float time)
     {
@@ -213,7 +207,6 @@ namespace Yamadev.YamaStream
     public override void AfterVideoLooped()
     {
       if (IsStarting) return;
-      _movesOpen = 0;
       if (SharesPlayback)
       {
         ShareVideoTime(0f);
@@ -234,7 +227,6 @@ namespace Yamadev.YamaStream
     public override void AfterVideoEnded()
     {
       if (IsStarting) return;
-      _movesOpen = 0;
       _noticesUnderWay++;
       if (OwnsPlayback) FinishTrack();
       else _videoEnded = true;
