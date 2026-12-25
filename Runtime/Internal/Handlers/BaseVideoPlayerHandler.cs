@@ -87,11 +87,13 @@ namespace Yamadev.YamaStream
 
     public override bool IsLoading => _loading;
 
+    // A stopped player is not asked: Udon still runs for a moment after AVPro
+    // has shut down as VRChat closes, and asking it then throws (issue #390).
     public override bool IsPlaying
     {
       get
       {
-        if (!Utilities.IsValid(_baseVideoPlayer)) return false;
+        if (_stopped || !Utilities.IsValid(_baseVideoPlayer)) return false;
         return _baseVideoPlayer.IsPlaying;
       }
     }
