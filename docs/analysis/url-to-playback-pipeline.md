@@ -355,6 +355,7 @@ private void Update()
 [UdonSynced] ulong _repeat;              // リピート区間 (ビットパック)
 [UdonSynced] float _syncedVideoTime;     // 同期再生時刻
 [UdonSynced] int _syncedServerTimeMs;     // その位置だったときのサーバー時刻 (0 はまだない)
+[UdonSynced] bool _syncedLive;            // その位置が、ライブ配信の開始からの時間か
 [UdonSynced] int _activePlaylistIndex;    // アクティブプレイリスト
 [UdonSynced] int _playingTrackIndex;      // 再生中トラック番号
 [UdonSynced] string _activePlaylistKey;   // 選んだときのプレイリストの識別

@@ -129,7 +129,6 @@ namespace Yamadev.YamaStream
       // A ready peer is still waiting. Keep the owner's retry count until
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
-      if (IsLive) _liveTrack = Track;
       _lastCheckedVideoTime = -1f;
       ApplySyncedState();
       CheckRepeat();
@@ -175,7 +174,8 @@ namespace Yamadev.YamaStream
         }
         _startRequested = false;
         _syncedState = (byte)PlayerState.Playing;
-        ShareVideoTime(IsLive ? 0f : time);
+        _syncedLive = IsLive;
+        ShareVideoTime(_syncedLive ? 0f : time);
         RequestSerialization();
         // Everyone starts at the same place, and only then does the owner's
         // delay move the owner's own video.

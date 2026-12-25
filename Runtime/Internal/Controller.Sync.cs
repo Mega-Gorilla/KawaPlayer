@@ -24,6 +24,9 @@ namespace Yamadev.YamaStream
     // The value wraps, so it is only compared through CalculateServerDeltaTime.
     // Its type changed with it, so VRChat keeps instances of older builds apart.
     [UdonSynced] private int _syncedServerTimeMs = 0;
+    // The shared time is that of a live stream, told by the owner's video as it
+    // began: a player whose own is still loading, or has failed, cannot tell.
+    [UdonSynced] private bool _syncedLive = false;
     // Which selection of a track this is; only compared for being the same.
     [UdonSynced] private int _trackVersion = 0;
     // The track last taken from what is shared, or shared from here.
@@ -128,21 +131,20 @@ namespace Yamadev.YamaStream
       MarkSharedTime(SharedClockNow());
     }
 
-    // The track found to be a live stream when it was ready: one that failed
-    // since gives no length to tell it by.
-    private object[] _liveTrack;
-
-    private bool IsLiveTrack => IsLive || _liveTrack == Track;
-
     // Where the video is for everyone. A live stream takes no speed.
     private float SharedVideoPlace()
     {
       if (SyncedState != PlayerState.Playing) return _syncedVideoTime;
-      return _syncedVideoTime + SecondsSinceSyncedVideoTime() * (IsLiveTrack ? 1f : _speed);
+      return _syncedVideoTime + SecondsSinceSyncedVideoTime() * (_syncedLive ? 1f : _speed);
     }
 
     // Local mode and a picture have no place but the video's own.
     public bool HasSharedVideoTime => !_isLocal && !IsPicture && HasSyncedVideoTime;
+
+    // The shared time is the time since a live stream began for everyone. No
+    // video is moved by it, so nothing is told when it changes but
+    // AfterTrackSynced.
+    public bool HasSharedLiveTime => _syncedLive && HasSharedVideoTime;
 
     // Where this player's video belongs by the shared time. The video itself is
     // there only once a seek under way is done. One that failed gives no length
@@ -154,7 +156,7 @@ namespace Yamadev.YamaStream
       get
       {
         if (!HasSharedVideoTime) return VideoTime;
-        float place = Mathf.Max(SharedVideoPlace() + (IsLiveTrack ? 0f : _localDelay), 0f);
+        float place = Mathf.Max(SharedVideoPlace() + (_syncedLive ? 0f : _localDelay), 0f);
         return Duration > 0f ? Mathf.Min(place, Duration) : place;
       }
     }
