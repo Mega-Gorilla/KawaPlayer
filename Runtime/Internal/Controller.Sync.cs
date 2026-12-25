@@ -169,8 +169,8 @@ namespace Yamadev.YamaStream
       if (!SharesPlayback || !HasSyncedVideoTime) return;
       _syncedVideoTime = SharedVideoPlace();
       // While this player's video is held up, the shared time may run past the
-      // end of a repeated section, which it goes back at.
-      if (RepeatUtils.IsOn(_repeat))
+      // end of a repeated section, which it goes back at. A live stream has none.
+      if (RepeatUtils.IsOn(_repeat) && !_syncedLive)
         _syncedVideoTime = Mathf.Min(_syncedVideoTime, RepeatUtils.GetEndTime(_repeat) - _localDelay);
       MarkSharedTime(SharedClockNow());
     }

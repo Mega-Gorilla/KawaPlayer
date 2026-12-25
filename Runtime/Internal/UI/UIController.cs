@@ -946,8 +946,9 @@ namespace Yamadev.YamaStream.UI
       }
 
       // A range is worked out from the video's length, which one still
-      // loading does not have: 0 to 0 would hold everyone at the start.
-      if (!_controller.CanControl)
+      // loading does not have: 0 to 0 would hold everyone at the start. Nor
+      // does a live stream.
+      if (!_controller.CanControl || _controller.IsLive)
       {
         UpdateUI();
         return;

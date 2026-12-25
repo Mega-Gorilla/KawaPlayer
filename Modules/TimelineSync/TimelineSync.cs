@@ -66,6 +66,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       CurrentTimeline.Play();
     }
 
+    // One that stands draws nothing for a new time by itself.
     private void PauseTimeline(float time)
     {
       if (!Utilities.IsValid(CurrentTimeline)) return;
@@ -75,6 +76,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       ShowTimeline();
       CurrentTimeline.time = time;
       CurrentTimeline.Pause();
+      CurrentTimeline.Evaluate();
     }
 
     private void ShowTimeline()
@@ -86,10 +88,10 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
     private void SetTimelineTime(float time)
     {
-      if (_pausedAt >= 0f) _pausedAt = time;
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
-      CurrentTimeline.time = time;
+      if (_pausedAt >= 0f) PauseTimeline(time);
+      else CurrentTimeline.time = time;
     }
 
     private void StopTimeline()
