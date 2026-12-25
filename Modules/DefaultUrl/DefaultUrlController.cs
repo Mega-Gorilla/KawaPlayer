@@ -17,6 +17,10 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     // Synced, as the load runs on the player's owner, who was not asked.
     [UdonSynced] private string _replaceableKey = string.Empty;
 
+    // The playlist last handed to the loader from here, which the loader may
+    // still be trying to load, or empty.
+    private VRCUrl _requestedUrl = VRCUrl.Empty;
+
     public VRCUrl DefaultUrl => _defaultUrl;
 
     // The single definition of who may change the default URL. The settings
@@ -81,6 +85,12 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     private void TryAutoPlay()
     {
       if (_controller == null) return;
+      // Another URL was saved, or none.
+      if (!string.IsNullOrEmpty(_requestedUrl.Get()) && (!Utilities.IsValid(_defaultUrl) || _defaultUrl.Get() != _requestedUrl.Get()))
+      {
+        _playlistLoader.CancelRetry(_requestedUrl);
+        _requestedUrl = VRCUrl.Empty;
+      }
       // The owner starts it, whoever saved it, so that nobody's place is taken
       // for what starts by itself.
       if (!_controller.OwnsPlayback) return;
@@ -115,6 +125,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
           PrintLog("The playlist list is full, and nobody agreed to replace its oldest playlist: the default playlist is not loaded.");
           return;
         }
+        _requestedUrl = _defaultUrl;
         _playlistLoader.LoadPlaylistWithFeedback(_defaultUrl, expectedKey, null, replaced, _replaceableKey, true);
       }
       else

@@ -105,6 +105,15 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     private bool _playWhenStopped = true;
     // Whether this load only fetches a playlist of the list again.
     private bool _isRefresh;
+    // A load nobody is told of -- Auto Load, DefaultUrl, a creator's script --
+    // is nobody's to try again, so it does so by itself where the failure may
+    // pass (issue #97): up to three times, whatever each one failed on. What
+    // it was to load, and what it may replace, stay noted meanwhile; a newer
+    // load takes their place, and that calls the retry off. It is this
+    // player's own: when they leave while it waits, nobody takes it over.
+    private const int MAX_RETRIES = 3;
+    private int _retryCount;
+    private float _retryAt;
 
     public VRCUrl[] RedirectPool => _redirectPool;
     public string PoolId => _poolId;
@@ -262,6 +271,8 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _expectedReplaced = expectedReplaced;
       _expectedReplacedKey = expectedReplacedKey == null ? string.Empty : expectedReplacedKey;
       _playWhenStopped = playWhenStopped;
+      _retryCount = 0;
+      _retryAt = 0f;
     }
 
     // Loads a playlist from a response the caller already fetched (issue
@@ -350,7 +361,46 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // Raw server error text stays in the log only; the UI shows a
       // localized message keyed off the HTTP status code.
       PrintError($"Failed to download playlist: {result.Error}");
+      if (_feedbackUi == null && _retryCount < MAX_RETRIES && MayPass(result.ErrorCode))
+      {
+        ScheduleRetry(result.ErrorCode);
+        return;
+      }
       NotifyResult(LoadResultDownloadError, "", 0, 0, result.ErrorCode, false);
+    }
+
+    // A server's own trouble, too many requests, or no answer at all, which
+    // has no HTTP status. Any other answer stays the same when asked again.
+    private bool MayPass(int errorCode) => errorCode >= 500 || errorCode == 429 || errorCode < 100;
+
+    // 5, 15 and 45 s; after too many requests, a minute.
+    private void ScheduleRetry(int errorCode)
+    {
+      _retryCount++;
+      float delay = errorCode == 429 ? 60f : 5f * Mathf.Pow(3f, _retryCount - 1);
+      _retryAt = Time.time + delay;
+      SendCustomEventDelayedSeconds(nameof(_RetryLoad), delay);
+      PrintLog($"Trying again in {delay} seconds ({_retryCount}/{MAX_RETRIES}).");
+    }
+
+    // A scheduled event cannot be taken back, so one whose retry was called
+    // off still comes. It finds none waiting, or one whose time is still ahead.
+    public void _RetryLoad()
+    {
+      if (_retryAt <= 0f || Time.time < _retryAt - Controller.DELAYED_EVENT_MARGIN) return;
+      _retryAt = 0f;
+      StartLoad(_pendingResolveUrl, _pendingExpectedKey);
+    }
+
+    // For whoever asked for the load and no longer wants it: a download under
+    // way is its last. Another URL's load is left alone.
+    public void CancelRetry(VRCUrl resolveUrl)
+    {
+      if (!Utilities.IsValid(_pendingResolveUrl) || resolveUrl.Get() != _pendingResolveUrl.Get()) return;
+      if (_isLoading) _retryCount = MAX_RETRIES;
+      if (_retryAt <= 0f) return;
+      _retryAt = 0f;
+      NotifyResult(LoadResultDownloadError, "", 0, 0, 0, false);
     }
 
     // reusedExistingSlot is meaningful only on the success paths; every
