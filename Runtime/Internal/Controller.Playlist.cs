@@ -130,15 +130,14 @@ namespace Yamadev.YamaStream
     {
       if (!Utilities.IsValid(_history) || index < 0 || index >= _history.TrackCount) return;
 
-      var track = _history.GetTrack(index);
-      PlayTrack(track);
+      PlayTrack(TrackUtils.CopyRow(_history.GetTrack(index)));
     }
 
     public void PlayTrack(Playlist playlist, int index)
     {
       if (!Utilities.IsValid(playlist) || index < 0 || index >= playlist.TrackCount) return;
 
-      ChooseTrack(playlist.GetTrack(index), Array.IndexOf(_playlists, playlist), index, playlist.Key, false);
+      ChooseTrack(TrackUtils.CopyRow(playlist.GetTrack(index)), Array.IndexOf(_playlists, playlist), index, playlist.Key, false);
     }
 
     public void Backward()

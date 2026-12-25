@@ -768,7 +768,7 @@ namespace Yamadev.YamaStream.UI
       var track = SelectedTrack();
       if (track == null) return;
 
-      _controller.Queue.AddTrack(track);
+      _controller.Queue.AddTrack(TrackUtils.CopyRow(track));
     }
 
     // Shows a track's URL in the dialog's copy field, as the strip under "…"

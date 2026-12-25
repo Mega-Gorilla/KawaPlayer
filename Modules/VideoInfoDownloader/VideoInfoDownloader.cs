@@ -110,14 +110,8 @@ namespace Yamadev.YamaStream.Modules.VideoInfoDownloader
 
       if (!Utilities.IsValid(_controller)) return;
 
-      var track = _controller.Track;
-      if (!Utilities.IsValid(track) || TrackUtils.GetUrl(track).Get() != urlStr) return;
-
-      var currentTitle = TrackUtils.GetTitle(track);
-      if (!string.IsNullOrEmpty(currentTitle)) return;
-
-      TrackUtils.SetTitle(track, title);
-      _controller.SendCustomVideoEvent(nameof(AfterTrackUpdated));
+      if (TrackUtils.FillTitle(_controller.Track, urlStr, title))
+        _controller.SendCustomVideoEvent(nameof(AfterTrackUpdated));
     }
 
     private void UpdateVideoInfoToQueue(string urlStr, string title)
@@ -133,12 +127,7 @@ namespace Yamadev.YamaStream.Modules.VideoInfoDownloader
       int changedCount = 0;
       for (int i = 0; i < trackCount; i++)
       {
-        var track = queue.GetTrack(i);
-        if (!Utilities.IsValid(track)) continue;
-        if (TrackUtils.GetUrl(track).Get() != urlStr || !string.IsNullOrEmpty(TrackUtils.GetTitle(track))) continue;
-
-        TrackUtils.SetTitle(track, title);
-        changedCount++;
+        if (TrackUtils.FillTitle(queue.GetTrack(i), urlStr, title)) changedCount++;
       }
 
       if (changedCount > 0)
@@ -194,7 +183,7 @@ namespace Yamadev.YamaStream.Modules.VideoInfoDownloader
         var videoInfo = GetVideoInfo(urlStr);
         if (!string.IsNullOrEmpty(videoInfo))
         {
-          TrackUtils.SetTitle(track, videoInfo);
+          TrackUtils.FillTitle(track, urlStr, videoInfo);
           foundCount++;
           continue;
         }

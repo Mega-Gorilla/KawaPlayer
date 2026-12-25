@@ -172,7 +172,12 @@ namespace Yamadev.YamaStream
     public bool IsError => ActiveHandler.IsError;
     public float Duration => ActiveHandler.Duration;
     public float VideoTime => ActiveHandler.Time;
-    public bool IsLive => float.IsInfinity(Duration) || float.IsNaN(Duration);
+    // Nobody is moved in a live stream. One that everyone started as live stays
+    // so for a player whose own video has a length after a reload, as when the
+    // stream is over and its URL gives a recording: that player's screen would
+    // move the others.
+    public bool IsLive => HasSharedLiveTime || HasNoLength;
+    private bool HasNoLength => float.IsInfinity(Duration) || float.IsNaN(Duration);
     private bool IsPicture => ActiveHandler.Type == VideoPlayerType.ImageViewer;
     public string FormatedDuration => IsLive ? string.Empty : TimeSpan.FromSeconds(Duration).ToString(_timeFormat);
     public string FormatedVideoTime => IsLive ? string.Empty : TimeSpan.FromSeconds(VideoTime).ToString(_timeFormat);
@@ -410,7 +415,8 @@ namespace Yamadev.YamaStream
       ShareVideoPlace();
       _syncedState = (byte)PlayerState.Playing;
       // Paused while its video had ended here already: that has no end to come.
-      if (_videoEnded) FinishTrack();
+      if (RecordingEnded) NotifyTrackSynced();
+      else if (_videoEnded) FinishTrack();
       else ActiveHandler.Play();
       Share();
     }

@@ -174,7 +174,7 @@ namespace Yamadev.YamaStream
         }
         _startRequested = false;
         _syncedState = (byte)PlayerState.Playing;
-        _syncedLive = IsLive;
+        _syncedLive = HasNoLength;
         ShareVideoTime(_syncedLive ? 0f : time);
         RequestSerialization();
         // Everyone starts at the same place, and only then does the owner's
@@ -208,7 +208,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoLooped()
     {
       if (IsStarting) return;
-      if (SharesPlayback)
+      if (SharesPlayback && !IsLive)
       {
         ShareVideoTime(0f);
         RequestSerialization();
@@ -385,7 +385,7 @@ namespace Yamadev.YamaStream
     // first, or a start that all wait for.
     private void TakeOverPlayback()
     {
-      if (_videoEnded && SyncedState == PlayerState.Playing) FinishTrack();
+      if (_videoEnded && !RecordingEnded && SyncedState == PlayerState.Playing) FinishTrack();
       // What was sent as the ownership moved may not have reached everyone. A
       // video whose start this player had not heard of may play already for
       // them: they wait for it now, however long its load takes here.

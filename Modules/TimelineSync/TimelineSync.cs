@@ -134,6 +134,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
     public override void AfterVideoLooped()
     {
+      if (!Utilities.IsValid(_controller) || _controller.HasSharedLiveTime) return;
       PlayTimeline(0f);
     }
 
@@ -177,10 +178,16 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     }
 
     // One whose delay is ahead ends before the others do: nothing tells it of
-    // a pause then, as it stands still already.
+    // a pause then, as it stands still already. A live stream goes on for the
+    // others, so the timeline does as after an error.
     public override void AfterVideoEnded()
     {
       if (!Utilities.IsValid(_controller)) return;
+      if (_controller.HasSharedLiveTime)
+      {
+        _videoLost = true;
+        return;
+      }
       PauseTimeline(StoppedPlace);
     }
 

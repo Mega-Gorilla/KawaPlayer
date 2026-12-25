@@ -47,6 +47,9 @@ namespace Yamadev.YamaStream
     // This player's video ended while someone else was the owner, whose own
     // still played. Whoever becomes the owner then has no end to come.
     private bool _videoEnded;
+    // A live stream loaded again after it was over, as a recording, may end
+    // here while it goes on for the others.
+    private bool RecordingEnded => _videoEnded && HasSharedLiveTime;
     // It was moved back from its end, and has not played since: it plays on
     // once the listeners have been told of the move, or, moved while paused,
     // with the next play. Moved to its end again before that, it has ended.
@@ -157,7 +160,7 @@ namespace Yamadev.YamaStream
       {
         if (!HasSharedVideoTime) return VideoTime;
         float place = Mathf.Max(SharedVideoPlace() + (_syncedLive ? 0f : _localDelay), 0f);
-        return Duration > 0f ? Mathf.Min(place, Duration) : place;
+        return Duration > 0f && !_syncedLive ? Mathf.Min(place, Duration) : place;
       }
     }
 

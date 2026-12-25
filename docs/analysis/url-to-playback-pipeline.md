@@ -143,7 +143,12 @@ Controller.PlayTrack(track)                  (Controller.cs)
     └── ChooseTrack(track, -1, -1, "", false)
         │   曲の写し、プレイリストの中の位置、プレイリストキーを控える。
         │   プレイリストの曲は、PlayTrack(playlist, index) が
-        │   その番号と playlist.Key を渡して、同じ処理に入る
+        │   その番号と playlist.Key を渡して、同じ処理に入る。
+        │   一覧と履歴の行は、行の写しを渡す (TrackUtils.CopyRow)。
+        │   写しは元の行を覚えていて、キューを通っても引き継ぐ。
+        │   あとから取得した曲名は、写しと元の行の両方に入る
+        │   (TrackUtils.FillTitle。URL が同じで、曲名が空のものだけ)。
+        │   元の行は手元だけのもので、同期しない
         │
         └── 知らせの途中なら、すべてのリスナーに知らせ終わるまで待つ
             └── PlayChosenTrack()
@@ -408,13 +413,13 @@ ShareVideoTime(time):                 // 始まり・ループ: 動画の実際�
     _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()   // 自分は合わせ終えたものとして覚える
 
 SharedVideoPlace():                   // 全員にとっての今の位置
-    offset = 再生中なら サーバー時刻の差 (秒) × Speed、それ以外は 0
+    offset = 再生中なら サーバー時刻の差 (秒) × Speed (ライブ配信では 1 倍)、それ以外は 0
     return _syncedVideoTime + offset
 
 ShareVideoPlace():                    // 再生・一時停止・速度の変更の前
     SharedVideoPlace() を、今の時刻で共有し直す
 
-EnsureVideoTime(force):
+EnsureVideoTime(force):               // ライブ配信 (IsLive) では何もしない
     place = SharedVideoPlace() + _localDelay
     leavesBeginning = 前は place < 0 (_beforeBeginning) で、今は place >= 0
     targetTime = Clamp(place, 0, Duration)
