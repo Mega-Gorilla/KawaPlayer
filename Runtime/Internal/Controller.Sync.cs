@@ -128,24 +128,33 @@ namespace Yamadev.YamaStream
       MarkSharedTime(SharedClockNow());
     }
 
-    // Where the video is for everyone.
+    // The track found to be a live stream when it was ready: one that failed
+    // since gives no length to tell it by.
+    private object[] _liveTrack;
+
+    private bool IsLiveTrack => IsLive || _liveTrack == Track;
+
+    // Where the video is for everyone. A live stream takes no speed.
     private float SharedVideoPlace()
     {
-      return SyncedState == PlayerState.Playing ? _syncedVideoTime + SecondsSinceSyncedVideoTime() * _speed : _syncedVideoTime;
+      if (SyncedState != PlayerState.Playing) return _syncedVideoTime;
+      return _syncedVideoTime + SecondsSinceSyncedVideoTime() * (IsLiveTrack ? 1f : _speed);
     }
 
-    // Local mode, a live stream and a picture have no place but the video's own.
-    public bool HasSharedVideoTime => !_isLocal && !IsLive && HasSyncedVideoTime;
+    // Local mode and a picture have no place but the video's own.
+    public bool HasSharedVideoTime => !_isLocal && !IsPicture && HasSyncedVideoTime;
 
     // Where this player's video belongs by the shared time. The video itself is
     // there only once a seek under way is done. One that failed gives no length
-    // to end at.
+    // to end at. A live stream is placed by nobody, and its own time tells the
+    // others nothing: what goes along with it goes by the time since it began
+    // for everyone, which no player's delay moves.
     public float SharedVideoTime
     {
       get
       {
         if (!HasSharedVideoTime) return VideoTime;
-        float place = Mathf.Max(SharedVideoPlace() + _localDelay, 0f);
+        float place = Mathf.Max(SharedVideoPlace() + (IsLiveTrack ? 0f : _localDelay), 0f);
         return Duration > 0f ? Mathf.Min(place, Duration) : place;
       }
     }

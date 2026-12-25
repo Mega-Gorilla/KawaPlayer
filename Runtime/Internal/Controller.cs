@@ -173,6 +173,7 @@ namespace Yamadev.YamaStream
     public float Duration => ActiveHandler.Duration;
     public float VideoTime => ActiveHandler.Time;
     public bool IsLive => float.IsInfinity(Duration) || float.IsNaN(Duration);
+    private bool IsPicture => ActiveHandler.Type == VideoPlayerType.ImageViewer;
     public string FormatedDuration => IsLive ? string.Empty : TimeSpan.FromSeconds(Duration).ToString(_timeFormat);
     public string FormatedVideoTime => IsLive ? string.Empty : TimeSpan.FromSeconds(VideoTime).ToString(_timeFormat);
 
@@ -727,7 +728,7 @@ namespace Yamadev.YamaStream
 
     public void SetTime(float time)
     {
-      if (!CanControl || IsLive || Time.frameCount == _lastSetTimeFrame) return;
+      if (!CanControl || IsLive || IsPicture || Time.frameCount == _lastSetTimeFrame) return;
       _lastSetTimeFrame = Time.frameCount;
 
       TakeOwnership();

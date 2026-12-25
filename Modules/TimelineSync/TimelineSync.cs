@@ -158,12 +158,16 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     // place; without a shared time the video is asked.
     private float VideoPlace => _pausedAt >= 0f && _controller.HasSharedVideoTime ? _pausedAt : _controller.SharedVideoTime;
 
+    // Where the video here stands still, but for a live stream, whose own time
+    // begins again with each load.
+    private float StoppedPlace => _controller.IsLive ? _controller.SharedVideoTime : _controller.VideoTime;
+
     // While everyone waits for the start, it is the video that is put back to
     // wait, and the timeline has yet to show.
     public override void AfterVideoPaused()
     {
       if (!Utilities.IsValid(_controller) || _controller.IsStarting) return;
-      PauseTimeline(_controller.VideoTime);
+      PauseTimeline(StoppedPlace);
     }
 
     // One whose delay is ahead ends before the others do: nothing tells it of
@@ -171,7 +175,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     public override void AfterVideoEnded()
     {
       if (!Utilities.IsValid(_controller)) return;
-      PauseTimeline(_controller.VideoTime);
+      PauseTimeline(StoppedPlace);
     }
 
     public override void AfterVideoStopped()
