@@ -13,6 +13,10 @@ namespace Yamadev.YamaStream
   // stays untouched and every existing playlist code path (UI listing,
   // PlayTrack, Forward's wrap-around) works on a filled slot unchanged.
   //
+  // Whoever writes a slot owns the slot, and nothing else: what plays, and
+  // whose start everyone waits for, is not theirs to take for a change of the
+  // list (#391).
+  //
   // Deliberately generic: it knows nothing about VHub or the redirect pool.
   // A module (PlaylistLoader) decides what goes in, the same way UIController
   // holds a generic _urlInterceptor slot that a module wires up.
@@ -50,7 +54,9 @@ namespace Yamadev.YamaStream
     // this order, so a new playlist lands at the bottom even when it fills a
     // slot freed in the middle. Unlike _sequence it stays put when the same
     // playlist is fetched again, so refreshing a row does not move it.
-    // 0 means empty.
+    // No number comes twice: an emptied slot keeps its own, and the next one
+    // is above all of them. So it also tells a playlist from the same one
+    // removed and added again. 0 means never filled.
     [UdonSynced] private int _addedOrder = 0;
     [UdonSynced] private VideoPlayerType[] _videoPlayerTypes = new VideoPlayerType[0];
     [UdonSynced] private string[] _titles = new string[0];
@@ -78,12 +84,12 @@ namespace Yamadev.YamaStream
 
     public VRCUrl SourceUrl => _sourceUrl;
 
-    public string SourceKey => _sourceKey;
+    // Empty when the slot holds nothing to name.
+    public string SourceKey => CanRefresh ? _sourceKey : string.Empty;
 
     // An empty slot's _sourceUrl is meaningless, and reading it is actively
     // unsafe in ClientSim, where VRCUrl.Empty.Get() returns a stale URL from
-    // elsewhere in the session. Gate every read of SourceUrl and SourceKey on
-    // this.
+    // elsewhere in the session. Gate every read of SourceUrl on this.
     public bool CanRefresh => _tracks.Length > 0 && Utilities.IsValid(_sourceUrl) && !string.IsNullOrEmpty(_sourceUrl.Get());
 
     public int Sequence => _sequence;
@@ -112,10 +118,7 @@ namespace Yamadev.YamaStream
       _addedOrder = addedOrder;
       _tracks = tracks == null ? new object[0][] : tracks;
 
-      if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal)
-      {
-        RequestSerialization();
-      }
+      if (!_controller.IsLocal) RequestSerialization();
       ApplyLocal();
     }
 
@@ -133,22 +136,24 @@ namespace Yamadev.YamaStream
       _sourceKey = string.Empty;
       _playlistName = string.Empty;
       _sequence = 0;
-      _addedOrder = 0;
       _tracks = new object[0][];
 
-      if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal)
-      {
-        RequestSerialization();
-      }
+      if (!_controller.IsLocal) RequestSerialization();
       ApplyLocal();
     }
 
-    // Pushes the current tracks into the child Playlist and lets the UI
-    // know the playlist set changed. Called on the filling client directly
-    // and on every other client from OnDeserialization.
+    // Like the Controller, a local player shares nothing and takes nothing.
+    public override void TakeOwnership()
+    {
+      if (!_controller.IsLocal) base.TakeOwnership();
+    }
+
+    // Pushes the current tracks into the child Playlist. Called on the
+    // filling client directly and on every other client from
+    // OnDeserialization.
     private void ApplyLocal()
     {
-      _playlist.SetTracks(_playlistName, _tracks);
+      _playlist.SetTracks(_playlistName, _tracks, IsEmpty ? string.Empty : _addedOrder + ":" + _sourceKey);
       _controller.SendCustomVideoEvent(nameof(AfterPlaylistsUpdated));
     }
 
@@ -224,20 +229,6 @@ namespace Yamadev.YamaStream
         return;
       }
       PrintLog($"Synced playlist '{_playlistName}': {_tracks.Length} tracks, {result.byteCount} bytes.");
-    }
-
-    public override void TakeOwnership()
-    {
-      base.TakeOwnership();
-      if (Utilities.IsValid(_controller)) _controller.TakeOwnership();
-    }
-
-    public override void AfterOwnerChanged()
-    {
-      if (Utilities.IsValid(_controller) && Networking.IsOwner(_controller.gameObject))
-      {
-        TakeOwnership();
-      }
     }
   }
 }

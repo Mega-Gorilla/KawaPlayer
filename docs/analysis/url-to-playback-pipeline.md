@@ -133,54 +133,62 @@ PlayUrlInternal(playerType, url)             (UIController.cs:368-378)
     │   └── リスナーにキャンセル機会を提供 (PermissionManagement等)
     │       └── キャンセルされた場合 → UpdateUI(), return
     │
-    ├── _controller.TakeOwnership()          オーナーシップ取得
-    │
     └── _controller.PlayTrack(
     │       TrackUtils.NewTrack(playerType, "", url)
     │   )
     │
     ▼
-Controller.PlayTrack(track)                  (Controller.cs:332-352)
+Controller.PlayTrack(track)                  (Controller.cs)
     │
-    ├── URL バリデーション: url.IsValidUrl()
-    │   └── 無効 → PrintError(), return
+    └── ChooseTrack(track, -1, -1, "", false)
+        │   曲の写し、プレイリストの中の位置、プレイリストキーを控える。
+        │   プレイリストの曲は、PlayTrack(playlist, index) が
+        │   その番号と playlist.Key を渡して、同じ処理に入る。
+        │   一覧と履歴の行は、行の写しを渡す (TrackUtils.CopyRow)。
+        │   写しは元の行を覚えていて、キューを通っても引き継ぐ。
+        │   あとから取得した曲名は、写しと元の行の両方に入る
+        │   (TrackUtils.FillTitle。URL が同じで、曲名が空のものだけ)。
+        │   元の行は手元だけのもので、同期しない
+        │
+        └── 知らせの途中なら、すべてのリスナーに知らせ終わるまで待つ
+            └── PlayChosenTrack()
+
+PlayChosenTrack()
     │
-    ├── 再生中かつオーナーの場合:
-    │   └── Stop() — 現在の再生を停止
+    ├── キューの曲なら、キューから外す
+    ├── ResolveHandlerIndexForTrack(track)    再生できるハンドラーを探す
+    │   └── ない → PrintError(), return
     │
-    ├── ClearPlaylistIndexes()
-    │   └── _activePlaylistIndex = -1
-    │       _playingTrackIndex = -1
+    ├── TakeOwnership() — オーナーになる（ローカルモードでは何もしない）
+    ├── Stop() — 今の曲を終え、履歴に入れる
     │
-    ├── _syncedState = PlayerState.Playing
+    ├── SetPlaylistPlace(playlistIndex, trackIndex, playlistKey)
+    ├── SwitchToHandlerIndex(index)           ハンドラー切替
+    │   └── AfterPlayerHandlerChanged イベント発火
     │
-    └── LoadTrack(track)
+    ├── _syncedState = PlayerState.Starting（画像とローカルモードは Playing）
+    ├── ローカルモードでなければ、曲と世代の番号を共有する
+    │   └── RequestSerialization()            ネットワーク同期開始
+    │
+    └── LoadTrackLocal(track, false)
 ```
 
-### Phase 3: トラックロード (LoadTrack)
+### Phase 3: トラックロード (LoadTrackLocal)
+
+自分の画面で読み込むだけの処理で、何も共有しない。受け取った側と ReSync も、同じ処理を使う。
 
 ```csharp
-// Controller.cs:354-379
-LoadTrack(track, isReload = false)
+// Controller.cs
+LoadTrackLocal(track, isReload)
     │
-    ├── _autoForward = false               自動次トラック無効化
-    ├── Handler.Stop()                     現在のハンドラーを停止
+    ├── 止まっていなければ ActiveHandler.Stop()
+    ├── リロードでなければ、曲自身のハンドラーに戻し、再試行の回数を 0 に
+    ├── 共有の状態が停止なら return
     │
-    ├── SetPlayerType(trackPlayerType)     ハンドラー切替
-    │   │
-    │   └── トラックの playerType に合致する
-    │       PlayerHandler を _videoPlayerHandlers[] から検索
-    │       └── Handler プロパティにセット
-    │           └── AfterPlayerHandlerChanged イベント発火
+    ├── _track = track（リロードでは、曲を持っていないときだけ）
+    ├── ActiveHandler.LoadTrack(track)     ★ ハンドラーに曲を渡す
     │
-    ├── Track = track                      Track プロパティ更新
-    │   └── AfterTrackUpdated イベント発火 (全リスナーに通知)
-    │
-    ├── Handler.LoadUrl(url)               ★ ハンドラーにURL渡し
-    │
-    ├── オーナーかつ非ローカルかつ非リロード:
-    │   └── RequestSerialization()         ネットワーク同期開始
-    │
+    ├── 曲が変わったなら AfterTrackUpdated イベント発火 (全リスナーに通知)
     └── AfterTrackLoaded イベント発火
 ```
 
@@ -256,23 +264,18 @@ BaseVideoPlayerHandler.OnVideoReady()        (BaseVideoPlayerHandler.cs:349-359)
     └── _listener.AfterVideoReady()
             │
             ▼
-Controller.AfterVideoReady()                 (Controller.Events.cs:78-101)
+Controller.AfterVideoReady()                 (Controller.Events.cs)
     │
-    ├── _errorRetryCount = 0                 エラーカウンタリセット
-    ├── _retryTargetUrl = VRCUrl.Empty
+    ├── _errorRetryCount = 0                 開始待ちでなければリセット
     │
-    ├── SyncedState に基づくアクション:
-    │   ├── Playing → Handler.Play()         ★ 再生開始
-    │   └── Idle    → Handler.Stop()         停止
+    ├── ApplySyncedState(): SyncedState に合わせる
+    │   ├── Starting → オーナーだけが Handler.Play()   ★ ほかの人は準備のまま待つ
+    │   ├── Playing  → Handler.Play()
+    │   ├── Paused   → Handler.Pause()
+    │   └── Idle     → Handler.Stop()
     │
     ├── CheckRepeat()                        リピート区間チェック開始
-    │
-    ├── オーナーかつ非ローカルかつ非リロード:
-    │   ├── UpdateSyncedVideoTime(0f)        時刻同期リセット
-    │   └── RequestSerialization()           ネットワーク同期
-    │
-    ├── それ以外 (非オーナー / ローカルモード / リロード時):
-    │   └── EnsureVideoTime()               時刻同期合わせ
+    ├── EnsureVideoTime(true)                共有の時刻があれば、その位置へ
     │
     └── 全リスナーに AfterVideoReady 通知
 ```
@@ -344,18 +347,24 @@ private void Update()
 ### 同期変数 (Controller)
 
 ```csharp
-// Controller.cs + Controller.Sync.cs
-[UdonSynced] byte _syncedState;           // PlayerState (Idle/Playing/Paused)
-[UdonSynced] VideoPlayerType _playerType; // プレイヤー種別
+// Controller.cs + Controller.Playlist.cs + Controller.Sync.cs
+[UdonSynced] byte _syncedState;           // PlayerState (Idle/Playing/Paused/Starting)
+[UdonSynced] int _handlerIndex;           // 使うプレイヤーの番号
+[UdonSynced] bool _handlerFromTrack;      // そのプレイヤーを曲が選んだか
 [UdonSynced] string _title;               // トラックタイトル
 [UdonSynced] VRCUrl _url;                 // トラックURL
+[UdonSynced] byte[] _trackExtension;      // トラックの追加の情報
+[UdonSynced] int _trackVersion;           // 何回目に選んだトラックか
 [UdonSynced] bool _loop;                  // ループフラグ
 [UdonSynced] float _speed;                // 再生速度
 [UdonSynced] ulong _repeat;              // リピート区間 (ビットパック)
 [UdonSynced] float _syncedVideoTime;     // 同期再生時刻
-[UdonSynced] long _networkDataTimeTicks;  // ネットワーク基準時刻
+[UdonSynced] int _syncedServerTimeMs;     // その位置だったときのサーバー時刻 (0 はまだない)
+[UdonSynced] bool _syncedLive;            // その位置が、ライブ配信の開始からの時間か
 [UdonSynced] int _activePlaylistIndex;    // アクティブプレイリスト
 [UdonSynced] int _playingTrackIndex;      // 再生中トラック番号
+[UdonSynced] string _activePlaylistKey;   // 選んだときのプレイリストの識別
+[UdonSynced] bool _autoForward;           // 次の曲までの待ち時間のあいだ
 [UdonSynced] bool _shuffle;               // シャッフルフラグ
 ```
 
@@ -364,56 +373,64 @@ private void Update()
 ```
 オーナー (操作者)                          他のクライアント
 ─────────────────                         ─────────────────
-PlayTrack() / LoadTrack()
+PlayTrack()
     │
-    ├── OnPreSerialization()
-    │   _playerType = track[0]
-    │   _title = track[1]
-    │   _url = track[2]
+    ├── _trackVersion を進める
+    ├── ShareTrack(track)
+    │   _title / _url / _trackExtension
+    ├── _syncedState = Starting
+    │   (画像は Playing)
     │
-    └── RequestSerialization()  ──sync──>  OnDeserialization()
+    ├── RequestSerialization()  ──sync──>  OnDeserialization()
+    │                                          │
+    └── LoadTrackLocal(track)                  ├── トラック復元:
+        自分の読み込み                         │   BuildSyncedTrack(...)
                                                │
-                                               ├── トラック復元:
-                                               │   ActivePlaylist有効 ?
-                                               │     YES → playlist.GetTrack(index)
-                                               │     NO  → TrackUtils.NewTrack(...)
-                                               │
-                                               ├── AfterTrackSynced イベント
-                                               │
-                                               ├── URLが変更された場合:
-                                               │   └── LoadTrack(track)
+                                               ├── 版・URL・プレイヤーの
+                                               │   どれかが変わった場合:
+                                               │   └── LoadTrackLocal(track)
                                                │
                                                ├── ApplySyncedState()
-                                               │   Playing → Handler.Play()
-                                               │   Paused  → Handler.Pause()
-                                               │   Idle    → Handler.Stop()
+                                               │   Starting → 準備して待つ
+                                               │   Playing  → Handler.Play()
+                                               │   Paused   → Handler.Pause()
+                                               │   Idle     → Handler.Stop()
                                                │
-                                               └── EnsureVideoTime()
-                                                   時刻同期合わせ
+                                               ├── 新しい共有の時刻が届いた場合:
+                                               │   └── EnsureVideoTime(true)
+                                               │
+                                               └── AfterTrackSynced イベント
 ```
 
 ### 時刻同期の仕組み
 
-iwaSync3 がサーバー時刻を使うのに対し、YamaPlayer は **NetworkDateTime (Ticks)** を使用する。
+VRChat の **サーバーの時刻** を使う。だれが、いつ値を送り、いつ合わせるかは [再生の同期](playback-sync.md) にある。
 
 ```csharp
 // Controller.Sync.cs
-UpdateSyncedVideoTime(time):
-    _syncedVideoTime = Clamp(time - _localDelay, 0, Duration)
-    _networkDataTimeTicks = Networking.GetNetworkDateTime().Ticks
+ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay
+    _syncedVideoTime = Clamp(time, 0, Duration)
+    _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()   // 自分は合わせ終えたものとして覚える
 
-EnsureVideoTime():
-    offset = (現在Ticks - _networkDataTimeTicks) / TicksPerSecond × Speed
-    targetTime = Clamp(_syncedVideoTime + offset + _localDelay, 0, Duration)
-    if |VideoTime - targetTime| >= _syncMargin (0.3秒):
-        SetTime(targetTime)
+SharedVideoPlace():                   // 全員にとっての今の位置
+    offset = 再生中なら サーバー時刻の差 (秒) × Speed (ライブ配信では 1 倍)、それ以外は 0
+    return _syncedVideoTime + offset
+
+ShareVideoPlace():                    // 再生・一時停止・速度の変更の前
+    SharedVideoPlace() を、今の時刻で共有し直す
+
+EnsureVideoTime(force):               // ライブ配信 (IsLive) では何もしない
+    place = SharedVideoPlace() + _localDelay
+    leavesBeginning = 前は place < 0 (_beforeBeginning) で、今は place >= 0
+    targetTime = Clamp(place, 0, Duration)
+    if force または leavesBeginning または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
+        SeekLocal(targetTime)
 ```
 
 **特徴**:
-- 同期間隔: `_syncFrequency` = 5.0秒 (設定可能 1-10秒)
-- 同期マージン: `_syncMargin` = 0.3秒 (設定可能 0-1秒)
+- 1 秒ごとに確かめる。動画が進んでいないとき (バッファ中) と、動かしてから 5 秒間は、何もしない。理由は [再生の同期](playback-sync.md#時刻合わせずれの補正) にある
 - 速度倍率 (`_speed`) を考慮した時刻計算
-- ローカルディレイ (`_localDelay`) によるリップシンク補正
+- ローカルディレイ (`_localDelay`) によるリップシンク補正。自分の動画だけを動かし、共有の位置には入れない
 - 一時停止中は offset = 0 (時刻ドリフトなし)
 
 ---
@@ -488,7 +505,7 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs:131-155)
     │   │           └── プレイリスト内 → 次のトラック (循環)
     │   │
     │   └── _forwardInterval < 0:
-    │       └── ClearPlaylistIndexes() (自動進行なし)
+    │       └── SetPlaylistPlace(-1, -1) (自動進行なし)
     │
     ├── _syncedState = Idle
     ├── Handler.Stop()
@@ -532,18 +549,19 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs:131-155)
             ├── InvokeBeforeEvent("BeforeUserPlayTrack")
             │   └── キャンセル可能 (権限チェック等)
             │
-            ├── TakeOwnership()
             └── PlayTrack(NewTrack(type, "", url))
                     │
 [Phase 3] ロード開始
-            LoadTrack(track)
+            ChooseTrack(track)
                     │
             ┌───────┴───────────────────────┐
-            │ Handler.Stop()                │
-            │ SetPlayerType(trackType)      │
-            │ Track = track                 │
-            │ Handler.LoadUrl(url)    ★     │
+            │ TakeOwnership()               │
+            │ Stop()  前の曲は履歴へ        │
+            │ SwitchToHandlerIndex(index)   │
+            │ 状態 = Starting               │
+            │ ShareTrack(track)             │
             │ RequestSerialization()        │
+            │ Handler.LoadTrack(track)  ★   │
             │ AfterTrackLoaded イベント     │
             └───────┬───────────────────────┘
                     │
@@ -572,18 +590,22 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs:131-155)
     Controller.AfterVideoReady()
                  │
          ┌───────┴───────────────────────┐
-         │ _errorRetryCount = 0          │
-         │ SyncedState == Playing?       │
+         │ Starting でオーナー           │
          │   → Handler.Play() ★再生開始  │
-         │ UpdateSyncedVideoTime(0)      │
-         │ RequestSerialization()        │
-         │ CheckRepeat() 開始           │
+         │ Starting でほかの人           │
+         │   → オーナーの開始を待つ      │
+         │ Playing (途中から入った人など)│
+         │   → Handler.Play()、共有の    │
+         │     時刻の位置へシーク        │
+         │ CheckRepeat() 開始            │
          └───────┬───────────────────────┘
                  │
 [Phase 6] 再生開始
     Handler.Play() → _baseVideoPlayer.Play()
                  │
     OnVideoStart() → AfterVideoStarted()
+         └── Starting のオーナーが Playing と
+             位置・時刻を共有 → 全員が再生
                  │
 [Phase 7] 再生中
     Controller.Update() 毎フレーム
@@ -709,7 +731,7 @@ Idle ──────────────→ [Loading] ──────�
 
 YamaPlayer には **2つの独立したリスナー配列** が存在する。これらは別々のクラスに属し、別々の用途を持つ。
 
-### 1. Controller._listeners[] — After系イベント (Controller.cs:35)
+### 1. Controller._listeners[] — After系イベント (Controller.cs)
 
 `YamaPlayerListener[]` 型。Controller が管理し、再生状態変化を通知する。
 

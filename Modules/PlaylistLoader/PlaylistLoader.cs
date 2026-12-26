@@ -37,6 +37,9 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // search number now points at another playlist. Nothing is written; a
     // slot being refreshed keeps what it had.
     public const int LoadResultIdentityChanged = 9;
+    // The playlist to refresh was removed or replaced during the download.
+    // Nothing is written.
+    public const int LoadResultRefreshGone = 10;
 
     // What a playlist the server gave no name for is called, wherever it has
     // to be named: in PlaylistLoaderUI's load message, and in the question
@@ -92,14 +95,16 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // load on every terminal path, then cleared. Null for DefaultUrl / auto
     // load, which keep the log-only behavior.
     private PlaylistLoaderUI _feedbackUi;
-    // What the player agreed to lose, held from the confirmation until the
-    // slot is written. See LoadPlaylistWithFeedback.
+    // The one playlist this load may push out of the list, held from its start
+    // until the slot is written. See LoadPlaylistWithFeedback.
     private DynamicPlaylist _expectedReplaced;
     private string _expectedReplacedKey = string.Empty;
     // Whether this load starts the playlist when nothing plays. Only a load
     // with feedback can turn it off (the list's "+", #335); DefaultUrl and
     // auto load always start it.
     private bool _playWhenStopped = true;
+    // Whether this load only fetches a playlist of the list again.
+    private bool _isRefresh;
 
     public VRCUrl[] RedirectPool => _redirectPool;
     public string PoolId => _poolId;
@@ -133,7 +138,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     {
       base.Start();
       if (!Utilities.IsValid(_controller)) return;
-      if (!Networking.IsMaster && !_controller.IsLocal) return;
+      if (!_controller.OwnsPlayback) return;
       if (!_autoLoadOnStart) return;
       if (string.IsNullOrEmpty(_autoLoadUrl.Get())) return;
       if (_redirectPool.Length == 0) return;
@@ -143,23 +148,21 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     public void LoadDefaultPlaylist()
     {
       if (_isLoading || _controller.IsLoading) return;
-      LoadPlaylistFromUrl(_autoLoadUrl);
+      LoadPlaylistWithFeedback(_autoLoadUrl, GetExpectedKey(_autoLoadUrl), null, null, string.Empty, true);
     }
 
-    // DefaultUrl and Auto Load: a URL of ours names its playlist itself.
+    // For a creator's own scripts, with nobody to ask or to tell: a URL of
+    // ours names its playlist itself, and in a full list the oldest one makes
+    // room.
     public void LoadPlaylistFromUrl(VRCUrl resolveUrl)
     {
-      if (_isLoading)
-      {
-        PrintWarning("Already loading a playlist.");
-        return;
-      }
-      StartLoad(resolveUrl, GetExpectedKey(resolveUrl));
+      string expectedKey = GetExpectedKey(resolveUrl);
+      var replaced = GetSlotToBeReplaced(expectedKey);
+      LoadPlaylistWithFeedback(resolveUrl, expectedKey, null, replaced, Utilities.IsValid(replaced) ? replaced.SourceKey : string.Empty, true);
     }
 
     private void StartLoad(VRCUrl resolveUrl, string expectedKey)
     {
-
       // Every caller funnels through here -- the URL field, DefaultUrl, Auto
       // Load -- so this is where a URL that cannot be fetched is turned away.
       //
@@ -205,12 +208,14 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // search number, from the slot for a refresh. The response has to be
     // that playlist, or nothing is written.
     //
-    // expectedReplaced names the playlist the player was shown and agreed to
-    // lose, with the key that identified it. Both are re-checked at the
-    // moment the slot is written, because the download sits in the middle and
-    // anyone on any client can refill a slot while it runs. Pass null when no
-    // such promise was made. playWhenStopped false adds the playlist without
-    // starting it, even when nothing plays.
+    // expectedReplaced names the playlist that may be lost, the one the player
+    // was shown and agreed to where there was someone to ask, with the key
+    // that identified it. No other is replaced, and none at all with null.
+    // Both are re-checked at the moment the slot is written, because the
+    // download sits in the middle and anyone on any client can refill a slot
+    // while it runs. playWhenStopped false adds the playlist without starting
+    // it, even when nothing plays. feedbackUi is null for a load nobody is
+    // told of.
     public void LoadPlaylistWithFeedback(VRCUrl resolveUrl, string expectedKey, PlaylistLoaderUI feedbackUi,
         DynamicPlaylist expectedReplaced, string expectedReplacedKey, bool playWhenStopped)
     {
@@ -220,6 +225,22 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
         return;
       }
       NoteFeedback(feedbackUi, expectedReplaced, expectedReplacedKey, playWhenStopped);
+      StartLoad(resolveUrl, expectedKey);
+    }
+
+    // Fetches a playlist of the list again, into the slot it has, so nothing
+    // is replaced. It asks for no playback: it starts the playlist only when
+    // the player is stopped for everyone, whatever this player's own screen
+    // shows.
+    public void RefreshWithFeedback(VRCUrl resolveUrl, string expectedKey, PlaylistLoaderUI feedbackUi)
+    {
+      if (_isLoading)
+      {
+        PrintWarning("Already loading a playlist.");
+        return;
+      }
+      NoteFeedback(feedbackUi, null, string.Empty, true);
+      _isRefresh = true;
       StartLoad(resolveUrl, expectedKey);
     }
 
@@ -341,6 +362,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _expectedReplacedKey = string.Empty;
       _pendingExpectedKey = string.Empty;
       _playWhenStopped = true;
+      _isRefresh = false;
       if (_feedbackUi == null) return;
       var ui = _feedbackUi;
       _feedbackUi = null;
@@ -534,6 +556,14 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // search are the same playlist, in either order (issue #145).
       var existing = FindSlotByKey(sourceKey);
       bool reusedExistingSlot = Utilities.IsValid(existing);
+      // The playlist to refresh was removed or replaced during the download:
+      // it takes no other one's slot, which nobody agreed to.
+      if (_isRefresh && !reusedExistingSlot)
+      {
+        PrintWarning("The playlist to refresh is no longer in the list.");
+        NotifyResult(LoadResultRefreshGone, playlistName, 0, 0, 0, false);
+        return;
+      }
       var slot = reusedExistingSlot ? existing : SelectFreeOrOldestSlot();
       if (!Utilities.IsValid(slot))
       {
@@ -542,20 +572,17 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
         return;
       }
 
-      // A promise was made about what this load would cost. The slot chosen
-      // now can differ from the one shown -- someone else refilling a slot
-      // during the download moves which is oldest -- and writing anyway
-      // would take a playlist nobody agreed to lose. A slot that came back
-      // empty costs nothing, so only an occupied one is checked.
-      if (!reusedExistingSlot && Utilities.IsValid(_expectedReplaced) && !slot.IsEmpty)
+      // This load may cost the one playlist that was named as it began, or
+      // none. The slot chosen now can differ from that one -- someone else
+      // refilling a slot during the download moves which is oldest, or takes
+      // the last free one -- and writing anyway would take a playlist nobody
+      // agreed to lose. A slot that came back empty costs nothing, so only an
+      // occupied one is checked.
+      if (!reusedExistingSlot && !slot.IsEmpty && (slot != _expectedReplaced || slot.SourceKey != _expectedReplacedKey))
       {
-        string currentKey = slot.CanRefresh ? slot.SourceKey : string.Empty;
-        if (slot != _expectedReplaced || currentKey != _expectedReplacedKey)
-        {
-          PrintWarning("The playlist that would be replaced changed while the download was running.");
-          NotifyResult(LoadResultReplacementChanged, playlistName, 0, 0, 0, false);
-          return;
-        }
+        PrintWarning("The list is full, and the playlist that would be replaced is not the one this load may replace.");
+        NotifyResult(LoadResultReplacementChanged, playlistName, 0, 0, 0, false);
+        return;
       }
 
       // Fetching the same playlist again keeps its place in the playlist
@@ -573,19 +600,24 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
           && !PlaylistUrlUtils.IsResolveUrl(slot.SourceUrl.Get()))
         sourceUrl = slot.SourceUrl;
 
-      _controller.TakeOwnership();
       slot.Fill(sourceUrl, sourceKey, playlistName, tracks, NextSequence(), addedOrder);
 
       // 自動再生仕様:
-      // - プレイヤーが停止中 (Stopped) の場合のみ自動再生する
+      // - 全員が停止しているときだけ自動再生する。自分の画面だけがエラーで
+      //   止まっていても、ほかの人の再生は止めない (Controller.IsIdle)
+      // - 再生を頼んでいない読み込み (Auto Load・DefaultUrl と、一覧の「更新」)
+      //   は、曲と曲のあいだの待ち時間にも始めない。自動の読み込みは、
+      //   オーナーのままの人だけが始める
       // - 停止中は読み込んだプレイリストの先頭 (シャッフル時はランダム) から再生
       // - 既に再生中・一時停止中の場合は読み込むのみ
       // - 一覧の「＋」から足したときは、停止中でも読み込むのみ (#335)
       // Queue には触れないため、ユーザーが手動で積んだキューの挙動は変わらない。
       // ただし Queue に曲がある間は Forward() が Queue を優先し、
-      // Controller.PlayTrack(object[]) が ClearPlaylistIndexes() を呼ぶため、
+      // Controller.PlayTrack(object[]) はプレイリストの中の場所を消すため、
       // Queue 消化後にプレイリストへは自動復帰しない (上流と同じ挙動)。
-      if (_playWhenStopped && _controller.Stopped)
+      bool automatic = _feedbackUi == null;
+      bool mayStart = automatic || _isRefresh ? _controller.CanAutoStart : _controller.IsIdle;
+      if (_playWhenStopped && mayStart && (!automatic || _controller.OwnsPlayback))
       {
         if (_controller.ShufflePlay) _controller.PlayRandomTrack(slot.Playlist);
         else _controller.PlayTrack(slot.Playlist, 0);
@@ -638,9 +670,6 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // from picking a fresh slot because the answer is also what tells the
     // user whether the list grew or the playlist they already had was
     // refreshed (issue #117).
-    //
-    // Only filled slots are considered: an empty slot's key says nothing
-    // about what it holds.
     private DynamicPlaylist FindSlotByKey(string sourceKey)
     {
       if (string.IsNullOrEmpty(sourceKey)) return null;
@@ -649,7 +678,6 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       {
         var slot = _dynamicPlaylists[i];
         if (!Utilities.IsValid(slot)) continue;
-        if (!slot.CanRefresh) continue;
         if (slot.SourceKey == sourceKey) return slot;
       }
 
@@ -660,8 +688,9 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // ago, so loading never dead-ends in a world where nobody can free a
     // slot. Note this is least-recently-LOADED, not least-recently-played:
     // _sequence only moves on a load, so the slot being played right now is
-    // still a candidate. Overwriting it leaves the current track playing and
-    // the next Forward() wraps to the new contents.
+    // still a candidate. Overwriting it leaves the current track playing, with
+    // no place in the new playlist and so nothing to go on to
+    // (Controller.ActivePlaylist).
     private DynamicPlaylist SelectFreeOrOldestSlot()
     {
       DynamicPlaylist empty = null;

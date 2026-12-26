@@ -11,27 +11,49 @@ namespace Yamadev.YamaStream
     [SerializeField] private HistoryList _history;
     [SerializeField] private Playlist[] _playlists = new Playlist[0];
     [SerializeField, Range(0, 60)] private float _forwardInterval = 0;
-    [SerializeField, UdonSynced, FieldChangeCallback(nameof(ShufflePlay))] private bool _shuffle = false;
+    [SerializeField, UdonSynced, FieldChangeCallback(nameof(SyncedShuffle))] private bool _shuffle = false;
     [UdonSynced] private int _activePlaylistIndex = -1;
     [UdonSynced] private int _playingTrackIndex = -1;
-    private bool _autoForward = false;
+    // Which playlist the track was chosen from, where the index names only a
+    // slot that another playlist can take (Playlist.Key).
+    [UdonSynced] private string _activePlaylistKey = string.Empty;
+    // The video ended, and the next track starts after the interval. Synced,
+    // so that a new owner goes on with it and nothing starts by itself
+    // meanwhile.
+    [UdonSynced] private bool _autoForward = false;
+    // When this player, as the owner, starts the next track.
+    private float _autoForwardAt;
 
     public Playlist[] Playlists => _playlists;
 
     public int PlaylistCount => _playlists.Length;
 
+    // The playlist the track was chosen from, or null when there is none any
+    // more: it was removed, or another took its slot. The video goes on, but
+    // has no place in the new one, even where the same video stands in both.
+    // A track of a new playlist can arrive before the playlist itself: its
+    // place counts once that is there.
     public Playlist ActivePlaylist
     {
       get
       {
         if (_activePlaylistIndex < 0 || _activePlaylistIndex >= PlaylistCount) return null;
-        return _playlists[_activePlaylistIndex];
+        var playlist = _playlists[_activePlaylistIndex];
+        return playlist.Key == _activePlaylistKey ? playlist : null;
       }
     }
 
-    public int ActivePlaylistIndex => _activePlaylistIndex;
+    public int ActivePlaylistIndex => Utilities.IsValid(ActivePlaylist) ? _activePlaylistIndex : -1;
 
-    public int PlayingTrackIndex => _playingTrackIndex;
+    public int PlayingTrackIndex => Utilities.IsValid(ActivePlaylist) ? _playingTrackIndex : -1;
+
+    // Whether the track has a place in a playlist, to go on or back from.
+    public bool HasPlaylistPlace => PlayingTrackIndex >= 0 && ActivePlaylist.TrackCount > 0;
+
+    public bool HasNextTrack => (Utilities.IsValid(_queue) && _queue.TrackCount > 0) || HasPlaylistPlace;
+
+    // Between two tracks. With no track to come, nothing is waited for.
+    private bool WaitingForNextTrack => _autoForward && HasNextTrack;
 
     public QueueList Queue => _queue;
 
@@ -42,8 +64,19 @@ namespace Yamadev.YamaStream
       get => _shuffle;
       set
       {
+        if (_shuffle == value) return;
+        TakeOwnership();
+        SyncedShuffle = value;
+        Share();
+      }
+    }
+
+    private bool SyncedShuffle
+    {
+      get => _shuffle;
+      set
+      {
         _shuffle = value;
-        if (Networking.IsOwner(gameObject) && !_isLocal) RequestSerialization();
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
         {
@@ -53,10 +86,14 @@ namespace Yamadev.YamaStream
       }
     }
 
-    public void ClearPlaylistIndexes()
+    // Whatever changes the place, a track chosen or a stop, also ends the wait
+    // for the next track after the old one.
+    private void SetPlaylistPlace(int playlistIndex, int trackIndex, string playlistKey)
     {
-      _activePlaylistIndex = -1;
-      _playingTrackIndex = -1;
+      _autoForward = false;
+      _activePlaylistIndex = playlistIndex;
+      _playingTrackIndex = trackIndex;
+      _activePlaylistKey = playlistKey;
     }
 
     private void ReadPlaylists()
@@ -86,50 +123,26 @@ namespace Yamadev.YamaStream
     public void PlayQueueTrack(int index)
     {
       if (!Utilities.IsValid(_queue) || index < 0 || index >= _queue.TrackCount) return;
-
-      var track = _queue.GetTrack(index);
-      PlayTrack(track);
-
-      _queue.RemoveTrack(index);
+      ChooseTrack(_queue.GetTrack(index), -1, -1, string.Empty, true);
     }
 
     public void PlayTrackFromHistory(int index)
     {
       if (!Utilities.IsValid(_history) || index < 0 || index >= _history.TrackCount) return;
 
-      var track = _history.GetTrack(index);
-      PlayTrack(track);
+      PlayTrack(TrackUtils.CopyRow(_history.GetTrack(index)));
     }
 
     public void PlayTrack(Playlist playlist, int index)
     {
       if (!Utilities.IsValid(playlist) || index < 0 || index >= playlist.TrackCount) return;
 
-      var track = playlist.GetTrack(index);
-      if (!Utilities.IsValid(track)) return;
-
-      var url = TrackUtils.GetUrl(track);
-      if (ResolveHandlerIndexForTrack(track) < 0)
-      {
-        PrintError($"URL {url.Get()} is not valid.");
-        return;
-      }
-
-      if (IsPlaying && (Networking.IsOwner(gameObject) || _isLocal))
-      {
-        Stop();
-      }
-
-      _activePlaylistIndex = Array.IndexOf(_playlists, playlist);
-      _playingTrackIndex = index;
-
-      _syncedState = (byte)PlayerState.Playing;
-      ResolveAndLoadTrack(track);
+      ChooseTrack(TrackUtils.CopyRow(playlist.GetTrack(index)), Array.IndexOf(_playlists, playlist), index, playlist.Key, false);
     }
 
     public void Backward()
     {
-      if (!Utilities.IsValid(ActivePlaylist) || _playingTrackIndex < 0 || ActivePlaylist.TrackCount == 0) return;
+      if (!HasPlaylistPlace) return;
       int next = _playingTrackIndex - 1 < 0 ? ActivePlaylist.TrackCount - 1 : _playingTrackIndex - 1;
       PlayTrack(ActivePlaylist, next);
     }
@@ -156,9 +169,20 @@ namespace Yamadev.YamaStream
       PlayTrack(playlist, index);
     }
 
+    private void WaitForAutoForward()
+    {
+      _autoForwardAt = Time.time + _forwardInterval;
+      SendCustomEventDelayedSeconds(nameof(AutoForward), _forwardInterval);
+    }
+
+    // Someone else may have become the owner since the video ended: the wait
+    // is theirs then (OnOwnershipTransferred). An event left from an earlier
+    // wait finds the time of this one still ahead.
     public void AutoForward()
     {
-      if (!_autoForward) return;
+      if (!_autoForward || !OwnsPlayback || Time.time < _autoForwardAt - DELAYED_EVENT_MARGIN) return;
+      _autoForward = false;
+      Share();
       Forward();
     }
 
@@ -170,7 +194,7 @@ namespace Yamadev.YamaStream
         return;
       }
 
-      if (!Utilities.IsValid(ActivePlaylist) || _playingTrackIndex < 0 || ActivePlaylist.TrackCount == 0) return;
+      if (!HasPlaylistPlace) return;
 
       int next;
       if (_shuffle)

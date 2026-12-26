@@ -13,6 +13,9 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     [SerializeField] private VideoPlayerType _videoPlayerType = VideoPlayerType.AVProVideoPlayer;
 
     [UdonSynced] private VRCUrl _defaultUrl = VRCUrl.Empty;
+    // The playlist that whoever saved the URL agreed to lose for it, or empty.
+    // Synced, as the load runs on the player's owner, who was not asked.
+    [UdonSynced] private string _replaceableKey = string.Empty;
 
     public VRCUrl DefaultUrl => _defaultUrl;
 
@@ -35,31 +38,37 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     // VHub playlist, a slot is free, the same playlist is already held and is
     // refreshed in place, or nothing would load because the player is busy.
     // The same conditions TryAutoPlay loads under, apart from who runs it:
-    // the load happens on the master, but the question belongs to whoever is
+    // the load happens on the owner, but the question belongs to whoever is
     // saving. The slots and player state it reads are synced; IsLoading is
     // not -- see below.
     public DynamicPlaylist GetSlotReplacedBySaving(VRCUrl url)
     {
       if (_controller == null || _playlistLoader == null) return null;
       if (!Utilities.IsValid(url) || string.IsNullOrEmpty(url.Get())) return null;
-      if (!_controller.Stopped) return null;
+      if (!_controller.CanAutoStart) return null;
       if (!_playlistLoader.IsOwnPlaylistUrl(url.Get())) return null;
       // IsLoading is this player's own download. It says the save loads
-      // nothing only where the load would run: on the master, or on every
+      // nothing only where the load would run: on the owner, or on every
       // player when the player is local. Anyone else asks anyway, since
-      // their own download says nothing about the master's.
-      if (_playlistLoader.IsLoading && (Networking.IsMaster || _controller.IsLocal)) return null;
+      // their own download says nothing about the owner's.
+      if (_playlistLoader.IsLoading && _controller.OwnsPlayback) return null;
       return _playlistLoader.GetSlotToBeReplaced(_playlistLoader.GetExpectedKey(url));
     }
 
     public int PlaylistSlotCount => _playlistLoader == null ? 0 : _playlistLoader.UsableSlotCount;
 
-    public void SetDefaultUrl(VRCUrl url)
+    public void SetDefaultUrl(VRCUrl url) => SetDefaultUrl(url, string.Empty);
+
+    // replaceableKey names the playlist that may make room in a full list
+    // (DynamicPlaylist.SourceKey). Without one, none does, and a playlist that
+    // needs the room is not loaded.
+    public void SetDefaultUrl(VRCUrl url, string replaceableKey)
     {
       if (!CanEditDefaultUrl()) return;
       if (!Networking.IsOwner(gameObject))
         Networking.SetOwner(Networking.LocalPlayer, gameObject);
       _defaultUrl = url;
+      _replaceableKey = replaceableKey;
       RequestSerialization();
       TryAutoPlay();
     }
@@ -72,11 +81,13 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     private void TryAutoPlay()
     {
       if (_controller == null) return;
-      if (!Networking.IsMaster && !_controller.IsLocal) return;
+      // The owner starts it, whoever saved it, so that nobody's place is taken
+      // for what starts by itself.
+      if (!_controller.OwnsPlayback) return;
 
       if (!Utilities.IsValid(_defaultUrl)) return;
       if (string.IsNullOrEmpty(_defaultUrl.Get())) return;
-      if (!_controller.Stopped) return;
+      if (!_controller.CanAutoStart) return;
 
       // Strict playlist-URL check (issue #82). When the loader is absent,
       // classify with the default VHub host and an empty pool: any
@@ -87,7 +98,6 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       {
         if (PlaylistUrlUtils.Classify(_defaultUrl.Get(), PlaylistUrlUtils.DefaultPoolBaseUrl, "") != PlaylistUrlUtils.KindNotOurs)
           return;
-        _controller.TakeOwnership();
         _controller.PlayTrack(TrackUtils.NewTrack(_videoPlayerType, "", _defaultUrl));
         return;
       }
@@ -95,11 +105,20 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       if (_playlistLoader.IsOwnPlaylistUrl(_defaultUrl.Get()))
       {
         if (_playlistLoader.IsLoading) return;
-        _playlistLoader.LoadPlaylistFromUrl(_defaultUrl);
+        // Between the save and this, the player may have stopped or the list
+        // have changed, so the question was not asked, or was about another
+        // playlist (issue #129).
+        string expectedKey = _playlistLoader.GetExpectedKey(_defaultUrl);
+        var replaced = _playlistLoader.GetSlotToBeReplaced(expectedKey);
+        if (Utilities.IsValid(replaced) && (string.IsNullOrEmpty(_replaceableKey) || replaced.SourceKey != _replaceableKey))
+        {
+          PrintLog("The playlist list is full, and nobody agreed to replace its oldest playlist: the default playlist is not loaded.");
+          return;
+        }
+        _playlistLoader.LoadPlaylistWithFeedback(_defaultUrl, expectedKey, null, replaced, _replaceableKey, true);
       }
       else
       {
-        _controller.TakeOwnership();
         _controller.PlayTrack(TrackUtils.NewTrack(_videoPlayerType, "", _defaultUrl));
       }
     }

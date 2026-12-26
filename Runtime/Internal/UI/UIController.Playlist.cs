@@ -451,7 +451,7 @@ namespace Yamadev.YamaStream.UI
 
       _pendingDeletePlaylistIndex = _playlistIndex;
       _pendingDeleteSlot = slot;
-      _pendingDeleteSourceKey = slot.CanRefresh ? slot.SourceKey : string.Empty;
+      _pendingDeleteSourceKey = slot.SourceKey;
     }
 
     public void DeletePlaylistInternal()
@@ -464,7 +464,7 @@ namespace Yamadev.YamaStream.UI
       _pendingDeleteSourceKey = string.Empty;
 
       var slot = FindDynamicPlaylist(index);
-      string currentSourceKey = Utilities.IsValid(slot) && slot.CanRefresh ? slot.SourceKey : string.Empty;
+      string currentSourceKey = Utilities.IsValid(slot) ? slot.SourceKey : string.Empty;
 
       // Anything other than the exact playlist the dialog was opened on is
       // left alone: the slot may have been refilled by someone else while
@@ -477,22 +477,12 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       // Deleting the playlist that is playing leaves the current video
       // alone: stopping someone else playback as a side effect of a list
-      // edit would be worse than the list going away. Dropping the indexes
-      // makes Forward() return early, so playback simply does not advance
-      // when the video ends.
+      // edit would be worse than the list going away. Its place in the
+      // list is gone (Controller.ActivePlaylist), so playback simply does
+      // not advance when the video ends.
       //
-      // ClearPlaylistIndexes only writes the synced fields. Without pushing
-      // them, everyone else keeps the old indexes, and once this slot is
-      // refilled they would advance into a playlist nobody queued.
-      if (_controller.ActivePlaylistIndex == index)
-      {
-        _controller.ClearPlaylistIndexes();
-        if (!_controller.IsLocal) _controller.SyncVariables();
-      }
-
       // Clear() raises AfterPlaylistsUpdated on every listener, on every
       // client, and that is what drops the selection here and elsewhere.
       slot.Clear();
@@ -757,7 +747,6 @@ namespace Yamadev.YamaStream.UI
       if (!InvokeBeforeEvent("BeforeUserRemoveTrackFromQueue")) return;
       if (!_playlistTracksScroll || _playlistTrackIndex < 0) return;
 
-      _controller.Queue.TakeOwnership();
       if (_playlistTrackIndex < _controller.Queue.TrackCount) _controller.Queue.RemoveTrack(_playlistTrackIndex);
     }
 
@@ -779,8 +768,7 @@ namespace Yamadev.YamaStream.UI
       var track = SelectedTrack();
       if (track == null) return;
 
-      _controller.TakeOwnership();
-      _controller.Queue.AddTrack(track);
+      _controller.Queue.AddTrack(TrackUtils.CopyRow(track));
     }
 
     // Shows a track's URL in the dialog's copy field, as the strip under "…"
@@ -799,44 +787,40 @@ namespace Yamadev.YamaStream.UI
     public void MoveUp()
     {
       if (!InvokeBeforeEvent("BeforeUserMoveTrackUp")) return;
-      _controller.TakeOwnership();
       _controller.Queue.MoveUp(_playlistTrackIndex);
     }
 
     public void MoveDown()
     {
       if (!InvokeBeforeEvent("BeforeUserMoveTrackDown")) return;
-      _controller.TakeOwnership();
       _controller.Queue.MoveDown(_playlistTrackIndex);
     }
 
     // A track's row pressed plays it (#354). In the queue it plays that
     // track now and takes it out of the queue. The row of the track that
     // plays, or is loading or paused, does nothing, so that a stray press
-    // does not start everyone's video again.
+    // does not start everyone's video again; a player whose own video failed
+    // has ReSync for that.
     public void PressPlaylistTrack()
     {
       if (!_playlistTracksScroll || _playlistTrackIndex < 0) return;
-      if (IsPlayingRow(_playlistTrackIndex) && !_controller.Stopped && !_controller.IsError) return;
+      if (IsPlayingRow(_playlistTrackIndex) && !_controller.IsIdle) return;
       if (!InvokeBeforeEvent("BeforeUserPlayTrack")) return;
 
       if (IsQueuePage)
       {
-        _controller.Queue.TakeOwnership();
         _controller.PlayQueueTrack(_playlistTrackIndex);
         return;
       }
 
       if (IsHistoryPage)
       {
-        _controller.TakeOwnership();
         _controller.PlayTrackFromHistory(_playlistTrackIndex);
         return;
       }
 
       if (_playlistIndex >= 0 && _playlistIndex < _controller.Playlists.Length)
       {
-        _controller.TakeOwnership();
         _controller.PlayTrack(_controller.Playlists[_playlistIndex], _playlistTrackIndex);
         GeneratePlaylistTracks();
       }

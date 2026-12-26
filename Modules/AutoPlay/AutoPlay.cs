@@ -28,13 +28,18 @@ namespace Yamadev.YamaStream.Modules.AutoPlay
     {
       base.Start();
       if (!Utilities.IsValid(_controller)) return;
-      if (!Networking.IsMaster && !_controller.IsLocal) return;
+      // The owner's to start, as the first player in the instance is: what
+      // starts by itself takes nobody's place.
+      if (!_controller.OwnsPlayback) return;
       SendCustomEventDelayedSeconds(nameof(PlayDefaultTrack), _delay);
     }
 
     public void PlayDefaultTrack()
     {
-      if (!Utilities.IsValid(_controller) || _controller.IsPlaying) return;
+      // After the delay, someone may have selected a track that is still
+      // loading, waiting for its owner or paused, or have become the owner:
+      // the player is left to them.
+      if (!_controller.OwnsPlayback || !_controller.CanAutoStart) return;
       switch (_autoPlayMode)
       {
         case AutoPlayMode.FromTrack:

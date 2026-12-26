@@ -45,6 +45,7 @@
   "button.confirmAddQueue": "再生キューに追加する",
   "button.confirmPlayUrl": "再生する",
   "button.remove": "削除",
+  "msg.waitingForStart": "再生開始を待っています",
   "msg.videoLoading": "動画を読み込んでいます...",
   "msg.confirmChangePlayer": "動画プレイヤーを変えますか？",
   "msg.confirmChangePlayerDetail": "動画プレイヤーを変えると再生中の動画が停止します。",

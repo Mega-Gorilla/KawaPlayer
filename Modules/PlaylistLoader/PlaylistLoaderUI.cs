@@ -182,7 +182,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // Either nothing is lost, or there is no modal to ask with. Loading
       // anyway is what happens today, and refusing instead would strand a
       // player whose panel has no way to delete anything either.
-      StartLoad(url, fetched, expectedKey, null, string.Empty, addOnly);
+      StartLoad(url, fetched, expectedKey, replaced, Utilities.IsValid(replaced) ? replaced.SourceKey : string.Empty, addOnly);
     }
 
     // A response fetched already is loaded as it is; else the URL is fetched.
@@ -202,8 +202,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _pendingUi = ui;
       _pendingReplaced = replaced;
       _pendingAddOnly = addOnly;
-      // A slot's key means something only while it holds something.
-      _pendingReplacedKey = replaced.CanRefresh ? replaced.SourceKey : string.Empty;
+      _pendingReplacedKey = replaced.SourceKey;
       _awaitingConfirm = true;
 
       // A playlist the server gave no name for still has to be named in the
@@ -328,7 +327,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _resultAddOnly = false;
       // A refresh takes back the slot it already owns, so it never costs
       // anyone a playlist and makes no promise to check.
-      _loader.LoadPlaylistWithFeedback(refreshUrl, expectedKey, this, null, string.Empty, true);
+      _loader.RefreshWithFeedback(refreshUrl, expectedKey, this);
     }
 
     // Called by PlaylistLoader exactly once per feedback load, on every
@@ -412,6 +411,11 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       if (resultCode == PlaylistLoader.LoadResultIdentityChanged)
       {
         ShowError(ui, "errorIdentityChanged");
+        return;
+      }
+      if (resultCode == PlaylistLoader.LoadResultRefreshGone)
+      {
+        ShowError(ui, "errorRefreshGone");
         return;
       }
       ShowError(ui, "errorInvalidResponse");

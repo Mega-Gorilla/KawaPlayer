@@ -40,6 +40,9 @@ namespace Yamadev.YamaStream
 
     public override bool IsStopped => !_isReady && !_loading;
 
+    // A picture is there at once, and nothing tells of its start.
+    public override bool HasStarted => _isReady;
+
     public override bool IsError => _isError;
 
     // The downloader's own error and message: the VideoError it maps to
@@ -99,6 +102,7 @@ namespace Yamadev.YamaStream
 
     public override void LoadUrl(VRCUrl url)
     {
+      if (Utilities.IsValid(_listener)) _listener.BeforeVideoLoad();
       ImageDownloader.DownloadImage(url, null, (IUdonEventReceiver)this);
       _loadedUrl = url;
       _playImmediately = false;
@@ -123,6 +127,8 @@ namespace Yamadev.YamaStream
 
     public override void Stop()
     {
+      // Stopped already, as after an error: cleared, but not told again.
+      bool stopped = IsStopped;
       _isReady = false;
       _loadedUrl = VRCUrl.Empty;
       _loading = false;
@@ -134,8 +140,10 @@ namespace Yamadev.YamaStream
         _imageDownloader.Dispose();
         _imageDownloader = null;
       }
-      if (Utilities.IsValid(_listener)) _listener.AfterTextureUpdated(null);
-      if (Utilities.IsValid(_listener)) _listener.AfterVideoStopped();
+      if (stopped || !Utilities.IsValid(_listener)) return;
+      _listener.BeforeVideoStop();
+      _listener.AfterTextureUpdated(null);
+      _listener.AfterVideoStopped();
     }
 
     public override Texture Texture => _texture;

@@ -45,6 +45,7 @@
   "button.confirmAddQueue": "添加到待播队列",
   "button.confirmPlayUrl": "播放",
   "button.remove": "移除",
+  "msg.waitingForStart": "正在等待播放开始…",
   "msg.videoLoading": "正在加载视频...",
   "msg.confirmChangePlayer": "是否要切换播放器？",
   "msg.confirmChangePlayerDetail": "切换播放器将会停止正在播放的视频。",

@@ -45,6 +45,7 @@
   "button.confirmAddQueue": "Добавить в очередь",
   "button.confirmPlayUrl": "Воспроизвести",
   "button.remove": "Удалить",
+  "msg.waitingForStart": "Ожидание начала воспроизведения...",
   "msg.videoLoading": "Загрузка...",
   "msg.confirmChangePlayer": "Сменить видеоплеер?",
   "msg.confirmChangePlayerDetail": "Смена плеера остановит текущее видео.",

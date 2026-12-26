@@ -6,20 +6,28 @@ namespace Yamadev.YamaStream
 {
   public partial class Controller
   {
-    // Set while AfterVideoReady starts the video: that is not the owner
-    // pressing play, and AfterVideoReady decides itself what to share.
-    private bool _playingOnReady;
+    // Counts what the listeners are told of playing, pausing and stopping. One
+    // may answer with the opposite, which all hear of at once: those who had
+    // still to hear of the first are then not told of it any more, or they
+    // would take it for the newer.
+    private int _playbackNotice;
+    // Counts the stops told of. What a listener is told of a video that was
+    // loaded, got ready, started, was moved or is loaded again stays true when
+    // another pauses it, but not once it was stopped or replaced: those who had
+    // still to hear of it are then not told, or they would take it for the
+    // newer.
+    private int _stopsTold;
+    // The load under way is still to be told of. A field, as a listener told of
+    // the track may choose another meanwhile, whose load is then told of first.
+    private bool _loadUntold;
 
     public override void AfterVideoPlayed()
     {
-      if (Networking.IsOwner(gameObject) && !_isLocal && !_reloading && !_playingOnReady)
-      {
-        UpdateSyncedVideoTime(VideoTime);
-        RequestSerialization();
-      }
-
+      _resumeDue = false;
+      _playbackNotice++;
+      int notice = _playbackNotice;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && notice == _playbackNotice; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoPlayed();
@@ -29,14 +37,10 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPaused()
     {
-      if (Networking.IsOwner(gameObject) && !_isLocal && !_reloading)
-      {
-        UpdateSyncedVideoTime(VideoTime);
-        RequestSerialization();
-      }
-
+      _playbackNotice++;
+      int notice = _playbackNotice;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && notice == _playbackNotice; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoPaused();
@@ -44,31 +48,36 @@ namespace Yamadev.YamaStream
       PrintLog($"{_handler.Type.GetString()}: Video pause.");
     }
 
+    // Every stop is told between here and the end of AfterVideoStopped, also
+    // when a script stopped the video player itself.
+    public override void BeforeVideoStop()
+    {
+      _noticesUnderWay++;
+      _tellingStop = true;
+      _stopReported = false;
+      _stopEndsShared = OwnsPlayback && !_reloading && !_receiving;
+    }
+
+    private void EndNotice()
+    {
+      _noticesUnderWay--;
+      if (_noticesUnderWay > 0) return;
+      PlayChosenTrack();
+      RunRequestedReload();
+    }
+
     public override void AfterVideoStopped()
     {
+      _stopReported = true;
+      _playbackNotice++;
+      _stopsTold++;
+      _loadUntold = false;
+      _startRequested = false;
       _errorRetryCount = 0;
-      _retryTargetTrack = null;
-
-      if (!_reloading)
-      {
-        _repeat = 0;
-        SetUseFallback(false);
-
-        if (Networking.IsOwner(gameObject) && !_isLocal)
-        {
-          if (!string.IsNullOrEmpty(TrackUtils.GetUrl(Track).Get()) && Utilities.IsValid(_history))
-          {
-            _history.AddTrack(Track);
-          }
-          Track = TrackUtils.CreateEmptyTrack();
-          ResetSyncedVideoTime();
-          RequestSerialization();
-        }
-        else
-        {
-          Track = TrackUtils.CreateEmptyTrack();
-        }
-      }
+      _retryAt = 0f;
+      _videoEnded = false;
+      _resumeDue = false;
+      if (!_reloading) EndTrack();
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
@@ -77,41 +86,68 @@ namespace Yamadev.YamaStream
         if (Utilities.IsValid(listener)) listener.AfterVideoStopped();
       }
       PrintLog($"{_handler.Type.GetString()}: Video stop.");
+      _tellingStop = false;
+      EndNotice();
+    }
+
+    private void EndTrack()
+    {
+      SetUseFallback(false);
+      // The track's own player still holds the error that the fallback took
+      // over from.
+      if (Handler.IsError) Handler.Stop();
+
+      // Shared, like the track, so they are the owner's to clear, also when a
+      // script stopped the video player itself.
+      if (_stopEndsShared)
+      {
+        _syncedState = (byte)PlayerState.Idle;
+        _repeat = 0;
+      }
+      // Read before the track goes, and told only once all is settled.
+      if (_stopEndsShared && !_isLocal) UpdateSharedTitle();
+      _track = TrackUtils.CreateEmptyTrack();
+      if (_stopEndsShared && !_isLocal) EndSharedTrack();
+      NotifyTrackUpdated();
+    }
+
+    // A load really begins, which may be later than the selection when another
+    // URL was still resolving. Retry and ReSync intervals run from here. It
+    // takes the speed and resolution as they are, so the reload that waited
+    // for the load before it to be ready is no longer needed.
+    public override void BeforeVideoLoad()
+    {
+      _lastLoadTime = Time.time;
+      _reloadAfterLoad = false;
+      _videoEnded = false;
+      _resumeDue = false;
+      _beforeBeginning = false;
     }
 
     public override void AfterVideoReady()
     {
-      _errorRetryCount = 0;
-      _retryTargetTrack = null;
+      // A ready peer is still waiting. Keep the owner's retry count until
+      // playback really starts: Ready followed by an error is not success.
+      if (!IsStarting) _errorRetryCount = 0;
       _lastCheckedVideoTime = -1f;
-      _playingOnReady = true;
-      if (SyncedState == PlayerState.Playing) ActiveHandler.Play();
-      if (SyncedState == PlayerState.Idle) ActiveHandler.Stop();
-      _playingOnReady = false;
+      ApplySyncedState();
       CheckRepeat();
 
-      // The owner starts the shared time only when there is none: the track it
-      // has just started. Any other load -- a reload, a retry after an error,
-      // or one an owner took over while it was loading -- is placed by the
-      // time already shared. Sharing 0 then sent everyone back to the start
-      // (issue #234). That placing is exact: the margin of the check made
-      // once a second is for drift, and a client that got ready later than
-      // the owner would otherwise stay behind by up to that margin.
-      if (Networking.IsOwner(gameObject) && !_isLocal && !HasSyncedVideoTime)
-      {
-        UpdateSyncedVideoTime(0f);
-        RequestSerialization();
-      }
-      else EnsureVideoTime(true);
+      // A late joiner or reload follows the established clock exactly.
+      // Never publish zero over a running track on takeover (#234).
+      EnsureVideoTime(true);
+      // It was stopped meanwhile, or a listener told that it plays chose
+      // another track.
+      if (Stopped || IsLoading) return;
 
+      int stops = _stopsTold;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && stops == _stopsTold; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoReady();
       }
       PrintLog($"{_handler.Type.GetString()}: Video ready.");
-      _reloading = false;
 
       // A change of speed or resolution made while loading reloads now.
       if (_reloadAfterLoad)
@@ -121,10 +157,47 @@ namespace Yamadev.YamaStream
       }
     }
 
-    public override void AfterVideoStarted()
+    public override void AfterVideoStarted() => StartAt(VideoTime);
+
+    private void StartAt(float time)
     {
+      if (IsStarting)
+      {
+        // The owner's place went to someone else after Play: the start is
+        // theirs to give. On Unity Video Player a pause given before this
+        // does not hold, so it is given here as well.
+        if (!_startRequested || !Networking.IsOwner(gameObject))
+        {
+          _startRequested = false;
+          ActiveHandler.Pause();
+          return;
+        }
+        _startRequested = false;
+        _syncedState = (byte)PlayerState.Playing;
+        _syncedLive = HasNoLength;
+        ShareVideoTime(_syncedLive ? 0f : time);
+        RequestSerialization();
+        // Everyone starts at the same place, and only then does the owner's
+        // delay move the owner's own video.
+        if (_localDelay != 0f) EnsureVideoTime(true);
+        // A listener told of that move stopped it or chose another track.
+        if (Stopped || IsLoading) return;
+      }
+      _errorRetryCount = 0;
+
+      // Someone paused between this player's Play and its start, and on Unity
+      // Video Player a pause given before the start does not hold. The start
+      // is told once it plays on.
+      if (SyncedState == PlayerState.Paused && IsPlaying)
+      {
+        ApplySyncedState();
+        EnsureVideoTime(true);
+        return;
+      }
+
+      int stops = _stopsTold;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && stops == _stopsTold; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoStarted();
@@ -134,59 +207,87 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoLooped()
     {
-      if (Networking.IsOwner(gameObject) && !_isLocal)
+      if (IsStarting) return;
+      if (SharesPlayback && !IsLive)
       {
-        UpdateSyncedVideoTime(0f);
+        ShareVideoTime(0f);
         RequestSerialization();
       }
 
+      int notice = _playbackNotice;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && notice == _playbackNotice; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoLooped();
       }
       PrintLog($"{_handler.Type.GetString()}: Video loop.");
+      if (_localDelay != 0f && SharesPlayback) EnsureVideoTime(true);
     }
 
     public override void AfterVideoEnded()
     {
-      if (Networking.IsOwner(gameObject) || _isLocal)
-      {
-        if (_forwardInterval >= 0)
-        {
-          _autoForward = true;
-          SendCustomEventDelayedSeconds(nameof(AutoForward), _forwardInterval);
-        }
-        else
-        {
-          ClearPlaylistIndexes();
-        }
-        _syncedState = (byte)PlayerState.Idle;
-        ActiveHandler.Stop();
-      }
+      if (IsStarting) return;
+      _noticesUnderWay++;
+      if (OwnsPlayback) FinishTrack();
+      else _videoEnded = true;
 
+      int notice = _playbackNotice;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && notice == _playbackNotice; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoEnded();
       }
       PrintLog($"{_handler.Type.GetString()}: Video end.");
+      EndNotice();
+    }
+
+    // The track is over for everyone once the owner's video has ended.
+    private void FinishTrack()
+    {
+      if (_forwardInterval >= 0)
+      {
+        _autoForward = true;
+        WaitForAutoForward();
+      }
+      else
+      {
+        SetPlaylistPlace(-1, -1, string.Empty);
+      }
+      ActiveHandler.Stop();
     }
 
     public override void AfterVideoErrorOccurred(VideoError videoError)
     {
+      _startRequested = false;
       RecordError(videoError);
 
       HandleErrorRetry(videoError);
       RecordErrorRetry();
+      TellError(videoError);
+    }
+
+    // The owner's error that no retry is to come for also ends the wait for the
+    // start: everyone else has to leave it. The error and its details stay
+    // here, unless a listener told of this stops.
+    private void TellError(VideoError videoError)
+    {
+      _noticesUnderWay++;
+      int notice = _playbackNotice;
+      if (!RetryWaiting && IsStarting && Networking.IsOwner(gameObject))
+      {
+        _syncedState = (byte)PlayerState.Idle;
+        EndSharedTrack();
+      }
+
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && notice == _playbackNotice; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoErrorOccurred(videoError);
       }
+      EndNotice();
     }
 
     private void HandleErrorRetry(VideoError videoError)
@@ -196,23 +297,20 @@ namespace Yamadev.YamaStream
         case VideoError.AccessDenied:
           PrintError("Access denied - no retry will be attempted");
           _errorRetryCount = 0;
-          _retryTargetTrack = null;
-          _reloading = false;
           return;
         case VideoError.InvalidURL:
           PrintError("Invalid URL - no retry will be attempted");
           _errorRetryCount = 0;
-          _retryTargetTrack = null;
-          _reloading = false;
           return;
         case VideoError.PlayerError:
-          if (_useFallbackAfterErrors > 0 && _errorRetryCount == _useFallbackAfterErrors - 1)
+          if (_errorRetryCount >= _maxErrorRetry) break;
+          // The other player may not take the URL (Unity plays no rtmp):
+          // that retry then stays on the track's own.
+          if (_useFallbackAfterErrors > 0 && _errorRetryCount == _useFallbackAfterErrors - 1
+            && Utilities.IsValid(Handler.FallbackHandler) && Handler.FallbackHandler.IsValidTrack(TrackToLoadAgain))
           {
-            if (Utilities.IsValid(Handler.FallbackHandler))
-            {
-              SetUseFallback(true);
-              PrintLog($"Switching to fallback handler: {Handler.FallbackHandler.Type.GetString()}");
-            }
+            SetUseFallback(true);
+            PrintLog($"Switching to fallback handler: {Handler.FallbackHandler.Type.GetString()}");
           }
           else
           {
@@ -224,43 +322,33 @@ namespace Yamadev.YamaStream
       if (_errorRetryCount < _maxErrorRetry)
       {
         _errorRetryCount++;
-        _retryTargetTrack = Track;
-
-        var nextSafeRetryTime = _lastLoadTime + SAFETY_RETRY_INTERVAL;
-        var delay = Time.time >= nextSafeRetryTime ? 0 : nextSafeRetryTime - Time.time;
+        _retryAt = Mathf.Max(Time.time, _lastLoadTime + SAFETY_RETRY_INTERVAL);
+        var delay = _retryAt - Time.time;
         SendCustomEventDelayedSeconds(nameof(ErrorRetry), delay);
         PrintLog($"Scheduling retry {_errorRetryCount}/{_maxErrorRetry} in {delay} seconds");
       }
       else
       {
         _errorRetryCount = 0;
-        _retryTargetTrack = null;
-        _reloading = false;
         PrintError($"Maximum retry count ({_maxErrorRetry}) reached. Stopping retry attempts.");
       }
     }
 
+    // A scheduled event cannot be taken back, so one made for a retry that a
+    // stop or another load has replaced still comes. It finds no retry
+    // waiting, or one whose own time, and own event, is still ahead.
     public void ErrorRetry()
     {
-      if (_retryTargetTrack == null || !TrackUtils.Equals(_retryTargetTrack, Track))
-      {
-        _errorRetryCount = 0;
-        _retryTargetTrack = null;
-        PrintLog("Retry cancelled: track has changed.");
-        return;
-      }
+      if (!RetryWaiting || Time.time < _retryAt - DELAYED_EVENT_MARGIN) return;
+      _retryAt = 0f;
+      if (IsPlaying && !IsStarting) return;
 
-      if (IsPlaying || !ActiveHandler.IsValidTrack(Track))
-      {
-        _retryTargetTrack = null;
-        return;
-      }
-
-      ActiveHandler.LoadTrack(Track);
       MarkLoadStarted();
+      ActiveHandler.LoadTrack(TrackToLoadAgain);
 
+      int stops = _stopsTold;
       int len = _listeners.Length;
-      for (int i = 0; i < len; i++)
+      for (int i = 0; i < len && stops == _stopsTold; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoRetry();
@@ -269,12 +357,46 @@ namespace Yamadev.YamaStream
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
     {
+      if (IsStarting && _startRequested && !Networking.IsOwner(gameObject))
+      {
+        _startRequested = false;
+        ActiveHandler.Pause();
+      }
+      // At once, or the event of an earlier wait of this player's own could
+      // come before the frame is over, and find its time gone by.
+      if (_autoForward && SharesPlayback) WaitForAutoForward();
+      SendCustomEventDelayedFrames(nameof(_AfterOwnerChanged), 1);
+    }
+
+    // A frame later, as this player may be becoming the owner in the middle of
+    // an operation, such as to stop or replace the track: it is done by now.
+    public void _AfterOwnerChanged()
+    {
+      if (Networking.IsOwner(gameObject)) TakeOverPlayback();
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterOwnerChanged();
       }
+    }
+
+    // What the owner before left for the new one: a track that ended here
+    // first, or a start that all wait for.
+    private void TakeOverPlayback()
+    {
+      if (_videoEnded && !RecordingEnded && SyncedState == PlayerState.Playing) FinishTrack();
+      // What was sent as the ownership moved may not have reached everyone. A
+      // video whose start this player had not heard of may play already for
+      // them: they wait for it now, however long its load takes here.
+      Share();
+      if (!IsStarting || RetryWaiting) return;
+      // Its video had failed while the start was still someone else's to give.
+      // Told once more, now that all stop, the listeners stop too.
+      if (IsError) TellError(GetVideoError(0));
+      // Stopped here alone, by a script that stopped the video player itself.
+      else if (Stopped) RequestReload();
+      else ApplySyncedState();
     }
   }
 }
