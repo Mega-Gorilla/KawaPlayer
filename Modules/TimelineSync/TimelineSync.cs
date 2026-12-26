@@ -295,7 +295,8 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     // seek, is put right here (issue #399). A video that everyone shares needs
     // no check: the controller moves it to its place, and tells of the move.
     // Nor is there one at another speed, which the timeline does not take: it
-    // would jump all the while. A live stream takes none either.
+    // would jump all the while, and is put right as the speed changes
+    // (AfterSpeedChanged). A live stream takes none either.
     public void _CheckPlace()
     {
       _checkWaiting = false;
@@ -318,6 +319,16 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     public override void AfterTimeChanged(float time)
     {
       SetTimelineTime(time);
+    }
+
+    // The one who changes the speed shares the place anew but stays in it, so no
+    // move of the video tells of it, as the others' does, and the timeline
+    // would stay off by what it did not follow at the other speed. A timeline
+    // that stands is in its place already.
+    public override void AfterSpeedChanged(float speed)
+    {
+      if (!_running || !Utilities.IsValid(_controller) || !_controller.HasSharedVideoTime) return;
+      CheckPlace(_controller.SharedVideoTime, SHARED_MARGIN);
     }
 
     public override void AfterTrackLoaded()
