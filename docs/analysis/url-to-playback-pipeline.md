@@ -731,7 +731,7 @@ Idle ──────────────→ [Loading] ──────�
 
 YamaPlayer には **2つの独立したリスナー配列** が存在する。これらは別々のクラスに属し、別々の用途を持つ。
 
-### 1. Controller._listeners[] — After系イベント (Controller.cs:35)
+### 1. Controller._listeners[] — After系イベント (Controller.cs)
 
 `YamaPlayerListener[]` 型。Controller が管理し、再生状態変化を通知する。
 

@@ -398,9 +398,8 @@ namespace Yamadev.YamaStream.UI
     private void ReadPlaybackState()
     {
       _playbackStopped = _controller.Stopped;
-      _playbackLoading = _controller.IsLoading;
       _waitingForStart = WaitsForStart;
-      _playbackLoading = _playbackLoading || _waitingForStart;
+      _playbackLoading = _controller.IsLoading || _waitingForStart;
       _playbackImage = _controller.Handler.Type == VideoPlayerType.ImageViewer;
       _playbackLive = _controller.IsLive;
       _playbackDuration = _playbackLive ? 0f : _controller.Duration;
@@ -422,9 +421,9 @@ namespace Yamadev.YamaStream.UI
     // pressing would do anything (#258 P5b): play and stop do nothing while
     // stopped (stop still clears an error, stops the others for one whose own
     // screen has nothing, and calls off the next track between two), back needs
-    // a place in a playlist,
-    // and next a place or a track in the queue. While stopped, the URL field
-    // is the main action and shows its filled ground (its child Emphasis).
+    // a place in a playlist, and next a place or a track in the queue. While
+    // stopped, the URL field is the main action and shows its filled ground
+    // (its child Emphasis).
     private void UpdateControlsView()
     {
       bool stopped = _controller.Stopped;

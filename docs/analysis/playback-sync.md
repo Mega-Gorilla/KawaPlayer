@@ -269,6 +269,7 @@ public override void OnPlayerTriggerEnter(VRCPlayerApi player)
 }
 ```
 
+- **プレイリストを読み込む**　`PlaylistLoader.LoadPlaylistFromUrl(url)` は、自動の読み込みとして扱います。一覧にはだれの端末から呼んでも足され、続けて再生するのは、オーナーの端末で、`CanAutoStart` が真のときだけです。
 - **知らせの中から呼ぶ**　`AfterTrackLoaded` や `AfterVideoReady` などの知らせの中からも、曲を選ぶ・止める・一時停止するなどの操作を呼べます。`Controller` は、共有する値を決めて読み込みを頼み終えてから知らせるので、あとから呼んだほうが残ります。
 - **迷ったら 1 フレーム待つ**　知らせの中から再生を操作すると、1 つの操作の途中に次の操作が入ります。下の決まりのとおりに動きますが、組み合わせはとても多く、すべては確かめていません。`SendCustomEventDelayedFrames` で 1 フレーム待ってから呼べば、操作は重なりません。
 - **`AfterVideoStopped` から曲を流す**　全員の停止への答えとしてだけ流れます。別の曲を選んだときと、プレイヤーを替えたとき、読み込み直すときにも、前の動画が止まって `AfterVideoStopped` が来ますが、その中から呼んだ `PlayTrack` は何もしません。流すものは、もう決まっているためです。停止の知らせ（映像が消える `AfterTextureUpdated(null)`、履歴と曲の更新、`AfterVideoStopped`）、`AfterVideoEnded`、`AfterVideoErrorOccurred` の中で選んだ曲は、すべてのリスナーが聞き終えてから、その場で流れ始めます。いくつも選ばれたら最後の 1 曲だけが流れ、そのあとで `Stop` を呼べば取り消されます。キューの曲は、流れるときにキューから外れるので、別の曲や停止に替えられた曲はキューに残ります。どのプレイヤーでも再生できない曲は、残すと「次へ」がそこで止まるので、選んだときに外れます。この知らせの中で呼んだ `Reload` も聞き終えてから実行し、全員の停止だったときは何もしません。
