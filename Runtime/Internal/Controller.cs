@@ -416,6 +416,7 @@ namespace Yamadev.YamaStream
       _syncedState = (byte)PlayerState.Playing;
       // Paused while its video had ended here already: that has no end to come.
       if (RecordingEnded) NotifyTrackSynced();
+      else if (_videoEnded && RepeatsSection) EnsureVideoTime(true);
       else if (_videoEnded) FinishTrack();
       else ActiveHandler.Play();
       Share();
@@ -680,7 +681,20 @@ namespace Yamadev.YamaStream
       {
         if (_repeat == value) return;
         TakeOwnership();
+        // The rounds made so far go into the shared place, as they are worked
+        // out from the section, which changes here.
+        if (RepeatsSection)
+        {
+          ShareVideoPlace();
+          // It waits at its end for a round that may not come now.
+          if (_videoEnded) EnsureVideoTime(true);
+        }
         SyncedRepeat = value;
+        if (SharesPlayback && HasSyncedVideoTime && RepeatsSection && !IsInSection(SharedVideoPlace()))
+        {
+          ShareVideoTime(SectionStart);
+          EnsureVideoTime(true);
+        }
         Share();
       }
     }
@@ -710,25 +724,35 @@ namespace Yamadev.YamaStream
       SendCustomEventDelayedFrames(nameof(_CheckRepeat), 0);
     }
 
+    // Each player's video goes back to the section's start by the shared time,
+    // which everyone has, with nothing sent (issue #398). The video player's
+    // answer is not asked: until a seek is done, it may give the place before.
+    // The next look is no later than the section's end.
     public void _CheckRepeat()
     {
-      if (!RepeatUtils.IsOn(_repeat) || IsLive || Stopped)
+      if (!RepeatsSection || Stopped)
       {
         _checkRepeatRunning = false;
         return;
       }
 
-      // Everyone else follows the seek. It runs on their clients too, as any
-      // of them may become the owner meanwhile.
-      if (OwnsPlayback && IsPlaying)
+      float wait = SECTION_CHECK_INTERVAL;
+      if (SyncedState == PlayerState.Playing && !IsLoading)
       {
-        var start = RepeatUtils.GetStartTime(_repeat);
-        var end = RepeatUtils.GetEndTime(_repeat);
-        float place = VideoTime;
-        if (place > end || place < start) SetTime(start);
+        if (HasSharedVideoTime)
+        {
+          if (SectionRound() != _sectionRound) EnsureVideoTime(true);
+          wait = Mathf.Min(wait, (SectionEnd - PlaceHere()) / Mathf.Max(_speed, 0.1f) + 0.01f);
+        }
+        else if (_isLocal)
+        {
+          float place = VideoTime;
+          if (_videoEnded || !IsInSection(place)) SeekLocal(SectionStart);
+          else wait = Mathf.Min(wait, (SectionEnd - place) / Mathf.Max(_speed, 0.1f) + 0.01f);
+        }
       }
 
-      SendCustomEventDelayedSeconds(nameof(_CheckRepeat), 0.5f);
+      SendCustomEventDelayedSeconds(nameof(_CheckRepeat), wait);
     }
 
     public void SetTime(float time)
@@ -737,10 +761,13 @@ namespace Yamadev.YamaStream
       _lastSetTimeFrame = Time.frameCount;
 
       TakeOwnership();
+      // A place outside the section that repeats is its start.
+      if (RepeatsSection && !IsInSection(time)) time = SectionStart;
       if (SharesPlayback)
       {
         // Chosen on this player's screen, whose delay the others do not have.
         ShareVideoTime(time - _localDelay);
+        if (RepeatsSection) time = PlaceHere();
         _beforeBeginning = false;
         RequestSerialization();
       }

@@ -26,7 +26,9 @@ namespace Yamadev.YamaStream.Modules.SlideShower
       get
       {
         if (!_slideMode || _controller.Stopped || _controller.IsLoading || _slideSeconds < 1) return -1;
-        return Mathf.FloorToInt(_controller.VideoTime) / _slideSeconds + 1;
+        // The shared place is the last page asked for at once, while the video
+        // player may give the page before until its seek is done (issue #398).
+        return Mathf.FloorToInt(_controller.SharedVideoTime) / _slideSeconds + 1;
       }
     }
     public int SlidePageCount

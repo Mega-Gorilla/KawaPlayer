@@ -208,8 +208,9 @@ namespace Yamadev.YamaStream
         ShareVideoTime(_syncedLive ? 0f : time);
         RequestSerialization();
         // Everyone starts at the same place, and only then does the owner's
-        // delay move the owner's own video.
-        if (_localDelay != 0f) EnsureVideoTime(true);
+        // delay move the owner's own video. A section chosen by a script before
+        // the start begins at its own.
+        if (_localDelay != 0f || RepeatsSection) EnsureVideoTime(true);
         // A listener told of that move stopped it or chose another track.
         if (Stopped || IsLoading) return;
       }
@@ -238,6 +239,9 @@ namespace Yamadev.YamaStream
     public override void AfterVideoLooped()
     {
       if (IsStarting) return;
+      // A section that repeats up to the video's end goes back to its own
+      // start with its next round (_CheckRepeat).
+      if (RepeatsSection) return;
       if (SharesPlayback && !IsLive)
       {
         ShareVideoTime(0f);
@@ -258,6 +262,12 @@ namespace Yamadev.YamaStream
     public override void AfterVideoEnded()
     {
       if (IsStarting) return;
+      // It waits at its end until the section's next round (_CheckRepeat).
+      if (RepeatsSection)
+      {
+        _videoEnded = true;
+        return;
+      }
       _noticesUnderWay++;
       if (OwnsPlayback) FinishTrack();
       else _videoEnded = true;
@@ -415,7 +425,7 @@ namespace Yamadev.YamaStream
     // first, or a start that all wait for.
     private void TakeOverPlayback()
     {
-      if (_videoEnded && !RecordingEnded && SyncedState == PlayerState.Playing) FinishTrack();
+      if (_videoEnded && !RecordingEnded && !RepeatsSection && SyncedState == PlayerState.Playing) FinishTrack();
       // What was sent as the ownership moved may not have reached everyone. A
       // video whose start this player had not heard of may play already for
       // them: they wait for it now, however long its load takes here.

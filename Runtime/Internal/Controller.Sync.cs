@@ -130,6 +130,7 @@ namespace Yamadev.YamaStream
 
     private void ShareVideoTime(float time)
     {
+      if (RepeatsSection && !IsInSection(time)) time = SectionStart;
       _syncedVideoTime = Mathf.Clamp(time, 0f, Duration);
       MarkSharedTime(SharedClockNow());
     }
@@ -139,6 +140,37 @@ namespace Yamadev.YamaStream
     {
       if (SyncedState != PlayerState.Playing) return _syncedVideoTime;
       return _syncedVideoTime + SecondsSinceSyncedVideoTime() * (_syncedLive ? 1f : _speed);
+    }
+
+    // Where this player's video belongs: the shared place with this player's
+    // delay, gone round within the section that repeats. A live stream is moved
+    // by neither.
+    private float PlaceHere() => _syncedLive ? SharedVideoPlace() : InSection(SharedVideoPlace() + _localDelay);
+
+    // The section that repeats (issue #398). The shared time runs on past its
+    // end, and every player works out from it, for themselves, which round this
+    // is and where in it the video belongs. So the owner sends no time each
+    // round, and a player whose seek takes long moves nobody else.
+    private const float SECTION_CHECK_INTERVAL = 0.5f;
+    // One shorter would seek all the time.
+    private const float SHORTEST_SECTION = 1f;
+    // The round this player's video was last placed in.
+    private int _sectionRound;
+
+    // The same on every player, also on one whose own video has failed and
+    // gives no length: it may be the owner, and pause or turn the section off.
+    private bool RepeatsSection => RepeatUtils.IsOn(_repeat) && !_syncedLive && !IsLive;
+    private float SectionStart => RepeatUtils.GetStartTime(_repeat);
+    private float SectionEnd => Mathf.Max(RepeatUtils.GetEndTime(_repeat), SectionStart + SHORTEST_SECTION);
+    private bool IsInSection(float place) => place >= SectionStart && place < SectionEnd;
+
+    // Gone round within the section that repeats, if one does.
+    private float InSection(float place) => RepeatsSection ? SectionStart + Mathf.Repeat(place - SectionStart, SectionEnd - SectionStart) : place;
+
+    private int SectionRound()
+    {
+      if (!RepeatsSection) return 0;
+      return Mathf.FloorToInt((SharedVideoPlace() + _localDelay - SectionStart) / (SectionEnd - SectionStart));
     }
 
     // Local mode and a picture have no place but the video's own.
@@ -159,7 +191,7 @@ namespace Yamadev.YamaStream
       get
       {
         if (!HasSharedVideoTime) return VideoTime;
-        float place = Mathf.Max(SharedVideoPlace() + (_syncedLive ? 0f : _localDelay), 0f);
+        float place = Mathf.Max(PlaceHere(), 0f);
         return Duration > 0f && !_syncedLive ? Mathf.Min(place, Duration) : place;
       }
     }
@@ -170,11 +202,7 @@ namespace Yamadev.YamaStream
     private void ShareVideoPlace()
     {
       if (!SharesPlayback || !HasSyncedVideoTime) return;
-      _syncedVideoTime = SharedVideoPlace();
-      // While this player's video is held up, the shared time may run past the
-      // end of a repeated section, which it goes back at. A live stream has none.
-      if (RepeatUtils.IsOn(_repeat) && !_syncedLive)
-        _syncedVideoTime = Mathf.Min(_syncedVideoTime, RepeatUtils.GetEndTime(_repeat) - _localDelay);
+      _syncedVideoTime = InSection(SharedVideoPlace());
       MarkSharedTime(SharedClockNow());
     }
 
@@ -197,6 +225,7 @@ namespace Yamadev.YamaStream
     {
       _syncedServerTimeMs = serverTimeMs;
       _appliedSyncedServerTimeMs = serverTimeMs;
+      _sectionRound = SectionRound();
     }
 
     // Made of the time and of who selects: two players who each take the
@@ -225,21 +254,18 @@ namespace Yamadev.YamaStream
         return;
       }
 
-      float place = SharedVideoPlace() + _localDelay;
+      float place = PlaceHere();
+      int round = SectionRound();
       bool leavesBeginning = _beforeBeginning && place >= 0f;
       _beforeBeginning = place < 0f;
       float targetTime = Mathf.Clamp(place, 0, Duration);
-      // In seconds of real time. The owner's video, which goes back at the end
-      // of a repeated section, is not taken past it.
-      if (force || leavesBeginning || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
-      {
-        if (!force && OwnsPlayback && RepeatUtils.IsOn(_repeat) && targetTime > RepeatUtils.GetEndTime(_repeat))
-          SetTime(RepeatUtils.GetStartTime(_repeat));
-        else
-          SeekLocal(targetTime);
-      }
-
       _lastSync = Time.time;
+      // In seconds of real time.
+      if (force || leavesBeginning || round != _sectionRound || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
+      {
+        _sectionRound = round;
+        SeekLocal(targetTime);
+      }
     }
 
     // The check made once a second while playing. A video that has not moved
