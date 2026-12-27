@@ -134,17 +134,11 @@ namespace Yamadev.YamaStream
       // played until now (BaseVideoPlayerHandler): what it left is over.
       _startRequested = false;
       _videoEnded = false;
-      bool replaced = _readyLength >= 0f && Mathf.Abs(_readyLength - Duration) > LENGTH_MARGIN;
-      _readyLength = Duration;
-      if (replaced)
+      if (ActiveHandler.TookPlace && (_isLocal || _startedAll))
       {
-        if (_mayStartAgain && SharesPlayback) StartAgain();
-        // The section repeated was one of the video before.
-        if (_repeat != 0 && OwnsPlayback)
-        {
-          SyncedRepeat = 0;
-          Share();
-        }
+        if (SharesPlayback && !IsStarting) StartAgain();
+        // The section was chosen on the video that gave way.
+        if (RepeatUtils.IsOn(_repeat)) SyncedRepeat = 0;
       }
       ApplySyncedState();
       CheckRepeat();
@@ -173,13 +167,13 @@ namespace Yamadev.YamaStream
       }
     }
 
-    // Everyone was started by the video of the track chosen before, which came
-    // first. The track's own begins for everyone from its beginning, as in
-    // VizVid. The same URL loaded twice, as by a ReSync while it loaded, is only
-    // placed, also when a live stream has become a recording meanwhile.
+    // Everyone was started by another video than the one ready now. The last to
+    // come is taken for the track's own, and begins for everyone from its
+    // beginning, as in VizVid (#391). The same URL loaded twice, as by a ReSync
+    // while it loaded, is only placed, also when a live stream has become a
+    // recording meanwhile.
     private void StartAgain()
     {
-      _mayStartAgain = false;
       if (SyncedState == PlayerState.Paused)
       {
         _syncedLive = HasNoLength;
@@ -211,7 +205,7 @@ namespace Yamadev.YamaStream
         _startRequested = false;
         _syncedState = (byte)PlayerState.Playing;
         _syncedLive = HasNoLength;
-        _mayStartAgain = ActiveHandler.MayBeReplaced;
+        _startedAll = true;
         ShareVideoTime(_syncedLive ? 0f : time);
         RequestSerialization();
         // Everyone starts at the same place, and only then does the owner's
@@ -394,6 +388,7 @@ namespace Yamadev.YamaStream
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
     {
+      _startedAll = false;
       if (IsStarting && _startRequested && !Networking.IsOwner(gameObject))
       {
         _startRequested = false;

@@ -44,13 +44,9 @@ namespace Yamadev.YamaStream
     // A load can finish before or after the owner's state arrives. Both
     // paths use this decision, as does a new owner already ready to start.
     private bool _startRequested;
-    // How long the video last ready of this track is, or -1 before the first.
-    // One of another length is another video (BaseVideoPlayerHandler).
-    private float _readyLength = -1f;
-    // This player, as the owner, started everyone by a video that may be the
-    // one of the track chosen before.
-    private bool _mayStartAgain;
-    private const float LENGTH_MARGIN = 0.5f;
+    // This player started everyone, and has been the owner since: it alone
+    // starts them again when another video takes the place of its own.
+    private bool _startedAll;
     // This player's video ended while someone else was the owner, whose own
     // still played. Whoever becomes the owner then has no end to come.
     private bool _videoEnded;

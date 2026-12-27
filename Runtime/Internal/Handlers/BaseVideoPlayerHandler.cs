@@ -45,6 +45,7 @@ namespace Yamadev.YamaStream
     private int _unanswered;
     private string _askedUrl = string.Empty;
     private bool _urlChanged;
+    private bool _tookPlace;
     // VRChat turns some loads away within the call that asks for them
     // (RateLimited). That error is told a frame later, as every other answer
     // comes, once those who asked have heard that the load began (#361).
@@ -131,7 +132,7 @@ namespace Yamadev.YamaStream
 
     public override bool HasStarted => _hasStarted;
 
-    public override bool MayBeReplaced => _urlChanged && _unanswered > 0;
+    public override bool TookPlace => _tookPlace;
 
     public override bool IsError => _isError;
 
@@ -307,9 +308,13 @@ namespace Yamadev.YamaStream
       if (Utilities.IsValid(_listener)) _listener.AfterVideoErrorOccurred(videoError);
     }
 
-    private void CountAnswer()
+    // Whether a load was still to be answered: AVPro can open a live stream
+    // anew by itself, which answers none.
+    private bool CountAnswer()
     {
-      if (_unanswered > 0) _unanswered--;
+      if (_unanswered == 0) return false;
+      _unanswered--;
+      return true;
     }
 
     public override void Play()
@@ -381,7 +386,7 @@ namespace Yamadev.YamaStream
     #region VRChat Video Events
     public override void OnVideoReady()
     {
-      CountAnswer();
+      bool answers = CountAnswer();
       // A URL that was still resolving as its track was stopped, or replaced
       // by one that has yet to load.
       if (_stopped || _waiting)
@@ -389,6 +394,7 @@ namespace Yamadev.YamaStream
         _baseVideoPlayer.Stop();
         return;
       }
+      _tookPlace = answers && !_loading && _urlChanged;
       _loading = false;
       _hasStarted = false;
 
