@@ -232,6 +232,8 @@ namespace Yamadev.YamaStream.UI
 
       UpdateTranslation();
       UpdateFont(_currentLanguage);
+      // An error that stays is drawn by no event of its own again.
+      UpdateStatusView();
       GeneratePlaylistView();
       UpdateTranslationToggles();
 

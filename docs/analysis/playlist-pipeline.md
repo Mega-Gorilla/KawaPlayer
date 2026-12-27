@@ -75,6 +75,7 @@ public class PlaylistTrack
     public VideoPlayerType playerType;  // Unity / AVPro / ImageViewer
     public string title;
     public string url;
+    public string provider;             // VHub の曲の元のサイト ("youtube" か空)
 }
 ```
 
@@ -91,7 +92,7 @@ public class PlaylistBuildProcess : IYamaPlayerBuildProcess
         // 各 PlaylistItem に対して:
         //   1. UdonSharpComponent<Playlist> を追加
         //   2. SetProgramVariable で配列データを注入
-        //     _playlistName, _videoPlayerTypes[], _titles[], _urls[]
+        //     _playlistName, _videoPlayerTypes[], _titles[], _urls[], _providers[]
     }
 }
 ```
@@ -107,6 +108,7 @@ public class Playlist : YamaPlayerListener
     [SerializeField] VideoPlayerType[] _videoPlayerTypes;
     [SerializeField] string[] _titles;
     [SerializeField] VRCUrl[] _urls;
+    [SerializeField] byte[] _providers;  // TrackProviderUtils の値。0 は不明
     private object[][] _tracks;  // 遅延初期化
 
     // アクセス時に初めて object[][] に変換 (_initialized ガード付き)
@@ -120,7 +122,7 @@ public class Playlist : YamaPlayerListener
     public object[] GetTrack(int index)
     {
         EnsureInitialized();
-        return _tracks[index];  // [playerType, title, url]
+        return _tracks[index];  // [playerType, title, url]、provider があれば [3] に拡張
     }
 }
 ```
@@ -192,7 +194,8 @@ PlaylistExporter.Import(out error)
                 ├── playerType（なければ mode）→ VideoPlayerType
                 │   数字か名前（大文字・小文字は問わない）。省くと AVProVideoPlayer
                 ├── title → string
-                └── url → string
+                ├── url → string
+                └── provider → string
 ```
 
 読めなかった理由（「2 番目のプレイリストの 3 曲目の playerType が読めません」など）は翻訳済みの文で返り、`PlaylistEditorWindow` がダイアログに出す（issue #207・#208）。

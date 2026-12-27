@@ -1,0 +1,38 @@
+{
+  "ja": {
+    "module.globalReload.reloadReason": "全員リロードボタンが押されました",
+    "module.globalReload.reloadMerged": "全員リロードも、この読み込みで行います"
+  },
+  "en": {
+    "module.globalReload.reloadReason": "The Global Reload Button was pressed",
+    "module.globalReload.reloadMerged": "The global reload is done by this load too"
+  },
+  "ko": {
+    "module.globalReload.reloadReason": "전원 다시 불러오기 버튼이 눌렸습니다",
+    "module.globalReload.reloadMerged": "전원 다시 불러오기도 이번 읽기에서 함께 합니다"
+  },
+  "zh-CN": {
+    "module.globalReload.reloadReason": "全员重新加载按钮已被按下",
+    "module.globalReload.reloadMerged": "全员重新加载也将由本次加载完成"
+  },
+  "zh-HK": {
+    "module.globalReload.reloadReason": "全員重新載入按鈕已被按下",
+    "module.globalReload.reloadMerged": "全員重新載入亦會由今次載入完成"
+  },
+  "es": {
+    "module.globalReload.reloadReason": "Se pulsó el botón de recarga global",
+    "module.globalReload.reloadMerged": "La recarga global también se hace con esta carga"
+  },
+  "it": {
+    "module.globalReload.reloadReason": "È stato premuto il pulsante di ricarica globale",
+    "module.globalReload.reloadMerged": "Anche la ricarica globale avviene con questo caricamento"
+  },
+  "ru": {
+    "module.globalReload.reloadReason": "Нажата кнопка перезагрузки для всех",
+    "module.globalReload.reloadMerged": "Перезагрузка для всех тоже выполнится этой загрузкой"
+  },
+  "uk": {
+    "module.globalReload.reloadReason": "Натиснуто кнопку перезавантаження для всіх",
+    "module.globalReload.reloadMerged": "Перезавантаження для всіх теж виконається цим завантаженням"
+  }
+}

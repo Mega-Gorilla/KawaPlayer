@@ -11,6 +11,9 @@ namespace Yamadev.YamaStream
     [FormerlySerializedAs("Mode")] public VideoPlayerType playerType;
     [FormerlySerializedAs("Title")] public string title;
     [FormerlySerializedAs("Url")] public string url;
+    // The site a VHub track is from ("youtube", or empty), as VHub gives it:
+    // the track's URL is VHub's own and names no site (issue #384).
+    public string provider;
   }
 
   public class PlaylistItem : MonoBehaviour

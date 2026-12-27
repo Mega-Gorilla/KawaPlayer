@@ -66,7 +66,7 @@
   "settings.playback.lowLatency.tooltip": "Cuando está activado, minimiza el retraso para transmisiones en vivo.",
   "settings.playback.maxRetry.tooltip": "Número máximo de reintentos cuando falla la carga del video.",
   "settings.playback.fallbackAfterErrors": "Cambiar a respaldo después de errores",
-  "settings.playback.fallbackAfterErrors.tooltip": "Cambiar al reproductor de respaldo después de este número de errores. 0 para desactivar.",
+  "settings.playback.fallbackAfterErrors.tooltip": "Si el error con este número (contando todos los que se reintentan) es un Player Error, el reintento usa el otro reproductor de video. 0 para desactivar. Los videos de YouTube solo se reintentan con AVPro.",
   "settings.screen.targets": "Objetivos de pantalla",
   "settings.screen.mainTextureProperty": "Nombre de propiedad de textura principal",
   "settings.screen.mainTextureProperty.tooltip": "Especifica el nombre de la propiedad del shader para aplicar la textura de video.",

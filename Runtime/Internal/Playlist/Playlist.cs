@@ -12,6 +12,8 @@ namespace Yamadev.YamaStream
     [SerializeField] private VideoPlayerType[] _videoPlayerTypes = new VideoPlayerType[0];
     [SerializeField] private string[] _titles = new string[0];
     [SerializeField] private VRCUrl[] _urls = new VRCUrl[0];
+    // Each track's TrackProviderUtils provider, baked with the others.
+    [SerializeField] private byte[] _providers = new byte[0];
     private object[][] _tracks;
     private bool _initialized;
 
@@ -28,7 +30,10 @@ namespace Yamadev.YamaStream
       _tracks = new object[trackCount][];
       for (int i = 0; i < trackCount; i++)
       {
-        _tracks[i] = TrackUtils.NewTrack(_videoPlayerTypes[i], _titles[i], _urls[i]);
+        byte provider = i < _providers.Length ? _providers[i] : TrackProviderUtils.ProviderUnknown;
+        _tracks[i] = provider == TrackProviderUtils.ProviderUnknown
+          ? TrackUtils.NewTrack(_videoPlayerTypes[i], _titles[i], _urls[i])
+          : TrackUtils.NewTrackWithExtension(_videoPlayerTypes[i], _titles[i], _urls[i], TrackProviderUtils.BuildProviderExtension(provider));
       }
     }
 

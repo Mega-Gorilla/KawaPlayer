@@ -66,7 +66,7 @@
   "settings.playback.lowLatency.tooltip": "При увімкненні мінімізує затримку для прямих трансляцій.",
   "settings.playback.maxRetry.tooltip": "Максимальна кількість повторних спроб при помилці завантаження відео.",
   "settings.playback.fallbackAfterErrors": "Перемикання на резерв після помилок",
-  "settings.playback.fallbackAfterErrors.tooltip": "Перемкнутися на резервний програвач після вказаної кількості помилок. 0 — вимкнено.",
+  "settings.playback.fallbackAfterErrors.tooltip": "Якщо помилка з цим номером (рахуються всі помилки, після яких іде повтор) — Player Error, повтор виконується на іншому відеопрогравачі. 0 — вимкнено. Відео з YouTube повторюються лише на AVPro.",
   "settings.screen.targets": "Цільові екрани",
   "settings.screen.mainTextureProperty": "Ім'я властивості основної текстури",
   "settings.screen.mainTextureProperty.tooltip": "Вкажіть ім'я властивості шейдера для застосування текстури відео.",

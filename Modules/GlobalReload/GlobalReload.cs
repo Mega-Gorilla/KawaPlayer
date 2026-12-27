@@ -25,17 +25,19 @@ namespace Yamadev.YamaStream.Modules.GlobalReload
       if (!CanSend) return;
       if (_controller.IsLocal)
       {
-        _controller.Reload();
+        OnGlobalReload();
         return;
       }
       SendCustomNetworkEvent(NetworkEventTarget.All, nameof(OnGlobalReload));
     }
 
     // Run on every player by Send. Its name has no leading underscore, as
-    // Udon lets no network event call such a method.
+    // Udon lets no network event call such a method. The screen says why it
+    // reloads, or that the retry waiting does it (issue #384), in this
+    // module's own words: the core knows nothing of it.
     public void OnGlobalReload()
     {
-      if (Utilities.IsValid(_controller)) _controller.Reload();
+      if (Utilities.IsValid(_controller)) _controller.ReloadFor("module.globalReload.reloadReason", "module.globalReload.reloadMerged");
     }
   }
 }

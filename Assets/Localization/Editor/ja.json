@@ -68,7 +68,7 @@
   "settings.playback.maxRetry": "最大リトライ回数",
   "settings.playback.maxRetry.tooltip": "動画の読み込みに失敗した場合の最大再試行回数。",
   "settings.playback.fallbackAfterErrors": "フォールバック開始エラー数",
-  "settings.playback.fallbackAfterErrors.tooltip": "指定した回数エラーが発生した後、フォールバックプレイヤーに切り替えます。0で無効。",
+  "settings.playback.fallbackAfterErrors.tooltip": "続けて数えてこの回数目のエラーが動画プレイヤーのエラー（Player Error）なら、もう一方の動画プレイヤーに切り替えて再試行します。0で無効。YouTubeの動画は、再試行ではAVProだけを使います。",
   "settings.screen.targets": "スクリーン",
   "settings.screen.mainTextureProperty": "メインテクスチャプロパティ名",
   "settings.screen.mainTextureProperty.tooltip": "動画テクスチャを適用するシェーダープロパティ名を指定します。",

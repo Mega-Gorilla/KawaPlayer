@@ -424,6 +424,7 @@ MonoBehaviour:
   _maxResolution2160Toggle: {fileID: 0}
   _maxResolution4320Toggle: {fileID: 0}
   _loadingIndicator: {fileID: 0}
+  _loadingIcon: {fileID: 0}
   _statusMessageText: {fileID: 0}
   _errorCopyField: {fileID: 0}
   _errorCopyLabel: {fileID: 0}

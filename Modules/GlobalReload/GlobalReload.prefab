@@ -56,7 +56,8 @@ MonoBehaviour:
   moduleDescriptionTranslationKey: module.globalReload.description
   editorTranslationFile: {fileID: 4900000, guid: db4eb7d945644b618461e5e87e66f2e3,
     type: 3}
-  playerTranslationFile: {fileID: 0}
+  playerTranslationFile: {fileID: 4900000, guid: f4ed4bf7743f4262a96fa0b5b4553018,
+    type: 3}
   moduleRoot: {fileID: 0}
 --- !u!114 &1825983121607554770
 MonoBehaviour:

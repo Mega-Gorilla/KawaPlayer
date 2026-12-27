@@ -66,7 +66,7 @@
   "settings.playback.lowLatency.tooltip": "啟用後，最大限度減少直播延遲。",
   "settings.playback.maxRetry.tooltip": "影片載入失敗時的最大重試次數。",
   "settings.playback.fallbackAfterErrors": "備用播放器切換錯誤數",
-  "settings.playback.fallbackAfterErrors.tooltip": "發生指定次數錯誤後切換到備用播放器。設為0則停用。",
+  "settings.playback.fallbackAfterErrors.tooltip": "連續計數（會重試的錯誤不分種類）到這個次數的錯誤如果是 Player Error，則切換到另一個影片播放器重試。設為0則停用。YouTube 影片只用 AVPro 重試。",
   "settings.screen.targets": "螢幕目標",
   "settings.screen.mainTextureProperty": "主紋理屬性名",
   "settings.screen.mainTextureProperty.tooltip": "指定用於套用影片紋理的著色器屬性名。",

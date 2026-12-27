@@ -395,8 +395,9 @@ MARKS = {
         dict(box=(1203, 168, 1251, 216), n=4),
     ]),
     "screen/global-reload": dict(scale=0.667, marks=[]),
+    "screen/retry": dict(scale=0.667, marks=[]),
     "screen/error": dict(scale=0.667, marks=[
-        dict(box=(552, 505, 728, 543), cap="押す", at=(840, 524)),
+        dict(box=(552, 510, 728, 549), cap="押す", at=(840, 529)),
     ]),
     "screen/error-details": dict(scale=0.667, marks=[
         dict(box=(312, 531, 968, 575), n=1, cap="Discord の URL をコピー", at=(1120, 480)),
