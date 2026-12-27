@@ -482,7 +482,7 @@ namespace Yamadev.YamaStream.UI
       // edit would be worse than the list going away. Its place in the
       // list is gone (Controller.ActivePlaylist), so playback simply does
       // not advance when the video ends.
-      //
+
       // Clear() raises AfterPlaylistsUpdated on every listener, on every
       // client, and that is what drops the selection here and elsewhere.
       slot.Clear();

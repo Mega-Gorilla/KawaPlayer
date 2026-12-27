@@ -38,17 +38,20 @@ namespace Yamadev.YamaStream
     // and that of this one takes its place as it gets ready (#391).
     private bool _waiting;
     private float _loadStartedAt = -Controller.SAFETY_RETRY_INTERVAL;
-    // How many loads VRChat has yet to answer, and whether one for another URL
-    // was among them as this URL was first asked for. Some are never answered,
-    // so the count alone does not tell. Loading the same URL again, as by a
-    // ReSync, keeps that until a video has got ready for it: from then on,
-    // two that get ready may both be its own.
+    // How many loads VRChat has yet to answer. Some are never answered, so the
+    // count alone does not tell whose video gets ready.
     private int _unanswered;
+    // The URL asked for last, and whether it was the one before as well, as
+    // for a ReSync.
     private string _askedUrl = string.Empty;
-    private bool _urlChanged;
     private bool _askedAgain;
-    private bool _readySinceAsked;
-    private float _readyLength;
+    // Whether a load for another URL was unanswered as this one was first
+    // asked for. Asking again keeps that until a video has got ready for it:
+    // from then on, two that get ready may both be its own.
+    private bool _urlChanged;
+    // The length of the last video that got ready for this URL, or -1 while
+    // none has.
+    private float _readyLength = -1f;
     private bool _tookPlace;
     // VRChat turns some loads away within the call that asks for them
     // (RateLimited). That error is told a frame later, as every other answer
@@ -277,15 +280,7 @@ namespace Yamadev.YamaStream
         return;
       }
       _loadStartedAt = UnityEngine.Time.time;
-      _askedAgain = _loadedUrl.Get() == _askedUrl;
-      if (!_askedAgain)
-      {
-        _urlChanged = _unanswered > 0;
-        _readySinceAsked = false;
-      }
-      else if (_readySinceAsked) _urlChanged = false;
-      _askedUrl = _loadedUrl.Get();
-      _unanswered++;
+      CountAsked(_loadedUrl.Get());
       _asking = true;
       _baseVideoPlayer.LoadURL(_loadedUrl);
       _asking = false;
@@ -316,6 +311,19 @@ namespace Yamadev.YamaStream
       _stopped = true;
       _isError = true;
       if (Utilities.IsValid(_listener)) _listener.AfterVideoErrorOccurred(videoError);
+    }
+
+    private void CountAsked(string url)
+    {
+      _askedAgain = url == _askedUrl;
+      if (!_askedAgain)
+      {
+        _askedUrl = url;
+        _urlChanged = _unanswered > 0;
+        _readyLength = -1f;
+      }
+      else if (_readyLength != -1f) _urlChanged = false;
+      _unanswered++;
     }
 
     // Whether a load was still to be answered: AVPro can open a live stream
@@ -408,7 +416,6 @@ namespace Yamadev.YamaStream
       float length = Duration;
       _tookPlace = answers && !_loading && _urlChanged && !(_askedAgain && length == _readyLength);
       _readyLength = length;
-      _readySinceAsked = true;
       _loading = false;
       _hasStarted = false;
 

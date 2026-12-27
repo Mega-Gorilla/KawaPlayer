@@ -196,7 +196,7 @@ namespace Yamadev.YamaStream
         // The owner's place went to someone else after Play: the start is
         // theirs to give. On Unity Video Player a pause given before this
         // does not hold, so it is given here as well.
-        if (!_startRequested || !Networking.IsOwner(gameObject))
+        if (!_startRequested || !SharesPlayback)
         {
           _startRequested = false;
           ActiveHandler.Pause();
@@ -305,7 +305,7 @@ namespace Yamadev.YamaStream
     {
       _noticesUnderWay++;
       int notice = _playbackNotice;
-      if (!RetryWaiting && IsStarting && Networking.IsOwner(gameObject))
+      if (!RetryWaiting && IsStarting && SharesPlayback)
       {
         _syncedState = (byte)PlayerState.Idle;
         EndSharedTrack();
@@ -387,7 +387,7 @@ namespace Yamadev.YamaStream
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
     {
-      if (IsStarting && _startRequested && !Networking.IsOwner(gameObject))
+      if (IsStarting && _startRequested && !SharesPlayback)
       {
         _startRequested = false;
         ActiveHandler.Pause();
@@ -402,7 +402,7 @@ namespace Yamadev.YamaStream
     // an operation, such as to stop or replace the track: it is done by now.
     public void _AfterOwnerChanged()
     {
-      if (Networking.IsOwner(gameObject)) TakeOverPlayback();
+      if (SharesPlayback) TakeOverPlayback();
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
