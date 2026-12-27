@@ -112,7 +112,7 @@ namespace Yamadev.YamaStream
     }
 
     // A load really begins, which may be later than the selection when another
-    // URL was still resolving. Retry and ReSync intervals run from here. It
+    // began less than 5.1 s before. Retry and ReSync intervals run from here. It
     // takes the speed and resolution as they are, so the reload that waited
     // for the load before it to be ready is no longer needed.
     public override void BeforeVideoLoad()
@@ -130,6 +130,11 @@ namespace Yamadev.YamaStream
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
       _lastCheckedVideoTime = -1f;
+      // The video of the track chosen before may have got ready first and
+      // played until now (BaseVideoPlayerHandler): what it left is over.
+      _startRequested = false;
+      _videoEnded = false;
+      if (SharesPlayback && _startedLength >= 0f && Mathf.Abs(_startedLength - Duration) > LENGTH_MARGIN) StartAgain();
       ApplySyncedState();
       CheckRepeat();
 
@@ -157,6 +162,26 @@ namespace Yamadev.YamaStream
       }
     }
 
+    // Everyone was started by the video of the track chosen before, which came
+    // first. The track's own begins for everyone from its beginning, as in
+    // VizVid. One that gets ready twice, as after a ReSync while it loaded, has
+    // the same length and is only placed.
+    private void StartAgain()
+    {
+      _startedLength = -1f;
+      if (SyncedState == PlayerState.Paused)
+      {
+        _syncedLive = HasNoLength;
+        ShareVideoTime(0f);
+      }
+      else
+      {
+        _syncedState = (byte)PlayerState.Starting;
+        ResetSyncedVideoTime();
+      }
+      RequestSerialization();
+    }
+
     public override void AfterVideoStarted() => StartAt(VideoTime);
 
     private void StartAt(float time)
@@ -175,6 +200,7 @@ namespace Yamadev.YamaStream
         _startRequested = false;
         _syncedState = (byte)PlayerState.Playing;
         _syncedLive = HasNoLength;
+        _startedLength = Duration;
         ShareVideoTime(_syncedLive ? 0f : time);
         RequestSerialization();
         // Everyone starts at the same place, and only then does the owner's

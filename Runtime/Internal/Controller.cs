@@ -528,12 +528,12 @@ namespace Yamadev.YamaStream
       RequestReload();
     }
 
-    // Called before each load is asked for. The handler may answer it with a
-    // load under way already, so what a new load alone changes is in
-    // BeforeVideoLoad.
+    // Called before each load is asked for. It may begin only later, so what
+    // changes only then is in BeforeVideoLoad.
     private void MarkLoadStarted()
     {
       _startRequested = false;
+      _startedLength = -1f;
       _lastLoadTime = Time.time;
       _retryAt = 0f;
     }

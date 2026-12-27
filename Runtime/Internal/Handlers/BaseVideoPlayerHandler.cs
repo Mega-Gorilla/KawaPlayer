@@ -30,25 +30,19 @@ namespace Yamadev.YamaStream
     private bool _stopped = true;
     private bool _isError;
     private bool _hasStarted;
-    // Ready and Error do not say which URL they are for, and Stop does not
-    // call off VRChat's resolving of one: its video still opens, even after
-    // the video asked for next. So one URL is with the video player at a
-    // time, and the next goes to it once that one has been answered.
-    private bool _loadInFlight;
-    private string _inFlightUrl = string.Empty;
-    private float _loadStartedAt;
-    // VRChat gives a URL up to 25 s to resolve and then opens it as it is
-    // (measured 2026-12). What has no answer after this long is opening, which
-    // Stop does end, so another load can no longer be mistaken for it.
-    private const float ANSWER_LIMIT = 30f;
-    // Between that stop and the next load: an answer the old one still gave
-    // as it was stopped comes while no load is in flight, and is ignored.
-    private const float SETTLE_TIME = 0.5f;
-    private float _settledAt;
+    // VRChat turns away a load within 5 s of the last one, so one asked for
+    // sooner waits here. It does not wait for the last one's answer, as VizVid
+    // does not: the next track is there sooner. Stop does not call off
+    // VRChat's resolving of a URL, and Ready and Error do not say which one
+    // they are for, so the video of the track chosen before may come first,
+    // and that of this one takes its place as it gets ready (#391).
+    private bool _waiting;
+    private float _loadStartedAt = -Controller.SAFETY_RETRY_INTERVAL;
     // VRChat turns some loads away within the call that asks for them
     // (RateLimited). That error is told a frame later, as every other answer
     // comes, once those who asked have heard that the load began (#361).
     private bool _asking;
+    private bool _refused;
     private int _refusal;
 
     private void Start()
@@ -225,8 +219,8 @@ namespace Yamadev.YamaStream
       if (!Utilities.IsValid(_baseVideoPlayer)) return;
 
       _baseVideoPlayer.PlayURL(url);
-      _loadInFlight = true;
-      _inFlightUrl = url.Get();
+      _waiting = false;
+      _refused = false;
       _loadStartedAt = UnityEngine.Time.time;
       _loadedUrl = url;
       _stopped = false;
@@ -243,24 +237,32 @@ namespace Yamadev.YamaStream
       _loading = true;
       _isError = false;
       _hasStarted = false;
-      if (_loadInFlight) SendCustomEventDelayedSeconds(nameof(_ReplaceUnansweredLoad), Mathf.Max(0f, _loadStartedAt + ANSWER_LIMIT - UnityEngine.Time.time));
-      // Until then the load that follows the stop is still to come, and takes
-      // this URL.
-      else if (UnityEngine.Time.time >= _settledAt) BeginLoad();
+      _refused = false;
+      _waiting = true;
+      float wait = _loadStartedAt + Controller.SAFETY_RETRY_INTERVAL - UnityEngine.Time.time;
+      // No player can play an embed code, so VRChat is not asked (#361).
+      if (wait <= 0f || UrlUtils.IsVimeoEmbedCode(url.Get())) BeginLoad();
+      else SendCustomEventDelayedSeconds(nameof(_BeginWaitingLoad), wait);
+    }
+
+    // An event left from an earlier wait finds none, or the time of this one
+    // still ahead.
+    public void _BeginWaitingLoad()
+    {
+      if (!_waiting || UnityEngine.Time.time < _loadStartedAt + Controller.SAFETY_RETRY_INTERVAL - Controller.DELAYED_EVENT_MARGIN) return;
+      BeginLoad();
     }
 
     private void BeginLoad()
     {
+      _waiting = false;
       if (Utilities.IsValid(_listener)) _listener.BeforeVideoLoad();
-      _loadInFlight = true;
-      _inFlightUrl = _loadedUrl.Get();
-      _loadStartedAt = UnityEngine.Time.time;
-      // No player can play an embed code, so VRChat is not asked (#361).
-      if (UrlUtils.IsVimeoEmbedCode(_inFlightUrl))
+      if (UrlUtils.IsVimeoEmbedCode(_loadedUrl.Get()))
       {
         Refuse(VideoError.InvalidURL);
         return;
       }
+      _loadStartedAt = UnityEngine.Time.time;
       _asking = true;
       _baseVideoPlayer.LoadURL(_loadedUrl);
       _asking = false;
@@ -268,44 +270,18 @@ namespace Yamadev.YamaStream
 
     private void Refuse(VideoError videoError)
     {
+      _refused = true;
       _refusal = (int)videoError;
       SendCustomEventDelayedFrames(nameof(_ReportRefusal), 1);
     }
 
-    // The load is still in flight: nothing else answers it, and no other
-    // begins before it is answered.
-    public void _ReportRefusal() => OnVideoError((VideoError)_refusal);
-
-    // Takes the answer to the load in flight, and says whether it is for a URL
-    // no longer wanted. The one wanted then loads, 5.1 s after that one did.
-    private bool IsAnswerForAnother()
+    // Only if that load is still the one wanted: it may have been stopped, or
+    // another asked for, in the frame it waited.
+    public void _ReportRefusal()
     {
-      // Left over from a load given up, while the one wanted has yet to begin.
-      if (!_loadInFlight) return _loading;
-      _loadInFlight = false;
-      if (!_loading || _inFlightUrl == _loadedUrl.Get()) return false;
-      _baseVideoPlayer.Stop();
-      float wait = _loadStartedAt + Controller.SAFETY_RETRY_INTERVAL - UnityEngine.Time.time;
-      SendCustomEventDelayedSeconds(nameof(_LoadReplacement), Mathf.Max(0f, wait));
-      return true;
-    }
-
-    public void _LoadReplacement()
-    {
-      if (!_loading || _loadInFlight) return;
-      BeginLoad();
-    }
-
-    // Asked for by a track, or a ReSync (#232), that came while a load was in
-    // flight, so one that is never answered does not hold them up for good. An
-    // event left from an earlier load finds the time of this one still ahead.
-    public void _ReplaceUnansweredLoad()
-    {
-      if (!_loading || !_loadInFlight || UnityEngine.Time.time < _loadStartedAt + ANSWER_LIMIT - Controller.DELAYED_EVENT_MARGIN) return;
-      _loadInFlight = false;
-      _baseVideoPlayer.Stop();
-      _settledAt = UnityEngine.Time.time + SETTLE_TIME;
-      SendCustomEventDelayedSeconds(nameof(_LoadReplacement), SETTLE_TIME);
+      if (!_refused) return;
+      _refused = false;
+      OnVideoError((VideoError)_refusal);
     }
 
     public override void Play()
@@ -331,9 +307,9 @@ namespace Yamadev.YamaStream
         return;
       }
 
-      // Not while a load is in flight: once its video is opening, a stop
-      // would end it without an answer. It is stopped when it answers.
-      if (!_loadInFlight) _baseVideoPlayer.Stop();
+      _baseVideoPlayer.Stop();
+      _waiting = false;
+      _refused = false;
       _loadedUrl = VRCUrl.Empty;
       _loading = false;
       _stopped = true;
@@ -377,13 +353,15 @@ namespace Yamadev.YamaStream
     #region VRChat Video Events
     public override void OnVideoReady()
     {
-      if (IsAnswerForAnother()) return;
-      _loading = false;
-      if (_stopped)
+      // A URL that was still resolving as its track was stopped, or replaced
+      // by one that has yet to load.
+      if (_stopped || _waiting)
       {
         _baseVideoPlayer.Stop();
         return;
       }
+      _loading = false;
+      _hasStarted = false;
 
       // A video just ready tells its texture even when it is the one told
       // before (a player reuses its texture): since then, an error stopped
@@ -413,7 +391,9 @@ namespace Yamadev.YamaStream
         Refuse(videoError);
         return;
       }
-      if (IsAnswerForAnother() || _stopped) return;
+      if (_stopped || _waiting) return;
+      // The video of the track chosen before may be playing by now.
+      if (IsPlaying) _baseVideoPlayer.Stop();
       _loading = false;
       _stopped = true;
       _isError = true;

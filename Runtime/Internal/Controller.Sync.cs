@@ -44,6 +44,10 @@ namespace Yamadev.YamaStream
     // A load can finish before or after the owner's state arrives. Both
     // paths use this decision, as does a new owner already ready to start.
     private bool _startRequested;
+    // How long the video is that this player, as the owner, started everyone
+    // by, or -1 once another load has begun.
+    private float _startedLength = -1f;
+    private const float LENGTH_MARGIN = 0.5f;
     // This player's video ended while someone else was the owner, whose own
     // still played. Whoever becomes the owner then has no end to come.
     private bool _videoEnded;
