@@ -197,13 +197,15 @@ LoadTrackLocal(track, isReload)
 #### BaseVideoPlayerHandler (動画再生)
 
 ```csharp
-// BaseVideoPlayerHandler.cs:252-266
+// BaseVideoPlayerHandler.cs
 LoadUrl(url)
     │
     ├── UseFallbackHandler の場合:
     │   └── _fallbackHandler.LoadUrl(url)   フォールバックに委譲
     │
     ├── _baseVideoPlayer.LoadURL(url)       VRChat SDK API呼び出し
+    │                                       この動画プレイヤーの前の LoadURL から 5.1 秒たっていなければ、
+    │                                       たつまで待ってから呼ぶ（待つあいだに届く前の曲の結果は使わない）
     ├── _loadedUrl = url
     ├── _stopped = false
     ├── _loading = true
@@ -257,10 +259,10 @@ Controller が `LoadUrl()` を使う場合、`OnImageLoadSuccess` では `AfterV
 ### Phase 5: 動画準備完了 (OnVideoReady → AfterVideoReady)
 
 ```
-BaseVideoPlayerHandler.OnVideoReady()        (BaseVideoPlayerHandler.cs:349-359)
+BaseVideoPlayerHandler.OnVideoReady()        (BaseVideoPlayerHandler.cs)
     │
+    ├── _stopped か、次の読み込みを待っている場合 → _baseVideoPlayer.Stop(), return
     ├── _loading = false
-    ├── _stopped の場合 → _baseVideoPlayer.Stop(), return
     └── _listener.AfterVideoReady()
             │
             ▼
@@ -689,6 +691,7 @@ public enum PlayerState
     Idle,      // 停止中 (何も再生していない)
     Playing,   // 再生中
     Paused,    // 一時停止中
+    Starting,  // 開始待ち (オーナーが再生を始めるまで、準備して待つ)
 }
 ```
 
@@ -731,7 +734,7 @@ Idle ──────────────→ [Loading] ──────�
 
 YamaPlayer には **2つの独立したリスナー配列** が存在する。これらは別々のクラスに属し、別々の用途を持つ。
 
-### 1. Controller._listeners[] — After系イベント (Controller.cs:35)
+### 1. Controller._listeners[] — After系イベント (Controller.cs)
 
 `YamaPlayerListener[]` 型。Controller が管理し、再生状態変化を通知する。
 

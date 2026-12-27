@@ -157,6 +157,13 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       if (!Utilities.IsValid(_controller)) return;
       _ended = false;
       FollowTrack();
+      // The owner's own video sent everyone back to waiting for the start, and
+      // has been asked to play.
+      if (_controller.IsStarting && (_running || _pausedAt >= 0f))
+      {
+        StopTimeline();
+        _startDue = true;
+      }
       if (_controller.SyncedState == PlayerState.Paused) PauseTimeline(_controller.SharedVideoTime);
       else _pausedAt = -1f;
     }

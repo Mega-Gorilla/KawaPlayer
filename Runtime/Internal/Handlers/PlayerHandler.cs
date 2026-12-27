@@ -47,6 +47,9 @@ namespace Yamadev.YamaStream
 
     // Whether the video loaded has started before. AVPro tells of it once.
     public virtual bool HasStarted { get; }
+    // The video just ready took the place of one that got ready before it,
+    // both for the last load: the track chosen before had yet to be ready then.
+    public virtual bool TookPlace => false;
 
     public virtual bool IsStopped { get; }
 

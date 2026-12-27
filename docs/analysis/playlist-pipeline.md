@@ -288,13 +288,13 @@ Controller.PlayTrack(Playlist playlist, int index)
 ### 2. キューからの再生
 
 ```
-Controller.PlayTrackFromQueue()              (Controller.Playlist.cs:78-82)
+Controller.PlayTrackFromQueue()              (Controller.Playlist.cs)
     │
     ├── _queue.TrackCount == 0 → return
     │
     └── PlayQueueTrack(シャッフルなら無作為、でなければ 0)
 
-Controller.PlayQueueTrack(int index)          (Controller.Playlist.cs:86-94、#354)
+Controller.PlayQueueTrack(int index)          (Controller.Playlist.cs、#354)
     │                                        キューの行を押したときは UIController.PressPlaylistTrack() からその行の番号で
     ├── ChooseTrack(曲)                      停止の知らせの途中なら、知らせ終わるまで待つ
     │
@@ -327,7 +327,7 @@ Controller.PlayTrackFromHistory(int index)   (Controller.Playlist.cs:88-94)
     │
     ▼
 UIController.AddUrlToQueueEventInternal(playerType, url)
-                                            (UIController.cs:342-352)
+                                            (UIController.cs)
     │
     ├── InvokeBeforeEvent("BeforeUserAddTrackToQueue")
     │   └── 権限チェック等
@@ -418,8 +418,12 @@ QueueList.RemoveTrack(index)                 (QueueList.cs:64-84)
 ```
 OnVideoEnd() → AfterVideoEnded()
     │
-    ├── オーナーでない → _videoEnded に覚えておく (先にオーナーになったら、
-    │                     そこで FinishTrack() を呼ぶ)
+    ├── 全員の開始を待つあいだ (IsStarting) → return
+    │
+    ├── オーナーでない → _videoEnded に覚えておく (そのあとオーナーになったら、
+    │                     そこで FinishTrack() を呼ぶ。共有の状態が Playing で
+    │                     ないときと、終わった生配信を録画として読み込んだとき
+    │                     (RecordingEnded) は、呼ばない)
     │
     └── オーナー、ローカルモード → FinishTrack()
 
@@ -427,19 +431,22 @@ FinishTrack()                                (Controller.Events.cs)
     │
     ├── _forwardInterval >= 0:
     │   ├── _autoForward = true
-    │   └── SendCustomEventDelayedSeconds("AutoForward", _forwardInterval)
+    │   └── WaitForAutoForward()
+    │       ├── _autoForwardAt = 進める時刻
+    │       └── SendCustomEventDelayedSeconds("AutoForward", _forwardInterval)
     │
     ├── _forwardInterval < 0:
     │   └── SetPlaylistPlace(-1, -1) (自動進行無効)
     │
     └── ActiveHandler.Stop() → 停止の知らせ (EndTrack)
 
-AutoForward()                                (Controller.Playlist.cs:151-155)
+AutoForward()                                (Controller.Playlist.cs)
     │
     ├── _autoForward == false → return (キャンセル済み)
     ├── オーナーでない → return (待つあいだに替わった。新しいオーナーが
     │                          OnOwnershipTransferred から予約し直す)
-    ├── _autoForward = false
+    ├── _autoForwardAt より 0.05 秒を超えて早い → return (前の待ち時間の予約が残っていたもの)
+    ├── _autoForward = false → Share()
     └── Forward()
 ```
 
@@ -566,7 +573,7 @@ public override void AfterOwnerChanged()
 }
 ```
 
-Controller のオーナーシップが移転すると、`OnOwnershipTransferred` → 次のフレームの `AfterOwnerChanged` イベントを通じて QueueList / HistoryList も追随してオーナーシップを取得する。設計意図として Controller, QueueList, HistoryList は同一オーナーになるよう同期されるが、これは不変条件ではなくイベント駆動の追随取得である (`Controller.Events.cs:247-255`)。
+Controller のオーナーシップが移転すると、`OnOwnershipTransferred` → 次のフレームの `AfterOwnerChanged` イベントを通じて QueueList / HistoryList も追随してオーナーシップを取得する。設計意図として Controller, QueueList, HistoryList は同一オーナーになるよう同期されるが、これは不変条件ではなくイベント駆動の追随取得である (`Controller.Events.cs`)。
 
 読み込んだプレイリストの枠 (`DynamicPlaylist`) は追随しない。書き換える人がその枠のオーナーにだけなり、Controller のオーナーは替わらない (#391)。
 
@@ -695,6 +702,6 @@ AutoPlayMode:
                    ビルド時に AutoPlayBuildProcess が、ワールドに入る Playlist の中の
                    番号に直す（無効・曲なしで入らなければ -1、ログに警告。issue #209）
 
-トリガー条件: Master or ローカルプレイヤー
+トリガー条件: 再生のオーナー or ローカルモード (OwnsPlayback)。遅延のあとにも、もう一度確かめる
 遅延: 設定可能な delay 後に PlayDefaultTrack() 実行
 ```

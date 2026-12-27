@@ -83,7 +83,7 @@ namespace Yamadev.YamaStream
       switch (SyncedState)
       {
         case PlayerState.Starting:
-          if (!Networking.IsOwner(gameObject))
+          if (!SharesPlayback)
           {
             // It started here before someone still loading, who had not heard
             // of that, became the owner: the start is theirs to give now.
