@@ -533,7 +533,7 @@ namespace Yamadev.YamaStream
     private void MarkLoadStarted()
     {
       _startRequested = false;
-      _startedLength = -1f;
+      _mayStartAgain = false;
       _lastLoadTime = Time.time;
       _retryAt = 0f;
     }
@@ -902,6 +902,7 @@ namespace Yamadev.YamaStream
       {
         SetUseFallback(false);
         _errorRetryCount = 0;
+        _readyLength = -1f;
       }
       _reloading = false;
       _receiving = false;

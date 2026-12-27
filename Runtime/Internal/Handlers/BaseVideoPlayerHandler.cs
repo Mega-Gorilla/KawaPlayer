@@ -38,6 +38,13 @@ namespace Yamadev.YamaStream
     // and that of this one takes its place as it gets ready (#391).
     private bool _waiting;
     private float _loadStartedAt = -Controller.SAFETY_RETRY_INTERVAL;
+    // How many loads VRChat has yet to answer, and whether the last one began
+    // for another URL while an earlier one was among them. Some are never
+    // answered, so the count alone does not tell: a URL loaded twice, as by a
+    // ReSync, may then give two videos of its own.
+    private int _unanswered;
+    private string _askedUrl = string.Empty;
+    private bool _urlChanged;
     // VRChat turns some loads away within the call that asks for them
     // (RateLimited). That error is told a frame later, as every other answer
     // comes, once those who asked have heard that the load began (#361).
@@ -123,6 +130,8 @@ namespace Yamadev.YamaStream
     public override bool IsStopped => _stopped;
 
     public override bool HasStarted => _hasStarted;
+
+    public override bool MayBeReplaced => _urlChanged && _unanswered > 0;
 
     public override bool IsError => _isError;
 
@@ -263,6 +272,9 @@ namespace Yamadev.YamaStream
         return;
       }
       _loadStartedAt = UnityEngine.Time.time;
+      _urlChanged = _unanswered > 0 && _loadedUrl.Get() != _askedUrl;
+      _askedUrl = _loadedUrl.Get();
+      _unanswered++;
       _asking = true;
       _baseVideoPlayer.LoadURL(_loadedUrl);
       _asking = false;
@@ -281,7 +293,23 @@ namespace Yamadev.YamaStream
     {
       if (!_refused) return;
       _refused = false;
-      OnVideoError((VideoError)_refusal);
+      Fail((VideoError)_refusal);
+    }
+
+    private void Fail(VideoError videoError)
+    {
+      if (_stopped || _waiting) return;
+      // The video of the track chosen before may be playing by now.
+      if (IsPlaying) _baseVideoPlayer.Stop();
+      _loading = false;
+      _stopped = true;
+      _isError = true;
+      if (Utilities.IsValid(_listener)) _listener.AfterVideoErrorOccurred(videoError);
+    }
+
+    private void CountAnswer()
+    {
+      if (_unanswered > 0) _unanswered--;
     }
 
     public override void Play()
@@ -353,6 +381,7 @@ namespace Yamadev.YamaStream
     #region VRChat Video Events
     public override void OnVideoReady()
     {
+      CountAnswer();
       // A URL that was still resolving as its track was stopped, or replaced
       // by one that has yet to load.
       if (_stopped || _waiting)
@@ -386,18 +415,9 @@ namespace Yamadev.YamaStream
 
     public override void OnVideoError(VideoError videoError)
     {
-      if (_asking)
-      {
-        Refuse(videoError);
-        return;
-      }
-      if (_stopped || _waiting) return;
-      // The video of the track chosen before may be playing by now.
-      if (IsPlaying) _baseVideoPlayer.Stop();
-      _loading = false;
-      _stopped = true;
-      _isError = true;
-      if (Utilities.IsValid(_listener)) _listener.AfterVideoErrorOccurred(videoError);
+      CountAnswer();
+      if (_asking) Refuse(videoError);
+      else Fail(videoError);
     }
 
     public override void OnVideoLoop()

@@ -134,7 +134,18 @@ namespace Yamadev.YamaStream
       // played until now (BaseVideoPlayerHandler): what it left is over.
       _startRequested = false;
       _videoEnded = false;
-      if (SharesPlayback && _startedLength >= 0f && Mathf.Abs(_startedLength - Duration) > LENGTH_MARGIN) StartAgain();
+      bool replaced = _readyLength >= 0f && Mathf.Abs(_readyLength - Duration) > LENGTH_MARGIN;
+      _readyLength = Duration;
+      if (replaced)
+      {
+        if (_mayStartAgain && SharesPlayback) StartAgain();
+        // The section repeated was one of the video before.
+        if (_repeat != 0 && OwnsPlayback)
+        {
+          SyncedRepeat = 0;
+          Share();
+        }
+      }
       ApplySyncedState();
       CheckRepeat();
 
@@ -164,11 +175,11 @@ namespace Yamadev.YamaStream
 
     // Everyone was started by the video of the track chosen before, which came
     // first. The track's own begins for everyone from its beginning, as in
-    // VizVid. One that gets ready twice, as after a ReSync while it loaded, has
-    // the same length and is only placed.
+    // VizVid. The same URL loaded twice, as by a ReSync while it loaded, is only
+    // placed, also when a live stream has become a recording meanwhile.
     private void StartAgain()
     {
-      _startedLength = -1f;
+      _mayStartAgain = false;
       if (SyncedState == PlayerState.Paused)
       {
         _syncedLive = HasNoLength;
@@ -200,7 +211,7 @@ namespace Yamadev.YamaStream
         _startRequested = false;
         _syncedState = (byte)PlayerState.Playing;
         _syncedLive = HasNoLength;
-        _startedLength = Duration;
+        _mayStartAgain = ActiveHandler.MayBeReplaced;
         ShareVideoTime(_syncedLive ? 0f : time);
         RequestSerialization();
         // Everyone starts at the same place, and only then does the owner's
