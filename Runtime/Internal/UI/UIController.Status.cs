@@ -135,6 +135,15 @@ namespace Yamadev.YamaStream.UI
       int attempt = _controller.GetErrorAttempt(0);
       bool retried = attempt > 0;
       string text;
+
+      // Trying again would not help, so nothing is said of it (issue #401).
+      string reason = videoError == VideoError.PlayerError ? _controller.UnplayableReason : string.Empty;
+      if (!string.IsNullOrEmpty(reason))
+      {
+        ShowStatus(AddLine(GetTranslation("error.youtubeUnplayable"), GetTranslation(reason)), false, IconError, true);
+        return;
+      }
+
       if (!string.IsNullOrEmpty(_siteMessage)) text = _siteMessage;
       else
       {

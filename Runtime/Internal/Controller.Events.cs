@@ -84,6 +84,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoReady()
     {
       EndRetries();
+      MarkYouTubePagePlayable();
       ClearReloadReason();
       _lastCheckedVideoTime = -1f;
       _playingOnReady = true;
@@ -219,6 +220,16 @@ namespace Yamadev.YamaStream
           EndRetries();
           _reloading = false;
           return;
+        case VideoError.PlayerError:
+          if (!string.IsNullOrEmpty(UnplayableReason))
+          {
+            PrintError($"YouTube's page says the video cannot be played ({UnplayableReason}) - no retry will be attempted");
+            EndRetries();
+            _reloading = false;
+            return;
+          }
+          ReadYouTubePage();
+          break;
       }
 
       if (_errorRetryCount < _maxErrorRetry)
@@ -300,20 +311,10 @@ namespace Yamadev.YamaStream
         return;
       }
 
-      // The error then stays, as after the last retry, on the player that
-      // failed, and its details say no other try came.
       if (!ActiveHandler.IsValidTrack(Track))
       {
         PrintError($"Retry cancelled: {ActiveHandler.Type.GetString()} cannot load the track.");
-        EndRetries();
-        _reloading = false;
-        _errorStays = true;
-        if (_errorCount > 0)
-        {
-          _errorNextPlayers[ErrorSlot(0)] = -1;
-          SetUseFallback(Handler.Type != GetErrorPlayer(0));
-        }
-        SendCustomVideoEvent(RetryChangedEvent);
+        KeepError();
         return;
       }
 
@@ -328,6 +329,21 @@ namespace Yamadev.YamaStream
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoRetry();
       }
+    }
+
+    // The retry waiting is given up. The error then stays, as after the last
+    // retry, on the player that failed, and its details say no other try came.
+    private void KeepError()
+    {
+      EndRetries();
+      _reloading = false;
+      _errorStays = true;
+      if (_errorCount > 0)
+      {
+        _errorNextPlayers[ErrorSlot(0)] = -1;
+        SetUseFallback(Handler.Type != GetErrorPlayer(0));
+      }
+      SendCustomVideoEvent(RetryChangedEvent);
     }
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
