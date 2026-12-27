@@ -421,8 +421,9 @@ OnVideoEnd() → AfterVideoEnded()
     ├── 全員の開始を待つあいだ (IsStarting) → return
     │
     ├── オーナーでない → _videoEnded に覚えておく (そのあとオーナーになったら、
-    │                     そこで FinishTrack() を呼ぶ。終わった生配信を録画として
-    │                     読み込んだときだけは、呼ばない: RecordingEnded)
+    │                     そこで FinishTrack() を呼ぶ。共有の状態が Playing で
+    │                     ないときと、終わった生配信を録画として読み込んだとき
+    │                     (RecordingEnded) は、呼ばない)
     │
     └── オーナー、ローカルモード → FinishTrack()
 
@@ -444,7 +445,7 @@ AutoForward()                                (Controller.Playlist.cs)
     ├── _autoForward == false → return (キャンセル済み)
     ├── オーナーでない → return (待つあいだに替わった。新しいオーナーが
     │                          OnOwnershipTransferred から予約し直す)
-    ├── _autoForwardAt より前 → return (前の待ち時間の予約が残っていたもの)
+    ├── _autoForwardAt より 0.05 秒を超えて早い → return (前の待ち時間の予約が残っていたもの)
     ├── _autoForward = false → Share()
     └── Forward()
 ```
@@ -701,6 +702,6 @@ AutoPlayMode:
                    ビルド時に AutoPlayBuildProcess が、ワールドに入る Playlist の中の
                    番号に直す（無効・曲なしで入らなければ -1、ログに警告。issue #209）
 
-トリガー条件: Master or ローカルプレイヤー
+トリガー条件: 再生のオーナー or ローカルモード (OwnsPlayback)。遅延のあとにも、もう一度確かめる
 遅延: 設定可能な delay 後に PlayDefaultTrack() 実行
 ```
