@@ -1736,7 +1736,8 @@ namespace Yamadev.YamaStream.UI
     {
       // Nothing else may tell of it: a video that has yet to play here tells of
       // no play or pause, as the wait for the start ends or comes back.
-      if (WaitsForStart != _waitingForStart) RequestUpdateUI();
+      // Nor does a live stream that gives way to a recording in a pause.
+      if (WaitsForStart != _waitingForStart || _controller.IsLive != _playbackLive) RequestUpdateUI();
       UpdateTrackView();
       UpdateControlsView();
     }

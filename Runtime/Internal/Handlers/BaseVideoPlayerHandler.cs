@@ -38,13 +38,17 @@ namespace Yamadev.YamaStream
     // and that of this one takes its place as it gets ready (#391).
     private bool _waiting;
     private float _loadStartedAt = -Controller.SAFETY_RETRY_INTERVAL;
-    // How many loads VRChat has yet to answer, and whether the last one began
-    // for another URL while an earlier one was among them. Some are never
-    // answered, so the count alone does not tell: a URL loaded twice, as by a
-    // ReSync, may then give two videos of its own.
+    // How many loads VRChat has yet to answer, and whether one for another URL
+    // was among them as this URL was first asked for. Some are never answered,
+    // so the count alone does not tell. Loading the same URL again, as by a
+    // ReSync, keeps that until a video has got ready for it: from then on,
+    // two that get ready may both be its own.
     private int _unanswered;
     private string _askedUrl = string.Empty;
     private bool _urlChanged;
+    private bool _askedAgain;
+    private bool _readySinceAsked;
+    private float _readyLength;
     private bool _tookPlace;
     // VRChat turns some loads away within the call that asks for them
     // (RateLimited). That error is told a frame later, as every other answer
@@ -273,7 +277,13 @@ namespace Yamadev.YamaStream
         return;
       }
       _loadStartedAt = UnityEngine.Time.time;
-      _urlChanged = _unanswered > 0 && _loadedUrl.Get() != _askedUrl;
+      _askedAgain = _loadedUrl.Get() == _askedUrl;
+      if (!_askedAgain)
+      {
+        _urlChanged = _unanswered > 0;
+        _readySinceAsked = false;
+      }
+      else if (_readySinceAsked) _urlChanged = false;
       _askedUrl = _loadedUrl.Get();
       _unanswered++;
       _asking = true;
@@ -394,7 +404,11 @@ namespace Yamadev.YamaStream
         _baseVideoPlayer.Stop();
         return;
       }
-      _tookPlace = answers && !_loading && _urlChanged;
+      // Asked for twice, one just as long as the last is the same video again.
+      float length = Duration;
+      _tookPlace = answers && !_loading && _urlChanged && !(_askedAgain && length == _readyLength);
+      _readyLength = length;
+      _readySinceAsked = true;
       _loading = false;
       _hasStarted = false;
 
