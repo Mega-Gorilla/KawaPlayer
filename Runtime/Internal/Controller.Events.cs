@@ -122,6 +122,7 @@ namespace Yamadev.YamaStream
       _videoEnded = false;
       _resumeDue = false;
       _beforeBeginning = false;
+      _placeAt = 0f;
     }
 
     public override void AfterVideoReady()
@@ -130,6 +131,7 @@ namespace Yamadev.YamaStream
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
       _lastCheckedVideoTime = -1f;
+      _readyAt = Time.time;
       // The video of the track chosen before may have got ready first and
       // played until now (BaseVideoPlayerHandler): what it left is over.
       _startRequested = false;
@@ -145,7 +147,10 @@ namespace Yamadev.YamaStream
 
       // A late joiner or reload follows the established clock exactly.
       // Never publish zero over a running track on takeover (#234).
-      EnsureVideoTime(true);
+      // The owner's video gives way at about the same time as one here, and a
+      // new shared time is then on its way.
+      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceLater();
+      else EnsureVideoTime(true);
       // It was stopped meanwhile, or a listener told that it plays chose
       // another track.
       if (Stopped || IsLoading) return;
@@ -221,7 +226,7 @@ namespace Yamadev.YamaStream
       if (SyncedState == PlayerState.Paused && IsPlaying)
       {
         ApplySyncedState();
-        EnsureVideoTime(true);
+        FollowSharedTime();
         return;
       }
 
@@ -258,6 +263,14 @@ namespace Yamadev.YamaStream
     public override void AfterVideoEnded()
     {
       if (IsStarting) return;
+      // The track goes on with the video that is still to come, if one is.
+      _endUntold = ActiveHandler.MayGiveWay;
+      if (_endUntold)
+      {
+        _videoEnded = true;
+        SendCustomEventDelayedSeconds(nameof(_TellUntoldEnd), SYNC_INTERVAL);
+        return;
+      }
       _noticesUnderWay++;
       if (OwnsPlayback) FinishTrack();
       else _videoEnded = true;
@@ -271,6 +284,18 @@ namespace Yamadev.YamaStream
       }
       PrintLog($"{_handler.Type.GetString()}: Video end.");
       EndNotice();
+    }
+
+    // Asked once a second. Paused meanwhile, it is told with the next play.
+    public void _TellUntoldEnd()
+    {
+      if (_videoEnded && _endUntold && !IsLoading && SyncedState != PlayerState.Paused) AfterVideoEnded();
+    }
+
+    private void FinishEndedTrack()
+    {
+      if (_endUntold) AfterVideoEnded();
+      else FinishTrack();
     }
 
     // The track is over for everyone once the owner's video has ended.
@@ -291,6 +316,8 @@ namespace Yamadev.YamaStream
     public override void AfterVideoErrorOccurred(VideoError videoError)
     {
       _startRequested = false;
+      // The video still to come failed, and the track with it.
+      if (_endUntold) _videoEnded = false;
       RecordError(videoError);
 
       HandleErrorRetry(videoError);
@@ -415,7 +442,7 @@ namespace Yamadev.YamaStream
     // first, or a start that all wait for.
     private void TakeOverPlayback()
     {
-      if (_videoEnded && !RecordingEnded && SyncedState == PlayerState.Playing) FinishTrack();
+      if (_videoEnded && !RecordingEnded && SyncedState == PlayerState.Playing) FinishEndedTrack();
       // What was sent as the ownership moved may not have reached everyone. A
       // video whose start this player had not heard of may play already for
       // them: they wait for it now, however long its load takes here.
