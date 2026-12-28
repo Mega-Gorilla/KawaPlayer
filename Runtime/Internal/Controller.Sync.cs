@@ -131,8 +131,7 @@ namespace Yamadev.YamaStream
     // The start may come out a little before itself, once a delay was taken
     // off and put on again: that is not the end of the round before.
     private const float SECTION_ROUNDING = 0.005f;
-    // How far from the shared place this player's video was last put: by its
-    // delay and the rounds made, or by the place chosen here in a pause.
+    // How far from the shared place this player's video was last put (MoveVideo).
     private float _ownOffset;
 
     // The same on every player, also on one whose own video has failed and
@@ -172,13 +171,16 @@ namespace Yamadev.YamaStream
 
     // Turned on, off or changed, by whoever it was, the section can put this
     // player's video, which has a delay of its own, elsewhere. One at its end
-    // waited there for a round that may not come now. Before TellRepeat.
+    // waited there for a round that may not come now, and a place chosen in a
+    // pause does not hold in a section. Before TellRepeat.
     private void FollowSection()
     {
       if (HasSharedVideoTime)
       {
-        if (RepeatUtils.IsOn(_toldRepeat) && _repeat != _toldRepeat && ActiveHandler.AtEnd) PlaceVideo(0f);
+        if (_repeat != _toldRepeat && (_placeChosen >= 0f || RepeatUtils.IsOn(_toldRepeat) && ActiveHandler.AtEnd)) PlaceVideo(0f);
         else if (BelongsElsewhere) FollowSharedTime();
+        else return;
+        _roundMadeAt = Time.time;
       }
       // While it plays, _CheckRepeat does.
       else if (_isLocal && SyncedState == PlayerState.Paused && RepeatsSection && !IsInSection(VideoTime)) SeekLocal(SectionStart);

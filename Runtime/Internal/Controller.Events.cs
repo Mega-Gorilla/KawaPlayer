@@ -154,6 +154,7 @@ namespace Yamadev.YamaStream
       // The owner's video gives way at about the same time as one here, and a
       // new shared time is then on its way.
       if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceVideo(Time.time + PLACE_WAIT);
+      else if (_isLocal) FollowSection();
       else PlaceVideo(0f);
       // It was stopped meanwhile, or a listener told that it plays chose
       // another track.
@@ -254,7 +255,7 @@ namespace Yamadev.YamaStream
       // A section that repeats up to the video's end goes back to its own
       // start with its next round (_CheckRepeat). Nor is one told late, from
       // before the last round, where the video is now.
-      if (RepeatsSection || TimeLeftAfterRound > 0f) return;
+      if (RepeatsSection || NoticeIsLate) return;
       if (SharesPlayback && !IsLive)
       {
         ShareVideoTime(0f);

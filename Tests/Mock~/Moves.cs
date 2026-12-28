@@ -51,6 +51,7 @@ public partial class Case
     ["section-paused"] = x => x.SectionPaused(),
     ["section-late-loop"] = x => x.SectionLateLoop(),
     ["section-put"] = x => x.SectionPut(),
+    ["section-edge"] = x => x.SectionEdge(),
     ["section-taken"] = x => x.SectionTaken(),
     ["section-picked"] = x => x.SectionPicked(),
     ["section-local"] = x => x.SectionLocal(),

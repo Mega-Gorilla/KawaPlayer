@@ -718,10 +718,10 @@ namespace Yamadev.YamaStream
         if (placed) PlaceVideo(0f);
       }
       else if (placed) FollowSection();
-      // Whoever heard of that move chose another track, or another section.
-      if (_repeat != section) return;
+      // Whoever heard of that move may have chosen another track or section,
+      // which all are told of by now.
+      if (_repeat == _toldRepeat) return;
       TellRepeat();
-      if (_repeat != section) return;
       Share();
       // One that is still at its end, without a shared place or with a delay
       // that puts it there, is at the track's now.
@@ -801,6 +801,8 @@ namespace Yamadev.YamaStream
       {
         // Chosen on this player's screen, whose delay the others do not have.
         ShareVideoTime(InSection(time - _localDelay));
+        // Among its last milliseconds, the next round may have begun by now.
+        if (RepeatsSection) time = OwnVideoPlace();
         RememberPlace(time);
         _beforeBeginning = false;
         RequestSerialization();

@@ -433,10 +433,10 @@ OwnVideoPlace():                      // 自分の動画がいるべき位置
 
 EnsureVideoTime(force):               // ライブ配信 (IsLive) では何もしない
     place = OwnVideoPlace()
-    elsewhere = 共有の位置からのずらし方が、前に動かしたときと違う     // 区間リピートの周など
+    roundDue = 区間リピート中で、共有の位置からのずらし方が、前に動かした先と違う   // 次の周
     leavesBeginning = 前は place < 0 (_beforeBeginning) で、今は place >= 0
     targetTime = Clamp(place, 0, Duration)
-    if force または leavesBeginning または elsewhere または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
+    if force または leavesBeginning または roundDue または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
         SeekLocal(targetTime)            // Unity Video Player が最後のコマを流しているときは、
                                          // 保留する (HoldMove)
 ```
@@ -509,8 +509,8 @@ OnVideoEnd()
 Controller.AfterVideoEnded()                 (Controller.Placement.cs)
     │
     ├── 位置を合わせるのを待っているとき (PlaceBooked) と、
-    │   区間リピートで戻す前の終わりの知らせ (TimeLeftAfterRound):
-    │   └── 知らせずに (EndNews.Held)、1 秒待ってから合わせる。そこも終わりなら、
+    │   区間リピートで戻す前の終わりの知らせ (NoticeIsLate):
+    │   └── 知らせずに (EndNews.Held)、1 秒 (後のほうは 0.25 秒) 待ってから合わせる。そこも終わりなら、
     │       SettleEnd() が続きを決める → return
     │
     ├── 別の URL の答えが残っているとき (MayGiveWay):
