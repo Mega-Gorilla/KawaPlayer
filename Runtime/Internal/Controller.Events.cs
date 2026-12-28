@@ -127,7 +127,6 @@ namespace Yamadev.YamaStream
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
       _lastCheckedVideoTime = -1f;
-      _readyAt = Time.time;
       // The video of the track chosen before may have got ready first and
       // played until now (BaseVideoPlayerHandler): what it left is over.
       _startRequested = false;

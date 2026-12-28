@@ -23,7 +23,7 @@ public class Rules
   void Check(Client c, Controller k)
   {
     float at = (float)k.Get("_placeAt"), settle = (float)k.Get("_settleAt");
-    bool held = (bool)k.Get("_moveHeld"), ended = AtEnd(k), booked = at > 0 && !(bool)k.Get("_placeHeld");
+    bool held = (bool)k.Get("_moveHeld"), ended = k.Handler.AtEnd, booked = at > 0 && !(bool)k.Get("_placeHeld");
     var now = (EndNews)k.Get("_endNews");
     int playback = (int)k.Get("_playbackNotice");
     last.TryGetValue(c.id, out var before);
@@ -45,6 +45,4 @@ public class Rules
       if (broken) w.errors.Add($"RULE {rule}: {what} (c{c.id}, {w.now - 100:0.00})");
     }
   }
-
-  static bool AtEnd(Controller k) => (bool)k.Get("_videoEnded");
 }

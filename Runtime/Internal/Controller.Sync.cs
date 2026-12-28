@@ -93,7 +93,7 @@ namespace Yamadev.YamaStream
           break;
         case PlayerState.Playing:
           // One that ended here stays there until it is moved from its end.
-          if (!IsPlaying && !_videoEnded) ActiveHandler.Play();
+          if (!IsPlaying && !ActiveHandler.AtEnd) ActiveHandler.Play();
           break;
         case PlayerState.Paused:
           if (!Paused) ActiveHandler.Pause();

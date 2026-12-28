@@ -324,6 +324,44 @@ public partial class Case
         Add(g + "paused: not at the last place chosen", Math.Abs(P(x) - to) > .02, $"seed {seed} c{x.c.id} {P(x):0.00} want {to:0.00}");
   }
 
+  // AVPro failed and Unity Video Player shows the track for some of them: its ways go with the player in use.
+  void Fallback()
+  {
+    Begin(avpro: true, play: false, fwd: 60);
+    foreach (var x in r.cl)
+    {
+      int fails = x == a ? 1 : rnd.Next(2);
+      x.c.Fails = _ => fails-- > 0;
+    }
+
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(14);
+    BaseVRCVideoPlayer Shown(Cl x) => x.vp.FirstOrDefault(v => v.IsPlaying);
+    if (Shown(a) != a.vp[1] || Shown(b) == null) { Not(); return; }
+    var on = Shown(b);
+    string g = on == b.vp[1] ? "both on Unity, " : "the other on AVPro, ";
+    if (rnd.Next(2) == 0)
+    {
+      Op(a, "seek 49.3", () => a.k.SetTime(49.3f));
+      if (!Until(() => a.vp[1].At >= 49.92 && a.vp[1].At < 49.97, 2)) { Not(); return; }
+      Op(a, "seek 49.95", () => a.k.SetTime(49.95f));
+      Add(g + "the move is not held", !(bool)a.k.Get("_moveHeld"), $"seed {seed}");
+      Go(2);
+      Add(g + "not over once", Cur() != "" && Cur() != "p0" || a.k.IsPlaying || ends[0] != 1 || ends[1] != 1, $"seed {seed} {ends[0]} {ends[1]} {Cur()}");
+    }
+    else
+    {
+      Op(b, "delay 3", () => b.k.LocalDelay = 3);
+      Op(a, "seek 45", () => a.k.SetTime(45f));
+      if (!Until(() => ends[1] > 0, 6)) { Not(); return; }
+      Go(rnd.NextDouble());
+      Op(a, "seek 10", () => a.k.SetTime(10f));
+      double t0 = r.w.now;
+      Go(1.5);
+      Add(g + "does not go on from there", !on.IsPlaying || Math.Abs(on.At - 13 - (r.w.now - t0)) > .3, $"seed {seed} {on.At:0.00}");
+    }
+  }
+
   // Unity Video Player stands still when it is moved among its last pictures: such a move waits until the video has left them.
   // The track ends whatever the moves before were, and the last place chosen is not left out.
   void F18Held()

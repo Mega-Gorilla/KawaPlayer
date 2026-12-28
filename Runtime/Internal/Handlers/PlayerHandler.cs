@@ -54,6 +54,20 @@ namespace Yamadev.YamaStream
     // to be answered, and its video would take the place of this one.
     public virtual bool MayGiveWay => false;
 
+    // The video is at its end, and plays no further until it is moved from there.
+    public virtual bool AtEnd => false;
+    // It was moved back from its end, and has not played since.
+    public virtual bool MovedFromEnd => false;
+    // Until then a move may be lost, and one by the shared time waits.
+    public virtual float MovesLostUntil => 0f;
+    // When a video that has just begun to play has to be placed once more, or
+    // 0 for never.
+    public virtual float PlaceAgainAt => 0f;
+    // How long before its end a playing video is left to end by itself.
+    public virtual float LastPictures => 0f;
+    // The end just told was not taken: the video goes on as if it had none.
+    public virtual void DropEnd() { }
+
     public virtual bool IsStopped { get; }
 
     public virtual bool IsError { get; }

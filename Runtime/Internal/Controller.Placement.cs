@@ -16,7 +16,9 @@ namespace Yamadev.YamaStream
   }
 
   // Where this player's video is placed, and whether its end is the track's
-  // (issue #409). The fields below are written in this file only.
+  // (issue #409). The video player tells what is so (PlayerHandler.AtEnd and
+  // those after it); what follows from it, together with what is shared, is
+  // decided here. The fields below are written in this file only.
   public partial class Controller
   {
     // Placed later, when a new shared time is on its way or a move may be lost.
@@ -35,29 +37,6 @@ namespace Yamadev.YamaStream
     // The shared place cannot give it back: this player's delay may put it
     // before the beginning or after the end, where nothing is shared.
     private float _placeChosen = -1f;
-
-    // This player's video is at its end, and plays no further until it is moved
-    // from there. The owner's may play on, and whoever becomes the owner then
-    // has no end to come.
-    private bool _videoEnded;
-    // It was moved back from its end, and has not played since: it plays on
-    // once the listeners have been told of the move, or, moved while paused,
-    // with the next play. Moved to its end again before that, it has ended.
-    private bool _resumeDue;
-    // Until then a move may be lost, and one by the shared time waits. Unity
-    // Video Player stands still at times when a video that has just got ready
-    // is moved twice within about 0.1 s.
-    private float _movesLostUntil;
-    private float _readyAt = -PLACE_WAIT;
-    // Played after its end, it starts from the beginning even when it was moved
-    // just before, and at times tells of its end once more a frame later. Once
-    // it plays, it takes the move.
-    private const float RESUME_WAIT = 0.1f;
-
-    // Moved to its end while it shows its last picture, a video on Unity Video
-    // Player stands there and never tells its end: the next track does not
-    // come. This is as long as a picture of 10 a second.
-    private const float LAST_PICTURES = 0.1f;
 
     private EndNews _endNews;
     // Whether this player was the owner as its video ended.
@@ -79,9 +58,6 @@ namespace Yamadev.YamaStream
       _placeHeld = false;
       _moveHeld = false;
       _beforeBeginning = false;
-      _videoEnded = false;
-      _resumeDue = false;
-      _movesLostUntil = 0f;
     }
 
     #region The place chosen in a pause
@@ -141,7 +117,7 @@ namespace Yamadev.YamaStream
     private void FollowSharedTime()
     {
       DropHeldMove();
-      float at = _movesLostUntil;
+      float at = ActiveHandler.MovesLostUntil;
       if (_placeAt == 0f || Time.time >= at) PlaceVideo(at);
     }
 
@@ -160,7 +136,7 @@ namespace Yamadev.YamaStream
       // Before the move, whose listeners may have it wait again.
       _placeAt = 0f;
       _placeHeld = false;
-      float at = _movesLostUntil;
+      float at = ActiveHandler.MovesLostUntil;
       bool lost = Time.time < at - DELAYED_EVENT_MARGIN;
       if (_moveHeld)
       {
@@ -231,25 +207,15 @@ namespace Yamadev.YamaStream
     // the place may never come to rest: the rounds have an end.
     private void MoveVideo(float time)
     {
-      bool sure = Time.time >= _movesLostUntil;
+      bool sure = Time.time >= ActiveHandler.MovesLostUntil;
       DropHeldMove();
       _movedTo = time;
       _lastMoveTime = Time.time;
-      if (ShowsLastPictures && time >= Duration - LAST_PICTURES) HoldMove();
-      else
-      {
-        ActiveHandler.Time = time;
-        if (Time.time - _readyAt < PLACE_WAIT) _movesLostUntil = Time.time + PLACE_WAIT;
-      }
-      // One that has ended plays on from there, unless it is still at its end.
-      if (_videoEnded || _resumeDue)
-      {
-        _videoEnded = time >= Duration;
-        _resumeDue = !_videoEnded;
-      }
+      if (ShowsLastPictures && time >= Duration - ActiveHandler.LastPictures) HoldMove();
+      else ActiveHandler.Time = time;
       // The one that waits is made all the same when this one may be lost or
       // is held, or an end is still to be told with it (_PlaceWaitingVideo).
-      if (sure && !_moveHeld && !_videoEnded) _placeAt = 0f;
+      if (sure && !_moveHeld && !ActiveHandler.AtEnd) _placeAt = 0f;
 
       _moveUntold = true;
       if (_tellingMove) return;
@@ -267,12 +233,18 @@ namespace Yamadev.YamaStream
       }
       _tellingMove = false;
       // One that has ended plays on from there.
-      if (_resumeDue) ApplySyncedState();
+      if (ActiveHandler.MovedFromEnd) ApplySyncedState();
     }
 
     // Without a length yet, there are none.
-    private bool ShowsLastPictures =>
-      IsPlaying && !_videoEnded && Duration > LAST_PICTURES && VideoTime >= Duration - LAST_PICTURES;
+    private bool ShowsLastPictures
+    {
+      get
+      {
+        float last = ActiveHandler.LastPictures;
+        return last > 0f && IsPlaying && !ActiveHandler.AtEnd && Duration > last && VideoTime >= Duration - last;
+      }
+    }
 
     // A video that plays its last pictures ends by itself, and is not moved
     // among them, where it may stand still without telling its end. A seek made
@@ -301,23 +273,17 @@ namespace Yamadev.YamaStream
     private void PlayOn()
     {
       _endNews = EndNews.None;
-      if (_resumeDue && ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer)
-      {
-        _movesLostUntil = Time.time + RESUME_WAIT;
-        PlaceVideo(_movesLostUntil);
-      }
-      _resumeDue = false;
+      if (ActiveHandler.PlaceAgainAt > 0f) PlaceVideo(ActiveHandler.PlaceAgainAt);
       ForgetPlaceChosenOncePlaced();
     }
 
     public override void AfterVideoEnded()
     {
-      // The end from before it was moved back: a video that stands ends no more.
-      if (IsStarting || (_resumeDue && !IsPlaying)) return;
-      _videoEnded = true;
-      _resumeDue = false;
-      // One that has ended has no move under way.
-      _movesLostUntil = 0f;
+      if (IsStarting)
+      {
+        ActiveHandler.DropEnd();
+        return;
+      }
       DropHeldMove();
       // The owner had moved it already, and it waits here to be placed. Not
       // placed right now: Unity Video Player, moved and played from within
@@ -338,7 +304,7 @@ namespace Yamadev.YamaStream
     // plays on or takes the owner's place.
     private void SettleEnd(bool notice)
     {
-      if (Stopped || IsLoading || IsStarting || !_videoEnded) return;
+      if (Stopped || IsLoading || IsStarting || !ActiveHandler.AtEnd) return;
       bool first = notice && _endNews == EndNews.None;
       if (first) _endedAsOwner = OwnsPlayback;
 

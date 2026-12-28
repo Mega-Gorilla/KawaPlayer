@@ -45,6 +45,7 @@ public partial class Case
     ["s23"] = x => x.S23(),
     ["s24"] = x => x.S24(),
     ["held-then"] = x => x.HeldThen(),
+    ["fallback"] = x => x.Fallback(),
     ["moves"] = x => x.Moves(),
   };
 
