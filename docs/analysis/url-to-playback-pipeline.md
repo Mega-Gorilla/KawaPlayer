@@ -416,7 +416,7 @@ VRChat の **サーバーの時刻** を使う。だれが、いつ値を送り�
 ```csharp
 // Controller.Sync.cs
 ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay
-    _syncedVideoTime = Clamp(time, 0, Duration)
+    _syncedVideoTime = Clamp(time, 0, Duration)                      // 長さが分からないあいだは、上は切らない
     _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()   // 自分は合わせ終えたものとして覚える
 
 SharedVideoPlace():                   // 全員にとっての今の位置
@@ -424,13 +424,17 @@ SharedVideoPlace():                   // 全員にとっての今の位置
     return _syncedVideoTime + offset
 
 ShareVideoPlace():                    // 再生・一時停止・速度の変更の前
-    SharedVideoPlace() を、今の時刻で共有し直す
+    SharedVideoPlace() を、今の時刻で共有し直す                       // 区間リピート中は、区間の中へ折り返して
+
+PlaceHere():                          // 自分の動画がいるべき位置
+    return SharedVideoPlace() + _localDelay                          // 区間リピート中は、区間の中へ折り返して
 
 EnsureVideoTime(force):               // ライブ配信 (IsLive) では何もしない
-    place = SharedVideoPlace() + _localDelay
+    place = PlaceHere()
+    roundDue = 前に動かしたときと、区間リピートの周が違う
     leavesBeginning = 前は place < 0 (_beforeBeginning) で、今は place >= 0
     targetTime = Clamp(place, 0, Duration)
-    if force または leavesBeginning または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
+    if force または leavesBeginning または roundDue または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
         SeekLocal(targetTime)
 ```
 

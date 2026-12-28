@@ -689,8 +689,9 @@ namespace Yamadev.YamaStream
         // It waits at its end for a round that may not come now.
         bool waits = RepeatsSection && _videoEnded;
         // The rounds made so far go into the shared place, as they are worked
-        // out from the section, which changes here.
-        if (RepeatsSection) ShareVideoPlace();
+        // out from the section, which changes here. Before the first one there
+        // is nothing to share, which would have everyone's video seek.
+        if (RepeatsSection && RoundsBefore(SharedVideoPlace()) != 0f) ShareVideoPlace();
         // The place is settled before anyone is told: a listener may pause.
         _repeat = value;
         if (SharesPlayback && HasSyncedVideoTime && RepeatsSection && !IsInSection(SharedVideoPlace()))
