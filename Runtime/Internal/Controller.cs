@@ -828,7 +828,7 @@ namespace Yamadev.YamaStream
         ClearReloadReason();
         SetUseFallback(false);
         Track = track;
-        ForgetYouTubePages();
+        ForgetUnclearYouTubePage();
       }
       MarkLoadStarted();
       ActiveHandler.LoadTrack(track);

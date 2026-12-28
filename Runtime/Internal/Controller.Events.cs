@@ -86,7 +86,7 @@ namespace Yamadev.YamaStream
     {
       EndRetries();
       _hadPlayerError = false;
-      NoteYouTubePlayed();
+      MarkYouTubePagePlayable();
       ClearReloadReason();
       _lastCheckedVideoTime = -1f;
       _playingOnReady = true;
