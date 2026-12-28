@@ -351,6 +351,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       _pendingSaveUrl = url;
       _pendingReplaced = replaced;
       _pendingReplacedKey = replacedKey;
+      _controller.HoldRetry();
       return true;
     }
 
@@ -400,6 +401,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
 
     private void ClearPendingSave()
     {
+      if (Utilities.IsValid(_pendingSaveUrl)) _controller.ReleaseRetry();
       _pendingSaveUrl = null;
       _pendingReplaced = null;
       _pendingReplacedKey = string.Empty;

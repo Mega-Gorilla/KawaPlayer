@@ -104,7 +104,8 @@ namespace Yamadev.YamaStream
 
     // Replaces the slot contents. The caller owns sequencing and the added
     // order so that a single load can compare every slot before deciding
-    // which one to overwrite, and whether it is new to the list.
+    // which one to overwrite, and whether it is new to the list. Whoever hears
+    // of a change is told apart from it (TellUpdated), as they may load another.
     public void Fill(VRCUrl sourceUrl, string sourceKey, string playlistName, object[][] tracks, int sequence, int addedOrder)
     {
       if (!Utilities.IsValid(_playlist)) return;
@@ -119,7 +120,7 @@ namespace Yamadev.YamaStream
       _tracks = tracks == null ? new object[0][] : tracks;
 
       if (!_controller.IsLocal) RequestSerialization();
-      ApplyLocal();
+      ApplyTracks();
     }
 
     // Empties the slot so it can be reused. Resetting _sequence matters as
@@ -153,9 +154,13 @@ namespace Yamadev.YamaStream
     // OnDeserialization.
     private void ApplyLocal()
     {
-      _playlist.SetTracks(_playlistName, _tracks, IsEmpty ? string.Empty : _addedOrder + ":" + _sourceKey);
-      _controller.SendCustomVideoEvent(nameof(AfterPlaylistsUpdated));
+      ApplyTracks();
+      TellUpdated();
     }
+
+    private void ApplyTracks() => _playlist.SetTracks(_playlistName, _tracks, IsEmpty ? string.Empty : _addedOrder + ":" + _sourceKey);
+
+    public void TellUpdated() => _controller.SendCustomVideoEvent(nameof(AfterPlaylistsUpdated));
 
     private void GenerateTracks()
     {

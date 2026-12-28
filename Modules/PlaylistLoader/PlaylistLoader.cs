@@ -109,9 +109,10 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     private bool _isDefaultUrl;
     // The URLs whose download has yet to answer. One called off still answers,
     // and nothing in an answer says which request it is for: so a URL is never
-    // downloaded twice at once, and a load of one still under way joins it.
+    // downloaded twice at once, and a load of one still under way starts once
+    // that has answered, as what it brings may be older than the load.
     private DataDictionary _downloads = new DataDictionary();
-    private bool _joined;
+    private bool _waitsForDownload;
     // A load nobody is told of -- Auto Load, DefaultUrl, a creator's script --
     // is nobody's to try again, so it does so by itself where the failure may
     // pass (issue #97): up to three times, whatever each one failed on. What
@@ -214,8 +215,8 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _pendingResolveUrl = resolveUrl;
       _pendingExpectedKey = expectedKey == null ? string.Empty : expectedKey;
       PrintLog($"Downloading playlist from {resolveUrl.Get()}...");
-      _joined = _downloads.ContainsKey(resolveUrl.Get());
-      if (_joined) return;
+      _waitsForDownload = _downloads.ContainsKey(resolveUrl.Get());
+      if (_waitsForDownload) return;
       _downloads.SetValue(resolveUrl.Get(), true);
       VRCStringDownloader.LoadUrl(resolveUrl, (IUdonEventReceiver)this);
     }
@@ -280,11 +281,17 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     }
 
     // Whether a response is the one this waits for: not one of a load that was
-    // called off, whose download still comes.
+    // called off, whose download still comes, and for which this one may have
+    // waited to start its own.
     private bool TakeAnswer(IVRCStringDownload result)
     {
       _downloads.Remove(result.Url.Get());
       if (!_isLoading || result.Url.Get() != _pendingResolveUrl.Get()) return false;
+      if (_waitsForDownload)
+      {
+        StartLoad(_pendingResolveUrl, _pendingExpectedKey);
+        return false;
+      }
       _isLoading = false;
       return true;
     }
@@ -387,13 +394,6 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     public override void OnStringLoadError(IVRCStringDownload result)
     {
       if (!TakeAnswer(result)) return;
-      // That one was asked for before this load, which has yet to try.
-      if (_joined)
-      {
-        StartLoad(_pendingResolveUrl, _pendingExpectedKey);
-        return;
-      }
-
       // Raw server error text stays in the log only; the UI shows a
       // localized message keyed off the HTTP status code.
       PrintError($"Failed to download playlist: {result.Error}");
@@ -658,8 +658,8 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // browsed or replayed. A slot behaves like any built-in playlist:
     // browsable, replayable, and looping at the end via Controller.Forward.
     //
-    // Recursive, as whoever hears of the change (Fill) can load one fetched
-    // already, which comes back in here before this has gone on.
+    // Recursive, as whoever hears of the result or of the change can load one
+    // fetched already, which comes back in here before this has gone on.
     [RecursiveMethod]
     private void LoadIntoSlot(object[][] tracks, int totalCount, int failedCount, string playlistName, string sourceKey)
     {
@@ -727,12 +727,14 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       PrintLog(failedCount > 0
           ? $"Loaded {tracks.Length}/{totalCount} tracks ({failedCount} skipped)"
           : $"Loaded {tracks.Length} tracks as a playlist");
-      // The load ends here, and says so where it was asked for. Whoever hears
-      // of the change can ask for the next one, which would otherwise lose what
+      // The load ends here, with its playlist in place, and says so where it
+      // was asked for. Whoever hears of that, or then of the change, can ask
+      // for the next one, which would otherwise take the same slot, lose what
       // it was to do, or have this one's result told where it was asked for.
+      slot.Fill(sourceUrl, sourceKey, playlistName, tracks, NextSequence(), addedOrder);
       NotifyResult(failedCount > 0 ? LoadResultPartial : LoadResultSuccess,
           playlistName, tracks.Length, failedCount, 0, reusedExistingSlot);
-      slot.Fill(sourceUrl, sourceKey, playlistName, tracks, NextSequence(), addedOrder);
+      slot.TellUpdated();
 
       // 自動再生仕様:
       // - 全員が停止しているときだけ自動再生する。自分の画面だけがエラーで
@@ -747,7 +749,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // ただし Queue に曲がある間は Forward() が Queue を優先し、
       // Controller.PlayTrack(object[]) はプレイリストの中の場所を消すため、
       // Queue 消化後にプレイリストへは自動復帰しない (上流と同じ挙動)。
-      if (start && MayStart(automatic, notBetweenTracks))
+      if (start && slot.SourceKey == sourceKey && MayStart(automatic, notBetweenTracks))
       {
         if (_controller.ShufflePlay) _controller.PlayRandomTrack(slot.Playlist);
         else _controller.PlayTrack(slot.Playlist, 0);

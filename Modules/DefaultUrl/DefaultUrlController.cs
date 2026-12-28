@@ -56,6 +56,19 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       return _playlistLoader.GetSlotToBeReplaced(_playlistLoader.GetExpectedKey(url));
     }
 
+    // While someone is asked about a URL to save: a retry of the one before
+    // would start playing meanwhile, and the new one would then not load
+    // (PlaylistLoader.HoldRetry).
+    public void HoldRetry()
+    {
+      if (_playlistLoader != null) _playlistLoader.HoldRetry();
+    }
+
+    public void ReleaseRetry()
+    {
+      if (_playlistLoader != null) _playlistLoader.ReleaseRetry();
+    }
+
     public int PlaylistSlotCount => _playlistLoader == null ? 0 : _playlistLoader.UsableSlotCount;
 
     public void SetDefaultUrl(VRCUrl url) => SetDefaultUrl(url, string.Empty);
