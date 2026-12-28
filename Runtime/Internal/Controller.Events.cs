@@ -23,13 +23,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPlayed()
     {
-      if (_resumeDue && ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer)
-      {
-        _movesLostUntil = Time.time + RESUME_WAIT;
-        BookPlace(_movesLostUntil);
-      }
-      _resumeDue = false;
-      ForgetPlaceChosenOncePlaced();
+      PlayOn();
       _playbackNotice++;
       int notice = _playbackNotice;
       int len = _listeners.Length;
@@ -409,7 +403,7 @@ namespace Yamadev.YamaStream
     // first, or a start that all wait for.
     private void TakeOverPlayback()
     {
-      if (_videoEnded && !RecordingEnded && SyncedState == PlayerState.Playing) FinishEndedTrack();
+      if (SyncedState == PlayerState.Playing) SettleEnd(false);
       // What was sent as the ownership moved may not have reached everyone. A
       // video whose start this player had not heard of may play already for
       // them: they wait for it now, however long its load takes here.

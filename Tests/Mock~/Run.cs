@@ -78,6 +78,7 @@ public class Run
   public Run(Sc s)
   {
     this.s = s;
+    _ = new Rules(w);
     World.W = w;
     int n = s.local ? 1 : s.people;
     for (int i = 0; i < n; i++)

@@ -3,20 +3,31 @@ using VRC.SDKBase;
 
 namespace Yamadev.YamaStream
 {
+  // What this player's listeners know of its video's end. Outside the class, as
+  // U# takes no type within one.
+  public enum EndNews
+  {
+    None,
+    // It has ended, and nobody was told: the video may be the one of the track
+    // chosen before, or it waited to be placed elsewhere.
+    Held,
+    // Told here. Whether the track is over is the owner's to say.
+    Told
+  }
+
   // Where this player's video is placed, and whether its end is the track's
   // (issue #409). The fields below are written in this file only.
   public partial class Controller
   {
-    // This player's video ended while someone else was the owner, whose own
-    // still played. Whoever becomes the owner then has no end to come.
+    // This player's video is at its end, and plays no further until it is moved
+    // from there. The owner's may play on, and whoever becomes the owner then
+    // has no end to come.
     private bool _videoEnded;
-    // Nobody was told of that end: the video may be the one of the track chosen
-    // before, over before the chosen one's own is ready, or it waited to be
-    // placed elsewhere.
-    private bool _endUntold;
-    // A live stream loaded again after it was over, as a recording, may end
-    // here while it goes on for the others.
-    private bool RecordingEnded => _videoEnded && HasSharedLiveTime;
+    private EndNews _endNews;
+    // Whether this player was the owner as its video ended.
+    private bool _endedAsOwner;
+    // When _SettleWaitingEnd is due, or 0 for never.
+    private float _settleAt;
     // It was moved back from its end, and has not played since: it plays on
     // once the listeners have been told of the move, or, moved while paused,
     // with the next play. Moved to its end again before that, it has ended.
@@ -127,7 +138,7 @@ namespace Yamadev.YamaStream
       else PlaceAt(_movedTo);
       ForgetPlaceChosenOncePlaced();
       // It came to its end meanwhile, and that is where it has to be.
-      _TellUntoldEnd();
+      SettleEnd(false);
     }
 
     // Without a length yet, there are none.
@@ -160,7 +171,9 @@ namespace Yamadev.YamaStream
     private void ForgetVideoPlace()
     {
       _videoEnded = false;
-      _endUntold = false;
+      _endNews = EndNews.None;
+      _endedAsOwner = false;
+      _settleAt = 0f;
       _resumeDue = false;
       _beforeBeginning = false;
       _placeAt = 0f;
@@ -261,59 +274,85 @@ namespace Yamadev.YamaStream
       if (_resumeDue) ApplySyncedState();
     }
 
+    // It plays, also from where it was moved back to from its end.
+    private void PlayOn()
+    {
+      _endNews = EndNews.None;
+      _endedAsOwner = false;
+      if (_resumeDue && ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer)
+      {
+        _movesLostUntil = Time.time + RESUME_WAIT;
+        BookPlace(_movesLostUntil);
+      }
+      _resumeDue = false;
+      ForgetPlaceChosenOncePlaced();
+    }
+
     public override void AfterVideoEnded()
     {
-      if (IsStarting) return;
+      // The end from before it was moved back: a video that stands ends no more.
+      if (IsStarting || (_resumeDue && !IsPlaying)) return;
+      _videoEnded = true;
+      _resumeDue = false;
       // One that has ended has no move under way.
       _movesLostUntil = 0f;
       DropHeldMove();
       // The owner had moved it already, and it waits here to be placed. Not
       // placed right now: Unity Video Player, moved and played from within
       // this notice, often tells of its end again.
-      if (PlaceBooked)
-      {
-        _videoEnded = true;
-        _endUntold = true;
-        BookPlace(Time.time + PLACE_WAIT);
-        return;
-      }
-      // The track goes on with the video that is still to come, if one is.
-      _endUntold = ActiveHandler.MayGiveWay;
-      if (_endUntold)
-      {
-        _videoEnded = true;
-        SendCustomEventDelayedSeconds(nameof(_TellUntoldEnd), SYNC_INTERVAL);
-        return;
-      }
-      _noticesUnderWay++;
-      if (OwnsPlayback) FinishTrack();
-      else _videoEnded = true;
+      if (PlaceBooked) BookPlace(Time.time + PLACE_WAIT);
+      SettleEnd(true);
+    }
 
-      int notice = _playbackNotice;
+    public void _SettleWaitingEnd()
+    {
+      if (_settleAt == 0f || Time.time < _settleAt - DELAYED_EVENT_MARGIN) return;
+      _settleAt = 0f;
+      SettleEnd(false);
+    }
+
+    // Asked whenever the answer may have changed: as the video ends (notice),
+    // once it was placed or no other video can come any more, and when someone
+    // plays on or takes the owner's place.
+    private void SettleEnd(bool notice)
+    {
+      if (Stopped || IsLoading || IsStarting || !_videoEnded) return;
+      bool first = notice && _endNews == EndNews.None;
+      if (first) _endedAsOwner = OwnsPlayback;
+
+      // It may have to be elsewhere, or the track goes on with the video that
+      // is still to come.
+      if (PlaceBooked || ActiveHandler.MayGiveWay)
+      {
+        if (first) _endNews = EndNews.Held;
+        if (PlaceBooked || _settleAt > 0f) return;
+        _settleAt = Time.time + SYNC_INTERVAL;
+        SendCustomEventDelayedSeconds(nameof(_SettleWaitingEnd), SYNC_INTERVAL);
+        return;
+      }
+      // Paused meanwhile, it waits for the next play.
+      if (SyncedState == PlayerState.Paused && !first) return;
+
+      // A live stream loaded again after it was over, as a recording, may have
+      // ended here while it went on for the others: that ends no track, whoever
+      // the owner is by now.
+      bool finishes = OwnsPlayback && (_endedAsOwner || !HasSharedLiveTime);
+      // Read before the track ends, which forgets it.
+      bool told = _endNews == EndNews.Told;
+      _endNews = EndNews.Told;
+      if (!told) _noticesUnderWay++;
+      if (finishes) FinishTrack();
+      if (told) return;
+
+      int playback = _playbackNotice;
       int len = _listeners.Length;
-      for (int i = 0; i < len && notice == _playbackNotice; i++)
+      for (int i = 0; i < len && playback == _playbackNotice; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterVideoEnded();
       }
       PrintLog($"{_handler.Type.GetString()}: Video end.");
       EndNotice();
-    }
-
-    // Paused meanwhile, it is told with the next play. A video that waits to be
-    // placed is asked for once it is.
-    public void _TellUntoldEnd()
-    {
-      if (PlaceBooked || IsLoading || SyncedState == PlayerState.Paused) return;
-      if (_videoEnded && _endUntold) AfterVideoEnded();
-    }
-
-    private void FinishEndedTrack()
-    {
-      // Not known yet to be over (_PlaceWaitingVideo).
-      if (PlaceBooked) return;
-      if (_endUntold) AfterVideoEnded();
-      else FinishTrack();
     }
   }
 }

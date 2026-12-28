@@ -414,9 +414,14 @@ namespace Yamadev.YamaStream
       TakeOwnership();
       ShareVideoPlace();
       _syncedState = (byte)PlayerState.Playing;
-      // Paused while its video had ended here already: that has no end to come.
-      if (RecordingEnded) NotifyTrackSynced();
-      else if (_videoEnded) FinishEndedTrack();
+      if (_videoEnded)
+      {
+        // Paused while its video had ended here already: that has no end to
+        // come. A live stream goes on for the others, and this player's video
+        // tells nothing of it.
+        SettleEnd(false);
+        if (HasSharedLiveTime) NotifyTrackSynced();
+      }
       else ActiveHandler.Play();
       Share();
     }

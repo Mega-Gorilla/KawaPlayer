@@ -322,6 +322,7 @@ namespace Yamadev.YamaStream
         _appliedSyncedServerTimeMs = _syncedServerTimeMs;
         FollowSharedTime();
       }
+      if (SyncedState == PlayerState.Playing) SettleEnd(false);
       NotifyTrackSynced();
     }
 

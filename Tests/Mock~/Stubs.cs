@@ -18,6 +18,7 @@ public class World
   long seq;
   public double Latency = 0.05;
   public List<string> errors = new();
+  public Action stepped;
   public Func<string, double> Dur = s => 200;
   public void At(double t, Action a) => net.Enqueue(a, (t, seq++));
   public void Step()
@@ -33,6 +34,7 @@ public class World
     foreach (var c in clients)
       if (!c.gone)
         c.Step();
+    stepped?.Invoke();
   }
 
   public void Run(Action a)
