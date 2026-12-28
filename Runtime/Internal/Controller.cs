@@ -765,51 +765,6 @@ namespace Yamadev.YamaStream
       MoveVideo(time);
     }
 
-    // Whoever seeks has settled what is shared before this: a listener told of
-    // it may stop or choose another track, and nothing is written over that.
-    // One that moves the video again, by a change of the delay, moves it at
-    // once, and all are told of the last place. A script whose delay depends on
-    // the place may never come to rest: the rounds have an end.
-    private void MoveVideo(float time)
-    {
-      bool sure = Time.time >= _movesLostUntil;
-      DropHeldMove();
-      _movedTo = time;
-      _lastMoveTime = Time.time;
-      if (ShowsLastPictures && time >= Duration - LAST_PICTURES) HoldMove();
-      else
-      {
-        ActiveHandler.Time = time;
-        if (Time.time - _readyAt < PLACE_WAIT) _movesLostUntil = Time.time + PLACE_WAIT;
-      }
-      // One that has ended plays on from there, unless it is still at its end.
-      if (_videoEnded || _resumeDue)
-      {
-        _videoEnded = time >= Duration;
-        _resumeDue = !_videoEnded;
-      }
-      // The one that waits is made all the same when this one may be lost or
-      // is held, or an end is still to be told with it (_PlaceWaitingVideo).
-      if (sure && !_moveHeld && !_videoEnded) _placeAt = 0f;
-
-      _moveUntold = true;
-      if (_tellingMove) return;
-      _tellingMove = true;
-      int stops = _stopsTold;
-      int len = _listeners.Length;
-      for (int round = 0; round < MOVE_ROUNDS && _moveUntold && stops == _stopsTold; round++)
-      {
-        _moveUntold = false;
-        for (int i = 0; i < len && stops == _stopsTold; i++)
-        {
-          var listener = _listeners[i];
-          if (Utilities.IsValid(listener)) listener.AfterTimeChanged(_movedTo);
-        }
-      }
-      _tellingMove = false;
-      if (_resumeDue) ApplySyncedState();
-    }
-
     public object[] Track
     {
       get

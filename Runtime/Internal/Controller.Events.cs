@@ -266,61 +266,6 @@ namespace Yamadev.YamaStream
       if (_localDelay != 0f && SharesPlayback) EnsureVideoTime(true);
     }
 
-    public override void AfterVideoEnded()
-    {
-      if (IsStarting) return;
-      // One that has ended has no move under way.
-      _movesLostUntil = 0f;
-      DropHeldMove();
-      // The owner had moved it already, and it waits here to be placed. Not
-      // placed right now: Unity Video Player, moved and played from within
-      // this notice, often tells of its end again.
-      if (PlaceBooked)
-      {
-        _videoEnded = true;
-        _endUntold = true;
-        BookPlace(Time.time + PLACE_WAIT);
-        return;
-      }
-      // The track goes on with the video that is still to come, if one is.
-      _endUntold = ActiveHandler.MayGiveWay;
-      if (_endUntold)
-      {
-        _videoEnded = true;
-        SendCustomEventDelayedSeconds(nameof(_TellUntoldEnd), SYNC_INTERVAL);
-        return;
-      }
-      _noticesUnderWay++;
-      if (OwnsPlayback) FinishTrack();
-      else _videoEnded = true;
-
-      int notice = _playbackNotice;
-      int len = _listeners.Length;
-      for (int i = 0; i < len && notice == _playbackNotice; i++)
-      {
-        var listener = _listeners[i];
-        if (Utilities.IsValid(listener)) listener.AfterVideoEnded();
-      }
-      PrintLog($"{_handler.Type.GetString()}: Video end.");
-      EndNotice();
-    }
-
-    // Paused meanwhile, it is told with the next play. A video that waits to be
-    // placed is asked for once it is.
-    public void _TellUntoldEnd()
-    {
-      if (PlaceBooked || IsLoading || SyncedState == PlayerState.Paused) return;
-      if (_videoEnded && _endUntold) AfterVideoEnded();
-    }
-
-    private void FinishEndedTrack()
-    {
-      // Not known yet to be over (_PlaceWaitingVideo).
-      if (PlaceBooked) return;
-      if (_endUntold) AfterVideoEnded();
-      else FinishTrack();
-    }
-
     // The track is over for everyone once the owner's video has ended.
     private void FinishTrack()
     {
