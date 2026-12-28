@@ -22,7 +22,7 @@ namespace Yamadev.YamaStream
   public partial class Controller
   {
     // A drift this large, in seconds of real time, is put right.
-    public const float SYNC_MARGIN = 0.9f;
+    private const float SYNC_MARGIN = 0.9f;
     // Placed later, when a new shared time is on its way or a move may be lost.
     private const float PLACE_WAIT = 1f;
     // How often the place of a video whose move is held is looked at.
@@ -106,6 +106,18 @@ namespace Yamadev.YamaStream
       if (_placeChosen >= 0f) return _placeChosen + SharedVideoPlace() - _syncedVideoTime;
       return SharedVideoPlace() + _localDelay;
     }
+
+    // What goes along with the video asks these two (TimelineSync).
+    // Whether the video is still to be moved to its place, of which
+    // AfterTimeChanged tells: it waits for that, or a check will find it off,
+    // by that much more than the check asks for.
+    public bool IsMoveDue(float more) => HasSharedVideoTime && !HasSharedLiveTime
+      && (_placeAt > 0f || _beforeBeginning || Mathf.Abs(VideoTime - SharedVideoTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN + more);
+
+    // How long it is, while it plays, until this player's delay has the video
+    // begin.
+    public float TimeToBeginning => HasSharedVideoTime && !HasSharedLiveTime
+      ? Mathf.Max(-OwnVideoPlace(), 0f) / Mathf.Max(_speed, 0.1f) : 0f;
 
     // Places the video where it belongs, now or at that time: 0 for now. It is
     // placed by what is shared then.

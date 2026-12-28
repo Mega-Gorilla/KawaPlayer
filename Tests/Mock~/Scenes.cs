@@ -786,6 +786,7 @@ public partial class Case
   }
 
   // The video shows after its timeline went on without it, and is itself moved to its place before the two are compared.
+  // Someone may seek meanwhile, or this player, at another speed, goes back to 1x.
   void LineLateVideo()
   {
     Begin(play: false);
@@ -794,36 +795,91 @@ public partial class Case
     double load = 3 + rnd.NextDouble() * 3;
     b.c.LoadTime = _ => load;
     if (rnd.Next(2) == 0) Delay(b);
-    var line = Timeline(b, "p0");
-    int k = ready[1];
-    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
-    if (!Until(() => ready[1] > k, 12)) { Not(); return; }
-    bool seek = rnd.Next(3) == 0;
-    if (seek)
+    int how = rnd.Next(4);
+    if (how == 2)
     {
-      Go(rnd.NextDouble() * 3);
-      Op(a, "seek 20", () => a.k.SetTime(20f));
+      // Slow enough to start for the controller to move it.
+      BaseVRCVideoPlayer.StartF = 40 + rnd.Next(40);
+      Op(b, "speed 1.5", () => b.k.Speed = 1.5f);
+      Go(1);
     }
 
-    Go(12);
-    // Compared once, 3 s after the start or later: a seek after that leaves the video behind for as long as it takes.
-    bool after = b.ev.Last(x => x.ev == "Time").t > b.ev.Last(x => x.ev == "Started").t + 2.9;
-    Add(h + "the timeline is off the video", !line.on || Math.Abs(line.time - P(b)) > .15 + (after ? BaseVRCVideoPlayer.SeekF * .02 : 0), $"seed {seed} {line.time:0.00} {P(b):0.00}");
+    var line = Timeline(b, "p0", out var sync);
+    int k = ready[1];
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => line.on, 12) || !Until(() => ready[1] > k, 12)) { Not(); return; }
+    // Compared once: a seek after that leaves the video behind for as long as it takes.
+    bool compared = false;
+    if (how == 1)
+    {
+      Go(rnd.NextDouble() * 4);
+      Op(a, "seek 20", () => a.k.SetTime(20f));
+      Until(() =>
+      {
+        if (P(b) > 19 || b.k.SharedVideoTime > 17) return true;
+        compared = b.k.HasStarted && !(bool)sync.Get("_videoCheckDue");
+        return false;
+      }, 2);
+    }
+    else if (how == 2)
+    {
+      Go(1 + rnd.NextDouble() * 7);
+      Op(b, "speed 1", () => b.k.Speed = 1f);
+    }
+
+    // The last move, by whom it may be, has been compared too.
+    Go(14);
+    Until(() => r.w.now > b.ev.Last(x => x.ev == "Time").t + 5, 9);
+    Add(h + (how == 2 ? "speed: " : how == 1 ? "seek: " : "") + "the timeline is off the video", !line.on || Math.Abs(line.time - P(b)) > .15 + (compared ? BaseVRCVideoPlayer.SeekF * .02 : 0), $"seed {seed} {line.time:0.00} {P(b):0.00}");
+  }
+
+  // No video here, and a delay that has this player begin later than everyone: the opening is shown once.
+  void LineBeginning()
+  {
+    Begin(play: false, dur: 20);
+    bool never = rnd.Next(3) > 0;
+    b.c.LoadTime = _ => never ? 900 : 4;
+    float delay = -.3f - (float)rnd.NextDouble() * 2;
+    Op(b, $"delay {delay:0.00}", () => b.k.LocalDelay = delay);
+    var line = Timeline(b, "p0");
+    bool loop = rnd.Next(2) == 0;
+    if (loop) Op(a, "loop", () => a.k.Loop = true);
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => b.k.SyncedState == PS.Playing, 9)) { Not(); return; }
+    int back = 0;
+    double was = 0, e = r.w.now + (never ? loop ? 30 : 12 : 3.5);
+    bool shown = false, late = false;
+    while (r.w.now < e)
+    {
+      r.w.Step();
+      if (line.time < was - .05 && was < 10) back++;
+      shown |= line.on || line.time == 0;
+      double want = b.k.SharedVideoTime;
+      late |= r.w.now > e - 3 && Math.Abs(line.time - want) > .15;
+      was = line.time;
+    }
+
+    Add(h + "the opening is shown again", back > 0, $"seed {seed} {delay:0.00} {back}");
+    if (never) Add(h + "elsewhere than its place", late || !line.on, $"seed {seed} {line.time:0.00} {b.k.SharedVideoTime:0.00}");
   }
 
   // A timeline that goes along with that track at x.
-  PlayableDirector Timeline(Cl x, string track)
+  PlayableDirector Timeline(Cl x, string track) => Timeline(x, track, out _);
+
+  PlayableDirector Timeline(Cl x, string track, out TimelineSync sync)
   {
     var d = new PlayableDirector { gameObject = new GameObject { name = "timeline" } };
+    TimelineSync m = null;
     x.c.In(() =>
     {
-      var m = new TimelineSync { gameObject = new GameObject { name = "TimelineSync" }, _controller = x.k };
+      m = new TimelineSync { gameObject = new GameObject { name = "TimelineSync" }, _controller = x.k };
       x.c.owner["TimelineSync"] = 0;
       m.Set("_urls", new[] { "https://v/" + track });
       m.Set("_timelines", new[] { d });
       m.Set("_hideOnStop", new[] { false });
       m.Start();
     });
+    sync = m;
     return d;
   }
 

@@ -46,6 +46,7 @@ public partial class Case
     ["s24"] = x => x.S24(),
     ["line-paused"] = x => x.LinePaused(),
     ["line-late-video"] = x => x.LineLateVideo(),
+    ["line-beginning"] = x => x.LineBeginning(),
     ["held-then"] = x => x.HeldThen(),
     ["fallback"] = x => x.Fallback(),
     ["moves"] = x => x.Moves(),
