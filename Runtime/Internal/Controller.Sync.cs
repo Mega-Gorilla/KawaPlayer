@@ -154,7 +154,6 @@ namespace Yamadev.YamaStream
 
     private void ShareVideoTime(float time)
     {
-      if (RepeatsSection && !IsInSection(time)) time = SectionStart;
       _syncedVideoTime = Mathf.Clamp(time, 0f, Duration);
       MarkSharedTime(SharedClockNow());
     }
@@ -176,17 +175,22 @@ namespace Yamadev.YamaStream
     // is and where in it the video belongs. So the owner sends no time each
     // round, and a player whose seek takes long moves nobody else.
     private const float SECTION_CHECK_INTERVAL = 0.5f;
-    // One shorter would seek all the time.
+    // One shorter would seek all the time (FitSection).
     private const float SHORTEST_SECTION = 1f;
     // The round this player's video was last placed in.
     private int _sectionRound;
 
     // The same on every player, also on one whose own video has failed and
     // gives no length: it may be the owner, and pause or turn the section off.
-    private bool RepeatsSection => RepeatUtils.IsOn(_repeat) && !_syncedLive && !IsLive;
+    // Without a shared time yet, _syncedLive tells of the track before.
+    private bool RepeatsSection => RepeatUtils.IsOn(_repeat) && !(_syncedLive && HasSyncedVideoTime) && !IsLive;
     private float SectionStart => RepeatUtils.GetStartTime(_repeat);
-    private float SectionEnd => Mathf.Max(RepeatUtils.GetEndTime(_repeat), SectionStart + SHORTEST_SECTION);
+    private float SectionEnd => RepeatUtils.GetEndTime(_repeat);
     private bool IsInSection(float place) => place >= SectionStart && place < SectionEnd;
+
+    // The place someone picks, or a video starts at: outside the section that
+    // repeats, the section's start.
+    private float PickInSection(float place) => RepeatsSection && !IsInSection(place) ? SectionStart : place;
 
     // Gone round within the section that repeats, if one does.
     private float InSection(float place) => RepeatsSection ? SectionStart + Mathf.Repeat(place - SectionStart, SectionEnd - SectionStart) : place;
@@ -195,6 +199,29 @@ namespace Yamadev.YamaStream
     {
       if (!RepeatsSection) return 0;
       return Mathf.FloorToInt((SharedVideoPlace() + _localDelay - SectionStart) / (SectionEnd - SectionStart));
+    }
+
+    // Turned on, off or changed, the section can put this player's video,
+    // which has a delay of its own, in another round.
+    private void FollowSection()
+    {
+      if (HasSharedVideoTime && SectionRound() != _sectionRound) FollowSharedTime();
+    }
+
+    // What is shared is the section that repeats, so that everyone sees the
+    // one that does: long enough, and within the video.
+    private ulong FitSection(ulong repeat)
+    {
+      if (!RepeatUtils.IsOn(repeat)) return repeat;
+      float start = RepeatUtils.GetStartTime(repeat);
+      float end = Mathf.Max(RepeatUtils.GetEndTime(repeat), start + SHORTEST_SECTION);
+      float duration = Duration;
+      if (duration > 0f && end > duration)
+      {
+        end = duration;
+        start = Mathf.Clamp(start, 0f, Mathf.Max(end - SHORTEST_SECTION, 0f));
+      }
+      return RepeatUtils.GetPackedData(RepeatUtils.NewRepeatStatus(true, start, end));
     }
 
     // Local mode and a picture have no place but the video's own.
@@ -216,7 +243,9 @@ namespace Yamadev.YamaStream
       {
         if (!HasSharedVideoTime) return VideoTime;
         float place = Mathf.Max(PlaceHere(), 0f);
-        return Duration > 0f && !_syncedLive ? Mathf.Min(place, Duration) : place;
+        if (_syncedLive) return place;
+        float duration = Duration;
+        return duration > 0f ? Mathf.Min(place, duration) : place;
       }
     }
 
@@ -226,8 +255,11 @@ namespace Yamadev.YamaStream
     private void ShareVideoPlace()
     {
       if (!SharesPlayback || !HasSyncedVideoTime) return;
+      // A round the video has yet to go back for is still to be made.
+      int roundsDue = SectionRound() - _sectionRound;
       _syncedVideoTime = InSection(SharedVideoPlace());
       MarkSharedTime(SharedClockNow());
+      _sectionRound -= roundsDue;
     }
 
     // 0 means that there is no shared time.
@@ -454,6 +486,7 @@ namespace Yamadev.YamaStream
         _appliedSyncedServerTimeMs = _syncedServerTimeMs;
         FollowSharedTime();
       }
+      else FollowSection();
       NotifyTrackSynced();
     }
 

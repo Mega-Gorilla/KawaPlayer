@@ -679,6 +679,7 @@ namespace Yamadev.YamaStream
       get => _repeat;
       set
       {
+        value = FitSection(value);
         if (_repeat == value) return;
         TakeOwnership();
         // The rounds made so far go into the shared place, as they are worked
@@ -689,13 +690,18 @@ namespace Yamadev.YamaStream
           // It waits at its end for a round that may not come now.
           if (_videoEnded) EnsureVideoTime(true);
         }
-        SyncedRepeat = value;
+        // The place is settled before anyone is told: a listener may pause.
+        _repeat = value;
         if (SharesPlayback && HasSyncedVideoTime && RepeatsSection && !IsInSection(SharedVideoPlace()))
         {
           ShareVideoTime(SectionStart);
           EnsureVideoTime(true);
         }
+        else FollowSection();
+        SyncedRepeat = _repeat;
         Share();
+        // Without a shared place it stays at its end, which is now the track's.
+        if (_videoEnded && !HasSharedVideoTime && !RepeatsSection && SyncedState == PlayerState.Playing) FinishEndedTrack();
       }
     }
 
@@ -763,13 +769,11 @@ namespace Yamadev.YamaStream
       _lastSetTimeFrame = Time.frameCount;
 
       TakeOwnership();
-      // A place outside the section that repeats is its start.
-      if (RepeatsSection && !IsInSection(time)) time = SectionStart;
+      time = PickInSection(time);
       if (SharesPlayback)
       {
         // Chosen on this player's screen, whose delay the others do not have.
-        ShareVideoTime(time - _localDelay);
-        if (RepeatsSection) time = PlaceHere();
+        ShareVideoTime(InSection(time - _localDelay));
         _beforeBeginning = false;
         RequestSerialization();
       }

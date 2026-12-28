@@ -211,7 +211,7 @@ namespace Yamadev.YamaStream
         _startRequested = false;
         _syncedState = (byte)PlayerState.Playing;
         _syncedLive = HasNoLength;
-        ShareVideoTime(_syncedLive ? 0f : time);
+        ShareVideoTime(_syncedLive ? 0f : PickInSection(time));
         RequestSerialization();
         // Everyone starts at the same place, and only then does the owner's
         // delay move the owner's own video. A section chosen by a script before
@@ -282,10 +282,11 @@ namespace Yamadev.YamaStream
         PlaceAt(Time.time + PLACE_WAIT);
         return;
       }
-      // It waits at its end until the section's next round (_CheckRepeat).
+      // It waits at its end until the section's next round (_CheckRepeat), and
+      // tells of it if the section is turned off before.
       if (RepeatsSection)
       {
-        _endUntold = false;
+        _endUntold = true;
         _videoEnded = true;
         return;
       }
