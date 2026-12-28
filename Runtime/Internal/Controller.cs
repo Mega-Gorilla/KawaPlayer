@@ -770,7 +770,9 @@ namespace Yamadev.YamaStream
     // the place may never come to rest: the rounds have an end.
     private void MoveVideo(float time)
     {
-      ActiveHandler.Time = time;
+      // One at its last pictures ends by itself, and is not moved among them.
+      float last = Duration - LAST_PICTURES;
+      if (_videoEnded || time < last || VideoTime < last) ActiveHandler.Time = time;
       _movedTo = time;
       _lastMoveTime = Time.time;
       // One that has ended plays on from there, unless it is still at its end.

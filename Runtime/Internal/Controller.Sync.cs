@@ -84,6 +84,11 @@ namespace Yamadev.YamaStream
     // it plays, it takes the move.
     private const float RESUME_WAIT = 0.1f;
 
+    // Moved to its end while it shows its last picture, a video on Unity Video
+    // Player stands there and never tells its end: the next track does not
+    // come. This is as long as a picture of 10 a second.
+    private const float LAST_PICTURES = 0.1f;
+
     // The move being told of (MoveVideo).
     private const int MOVE_ROUNDS = 3;
     private bool _tellingMove;
