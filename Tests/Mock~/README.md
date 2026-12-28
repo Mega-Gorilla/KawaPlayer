@@ -18,7 +18,7 @@ dotnet run -c Release -- all 1000 --stands     # 最後のコマからの移動�
 
 - 場面の時刻、位置、読み込みの長さは、番号から決まる乱数で選びます。同じ番号なら、いつも同じ結果です。
 - 終了コードは、すべて通れば 0、失敗があれば 1 です。
-- 別の版のスクリプト（`Controller.Placement.cs` のある版）を調べるときは、`dotnet build -c Release -p:Package=<その版の場所> -o <出力先>` で作り、できた `Mock` を動かします。
+- 別の版のスクリプトを調べるときは、`dotnet build -c Release -p:Package=<その版の場所> -o <出力先>` で作り、できた `Mock` を動かします。調べられるのは `bc3e193`（動画プレイヤーの癖をハンドラーが答えるようにした版）からです。`Rules.cs` が、その答え（`AtEnd` など）と `Controller.Placement.cs` のフィールドを読むためです。
 
 ### 2 つの版を比べる
 
