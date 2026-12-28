@@ -144,7 +144,7 @@ KawaPlayer-specific modules (the reason this fork exists):
 Inherited from upstream YamaPlayer:
 - AudioLinkAdaptor, AutoPlay, LTCGIAdaptor, LightVolumeAdaptor
 - PermissionManagement, Persistence, PitchShifter, SlideShower
-- TimelineSync, VideoInfoDownloader. TimelineSync plays a Unity Timeline with a video (what starts it is told under Core Runtime above): once a second the Timeline is checked against the shared place (no video here, live streams) or, in local mode, against the video (issue #399), and a change of speed, which the Timeline does not follow, puts it back in the shared place, also for the one who made it, whose video is not moved. The details are in `docs/analysis/playback-sync.md`
+- TimelineSync, VideoInfoDownloader. TimelineSync plays a Unity Timeline with a video (what starts it is told under Core Runtime above): once a second the Timeline is checked against the shared place (no video here, live streams) or, in local mode, against the video (issue #399), and a change of speed, which the Timeline does not follow, puts it back, also for the one who made it, whose video is not moved: in that video's place, or in the shared one without a video, on a live stream, or while a seek may still be under way (within 3 s of the last placing), and then the video is asked once that is over. The details are in `docs/analysis/playback-sync.md`
 
 ### Prefabs
 

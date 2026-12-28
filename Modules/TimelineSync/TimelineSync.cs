@@ -37,6 +37,9 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     private bool _ended;
     // The timeline goes on for everyone without a video here, until one starts.
     private bool _withoutVideo;
+    // The speed changed while a seek may have been under way: the timeline is
+    // checked against the video once that is over.
+    private bool _videoCheckDue;
     private bool _checkWaiting;
     private float _checkedVideoTime;
 
@@ -118,6 +121,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       CurrentTimeline.time = time;
       _placedTime = time;
       _placedAt = Time.time;
+      _videoCheckDue = false;
       if (_running || _pausedAt >= 0f) WaitForCheck();
     }
 
@@ -138,6 +142,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       _startDue = false;
       _running = false;
       _withoutVideo = false;
+      _videoCheckDue = false;
       _placedTime = 0f;
       if (!Utilities.IsValid(CurrentTimeline)) return;
 
@@ -186,12 +191,17 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
     // A video is asked to play some time before it starts, and may be paused
     // again meanwhile without a word: a timeline that stands waits for the
-    // start.
+    // start, unless it went on without a video before. The one who plays it
+    // again hears of that from here alone.
     public override void AfterVideoPlayed()
     {
       if (!Utilities.IsValid(_controller)) return;
       _startDue = _controller.IsStarting || !_controller.HasStarted;
-      if (_startDue) return;
+      if (_startDue)
+      {
+        if (_withoutVideo && !_controller.IsStarting) FollowSharedState();
+        return;
+      }
       _withoutVideo = false;
       PlayTimeline(VideoPlace);
     }
@@ -280,10 +290,10 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       FollowTrack();
       if (!Utilities.IsValid(CurrentTimeline)) return;
       bool shared = _controller.HasSharedVideoTime;
+      if (shared && !HasVideo) _withoutVideo = true;
       switch (_controller.SyncedState)
       {
         case PlayerState.Playing:
-          if (shared && !HasVideo) _withoutVideo = true;
           if (_running) CheckSharedPlace();
           else if (_withoutVideo) PlayTimeline(_controller.SharedVideoTime);
           break;
@@ -298,8 +308,9 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       }
     }
 
-    // Whether there is a video here to go by.
-    private bool HasVideo => !_controller.Stopped && !_controller.IsLoading && !_ended && !_withoutVideo;
+    // Whether there is a video here to go by. One that got ready tells where it
+    // is put while all stands, and nothing more until it starts.
+    private bool HasVideo => !_controller.Stopped && !_controller.IsLoading && !_ended && (!_withoutVideo || _pausedAt >= 0f);
 
     private bool GoesBySharedTime => _controller.HasSharedVideoTime && (_controller.HasSharedLiveTime || !HasVideo);
 
@@ -317,9 +328,10 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     // Once a second while the timeline shows. Whatever put it off, a hitch, a
     // video that stood still to load, or a place taken in the middle of a
     // seek, is put right here (issue #399). A video that everyone shares needs
-    // no check: the controller moves it to its place, and tells of the move.
-    // Nor is there one at another speed, which the timeline does not take: it
-    // would jump all the while, and is put right as the speed changes
+    // no check, as the controller moves it to its place and tells of the move,
+    // except once after a change of speed during a seek (_videoCheckDue). Nor is
+    // there one while the timeline runs at another speed, which it does not
+    // take: it would jump all the while, and is put right as the speed changes
     // (AfterSpeedChanged). A live stream takes none either.
     public void _CheckPlace()
     {
@@ -327,17 +339,20 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       if (!Utilities.IsValid(_controller) || !Utilities.IsValid(CurrentTimeline)) return;
       if (!_running && _pausedAt < 0f) return;
       WaitForCheck();
-      if (!Mathf.Approximately(_controller.Speed, 1f) && !_controller.HasSharedLiveTime) return;
+      if (_running && !Mathf.Approximately(_controller.Speed, 1f) && !_controller.HasSharedLiveTime) return;
 
       CheckSharedPlace();
-      if (!_controller.IsLocal) return;
+      if (!_controller.IsLocal && !_videoCheckDue) return;
       // One that has not moved is loading. A picture and a live stream have no
       // place.
       float videoTime = _controller.VideoTime;
       bool still = _running && videoTime == _checkedVideoTime;
       _checkedVideoTime = videoTime;
       if (still || !HasVideo || _controller.IsLive || _controller.Duration <= 0f) return;
-      if (Time.time - _placedAt >= AFTER_PLACE_WAIT) CheckPlace(videoTime, VIDEO_MARGIN);
+      if (Time.time - _placedAt < AFTER_PLACE_WAIT) return;
+      // No clock runs in a pause here either.
+      CheckPlace(videoTime, _pausedAt >= 0f ? 0f : _videoCheckDue ? SHARED_MARGIN : VIDEO_MARGIN);
+      _videoCheckDue = false;
     }
 
     public override void AfterTimeChanged(float time)
@@ -349,13 +364,16 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     // move of the video tells of it, as the others' does, and the timeline
     // would stay off by what it did not follow at the other speed. It goes by
     // the video, which may be off the shared place by this player's delay after
-    // a seek to the beginning, unless a seek may still be under way. A timeline
-    // that stands is in its place already.
+    // a seek to the beginning. While a seek may still be under way it takes the
+    // shared place, and the video is asked once the seek is over. A timeline that
+    // stands is in its place already.
     public override void AfterSpeedChanged(float speed)
     {
       if (!_running || !Utilities.IsValid(_controller) || !_controller.HasSharedVideoTime) return;
-      bool byVideo = HasVideo && !_controller.HasSharedLiveTime && Time.time - _placedAt >= AFTER_PLACE_WAIT;
+      bool hasPlace = HasVideo && !_controller.HasSharedLiveTime;
+      bool byVideo = hasPlace && Time.time - _placedAt >= AFTER_PLACE_WAIT;
       CheckPlace(byVideo ? _controller.VideoTime : _controller.SharedVideoTime, SHARED_MARGIN);
+      _videoCheckDue = hasPlace && !byVideo;
     }
 
     // Also where a track is ended in the middle of another stop, such as that of
