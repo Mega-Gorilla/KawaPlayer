@@ -18,7 +18,8 @@ namespace Yamadev.YamaStream
     // None can be a translation key.
     private const string YouTubePageAsked = "asked";
     private const string YouTubePageUnclear = "unclear";
-    private const string YouTubePagePlayed = "played";
+    // Still being read, but asked for before the video got ready.
+    private const string YouTubePageOutdated = "outdated";
 
     // What the page of a URL said: a translation key when the video cannot be
     // played, empty when it can, or one of the three above. A URL in it is not
@@ -31,6 +32,12 @@ namespace Yamadev.YamaStream
     // the last, as the page may come later than either.
     private bool _hadPlayerError;
 
+    // The URL whose video got ready since the track was chosen, or empty. It
+    // plays, whatever its page says. That holds only until the next choice, as
+    // the player does not say which video is ready: it may have been the one
+    // chosen before.
+    private string _playedUrl = string.Empty;
+
     // The translation key of why this video cannot be played however often it
     // is tried, or empty when that is not known. Once it is known it holds
     // whatever the error of a later try, so that the page and that error give
@@ -39,9 +46,9 @@ namespace Yamadev.YamaStream
     {
       get
       {
-        if (!_hadPlayerError) return string.Empty;
+        if (!_hadPlayerError || !string.IsNullOrEmpty(_playedUrl)) return string.Empty;
         string state = GetYouTubePage(TrackUtils.GetUrl(Track).Get());
-        return state == YouTubePageAsked || state == YouTubePageUnclear || state == YouTubePagePlayed ? string.Empty : state;
+        return state == YouTubePageAsked || state == YouTubePageUnclear || state == YouTubePageOutdated ? string.Empty : state;
       }
     }
 
@@ -59,17 +66,23 @@ namespace Yamadev.YamaStream
     }
 
     // response is null when the page could not be read. What is known for
-    // certain already stays: a video that got ready while its page was being
-    // read plays, and a page read twice, by a module too, may not load the
-    // second time.
+    // certain already stays: a page read twice, by a module too, may not load
+    // the second time.
     public void SetYouTubePage(string url, DataDictionary response)
     {
       if (!YouTubePageParser.CanRead(url)) return;
       string known = GetYouTubePage(url);
+      bool current = TrackUtils.GetUrl(Track).Get() == url;
+      if (known == YouTubePageOutdated)
+      {
+        _youTubePages.Remove(url);
+        if (current && _hadPlayerError) ReadYouTubePage();
+        return;
+      }
       if (_youTubePages.ContainsKey(url) && known != YouTubePageAsked && known != YouTubePageUnclear) return;
       string reason = YouTubePageParser.GetUnplayableReason(response);
       _youTubePages.SetValue(url, string.IsNullOrEmpty(reason) && !YouTubePageParser.IsPlayable(response) ? YouTubePageUnclear : reason);
-      if (TrackUtils.GetUrl(Track).Get() != url || string.IsNullOrEmpty(UnplayableReason)) return;
+      if (!current || string.IsNullOrEmpty(UnplayableReason)) return;
 
       // A try already loading goes on, and is the last if it fails too.
       if (_retryWaiting)
@@ -93,22 +106,23 @@ namespace Yamadev.YamaStream
 #endif
     }
 
-    // A page that said nothing for certain -- YouTube asked whether a bot
-    // reads it, or it did not load -- may do so the next time the video is
-    // chosen. That a video got ready holds until then too: the player does not
-    // say which URL is ready, and it may have been the one chosen before.
-    private void ForgetUnclearYouTubePage()
+    // As a track is chosen. A page that said nothing for certain -- YouTube
+    // asked whether a bot reads it, or it did not load -- may do so this time.
+    // One read before its video got ready is read again if it fails, and what
+    // still comes of it is not taken.
+    private void ForgetYouTubePages()
     {
+      if (GetYouTubePage(_playedUrl) == YouTubePageAsked) _youTubePages.SetValue(_playedUrl, YouTubePageOutdated);
+      else if (GetYouTubePage(_playedUrl) != YouTubePageOutdated) _youTubePages.Remove(_playedUrl);
+      _playedUrl = string.Empty;
       string url = TrackUtils.GetUrl(Track).Get();
-      string state = GetYouTubePage(url);
-      if (state == YouTubePageUnclear || state == YouTubePagePlayed) _youTubePages.Remove(url);
+      if (GetYouTubePage(url) == YouTubePageUnclear) _youTubePages.Remove(url);
     }
 
-    // A video that got ready plays, whatever its page said.
-    private void MarkYouTubePagePlayable()
+    private void NoteYouTubePlayed()
     {
       string url = TrackUtils.GetUrl(Track).Get();
-      if (YouTubePageParser.CanRead(url)) _youTubePages.SetValue(url, YouTubePagePlayed);
+      if (YouTubePageParser.CanRead(url)) _playedUrl = url;
     }
 
     public override void OnStringLoadSuccess(IVRCStringDownload result)
