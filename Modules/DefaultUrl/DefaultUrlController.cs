@@ -54,10 +54,13 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       // IsLoading is this player's own download. It says the save loads
       // nothing only where the load would run: on the owner, or on every
       // player when the player is local. Anyone else asks anyway, since
-      // their own download says nothing about the owner's.
-      if (_playlistLoader.IsLoading && _controller.OwnsPlayback) return null;
+      // their own download says nothing about the owner's. The load of the
+      // URL saved before is no reason either: saving another ends it.
+      if (_playlistLoader.IsLoading && _controller.OwnsPlayback && !IsReplacingOwnLoad(url)) return null;
       return _playlistLoader.GetSlotToBeReplaced(_playlistLoader.GetExpectedKey(url));
     }
+
+    private bool IsReplacingOwnLoad(VRCUrl url) => url.Get() != _requestedUrl.Get() && _playlistLoader.CanCancelLoad(_requestedUrl);
 
     public int PlaylistSlotCount => _playlistLoader == null ? 0 : _playlistLoader.UsableSlotCount;
 
@@ -88,7 +91,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       // Another URL was saved, or none.
       if (!string.IsNullOrEmpty(_requestedUrl.Get()) && (!Utilities.IsValid(_defaultUrl) || _defaultUrl.Get() != _requestedUrl.Get()))
       {
-        _playlistLoader.CancelRetry(_requestedUrl);
+        _playlistLoader.CancelLoad(_requestedUrl);
         _requestedUrl = VRCUrl.Empty;
       }
       // The owner starts it, whoever saved it, so that nobody's place is taken

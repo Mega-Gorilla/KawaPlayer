@@ -269,6 +269,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
         return;
       }
 
+      if (addWhenFetched) _loader.HoldRetry();
       _opening = true;
       _addWhenFetched = addWhenFetched;
       _pendingView = view;
