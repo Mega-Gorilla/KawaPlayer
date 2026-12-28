@@ -771,8 +771,9 @@ namespace Yamadev.YamaStream
     private void MoveVideo(float time)
     {
       // One at its last pictures ends by itself, and is not moved among them.
+      // Without a length yet, there are none.
       float last = Duration - LAST_PICTURES;
-      if (_videoEnded || time < last || VideoTime < last) ActiveHandler.Time = time;
+      if (_videoEnded || last <= 0f || time < last || VideoTime < last) ActiveHandler.Time = time;
       _movedTo = time;
       _lastMoveTime = Time.time;
       // One that has ended plays on from there, unless it is still at its end.
