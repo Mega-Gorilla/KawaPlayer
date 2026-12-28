@@ -364,13 +364,23 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       _checkedVideoTime = videoTime;
       if (still || !HasVideo || _controller.IsLive || _controller.Duration <= 0f) return;
       if (Time.time - _placedAt < AFTER_PLACE_WAIT) return;
+      // The controller is about to put this one in its place, and tells of it.
+      if (_videoCheckDue && Mathf.Abs(videoTime - _controller.SharedVideoTime) >= Controller.SYNC_MARGIN) return;
       // No clock runs in a pause here either.
       CheckPlace(videoTime, _pausedAt >= 0f ? 0f : _videoCheckDue ? SHARED_MARGIN : VIDEO_MARGIN);
       _videoCheckDue = false;
     }
 
+    // Another listener may put the video elsewhere as it hears of a pause, before
+    // this one has heard of it.
     public override void AfterTimeChanged(float time)
     {
+      if (Utilities.IsValid(_controller) && _controller.SyncedState == PlayerState.Paused)
+      {
+        FollowTrack();
+        PauseTimeline(time);
+        return;
+      }
       SetTimelineTime(time);
     }
 

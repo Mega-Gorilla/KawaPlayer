@@ -15,7 +15,7 @@ namespace Yamadev.YamaStream
     // check. They were fields, but no inspector showed them, and a value saved
     // in a world would have kept the old timing.
     private const float SYNC_INTERVAL = 1f;
-    private const float SYNC_MARGIN = 0.9f;
+    public const float SYNC_MARGIN = 0.9f;
     [UdonSynced] private float _syncedVideoTime = 0;
     // The server time (Networking.GetServerTimeInMilliseconds) when
     // _syncedVideoTime was taken, or 0 while there is none. GetNetworkDateTime,
