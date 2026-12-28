@@ -430,6 +430,7 @@ namespace Yamadev.YamaStream
       TakeOwnership();
       ShareVideoPlace();
       _syncedState = (byte)PlayerState.Paused;
+      if (_moveHeld) RememberPlace(_movedTo);
       Share();
       ActiveHandler.Pause();
       // Everyone pauses at the same place, this player too.
@@ -742,6 +743,7 @@ namespace Yamadev.YamaStream
       {
         // Chosen on this player's screen, whose delay the others do not have.
         ShareVideoTime(time - _localDelay);
+        RememberPlace(time);
         _beforeBeginning = false;
         RequestSerialization();
       }
@@ -905,6 +907,7 @@ namespace Yamadev.YamaStream
 
     private void LoadTrackLocal(object[] track, bool isReload)
     {
+      if (!isReload) ForgetPlaceChosen();
       _reloading = isReload;
       _replacing = true;
       if (!Stopped) ActiveHandler.Stop();

@@ -29,6 +29,7 @@ namespace Yamadev.YamaStream
         BookPlace(_movesLostUntil);
       }
       _resumeDue = false;
+      ForgetPlaceChosenOncePlaced();
       _playbackNotice++;
       int notice = _playbackNotice;
       int len = _listeners.Length;
@@ -137,6 +138,7 @@ namespace Yamadev.YamaStream
       // played until now (BaseVideoPlayerHandler): what it left is over.
       _startRequested = false;
       ForgetVideoPlace();
+      if (ActiveHandler.TookPlace) ForgetPlaceChosen();
       if (ActiveHandler.TookPlace && OwnsPlayback)
       {
         if (SharesPlayback && !IsStarting) StartAgain();
