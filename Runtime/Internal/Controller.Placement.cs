@@ -53,12 +53,12 @@ namespace Yamadev.YamaStream
     // before the beginning or after the end, where nothing is shared.
     private float _placeChosen = -1f;
 
-    // When this player's video last went back for a round of the section that
-    // repeats.
-    private float _roundMadeAt = -PLACE_WAIT;
-    // How late the video player may tell of an end or a loop: some frames, and
-    // shorter than any round (SHORTEST_SECTION at double speed).
-    private const float LATE_NOTICE = 0.25f;
+    // The video plays on from where it was put, and ends no sooner than this.
+    private float _noEndUntil;
+    // How exact that is, as the length of a video is not.
+    private const float END_ROUNDING = 0.1f;
+    // Before a video that ended while it was taken back is put there again.
+    private const float LATE_NOTICE_WAIT = 0.25f;
 
     private EndNews _endNews;
     // Whether this player was the owner as its video ended.
@@ -80,6 +80,7 @@ namespace Yamadev.YamaStream
       _placeHeld = false;
       _moveHeld = false;
       _beforeBeginning = false;
+      _noEndUntil = 0f;
     }
 
     #region The place chosen in a pause
@@ -220,10 +221,7 @@ namespace Yamadev.YamaStream
       float targetTime = Mathf.Clamp(place, 0, Duration);
       // In seconds of real time.
       if (force || leavesBeginning || roundDue || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
-      {
-        if (roundDue) _roundMadeAt = Time.time;
         SeekLocal(targetTime);
-      }
 
       _lastSync = Time.time;
     }
@@ -238,6 +236,7 @@ namespace Yamadev.YamaStream
       bool sure = Time.time >= ActiveHandler.MovesLostUntil;
       DropHeldMove();
       _movedTo = time;
+      ExpectNoEnd(time);
       _ownOffset = time - SharedVideoPlace();
       _lastMoveTime = Time.time;
       if (ShowsLastPictures && time >= Duration - ActiveHandler.LastPictures) HoldMove();
@@ -326,26 +325,25 @@ namespace Yamadev.YamaStream
       // The owner had moved it already, and it waits here to be placed. Not
       // placed right now: Unity Video Player, moved and played from within
       // this notice, often tells of its end again.
-      if (NoticeIsLate) PlaceVideo(Time.time + LATE_NOTICE);
+      if (NoticeIsLate) PlaceVideo(Mathf.Min(Time.time + LATE_NOTICE_WAIT, _noEndUntil));
       else if (PlaceBooked) PlaceVideo(Time.time + PLACE_WAIT);
       SettleEnd(true);
     }
 
-    // An end or a loop told may be the one of the place before the video went
-    // back for a round: right after that, also if the section was turned off
-    // since, or while no end is near where the video belongs now.
-    private bool NoticeIsLate
+    // A section that repeats up to the video's end takes the video back as it
+    // ends, and that end, or the loop, may be told only after the move, also
+    // once the section is off. It is told apart by when the next one can come.
+    private void ExpectNoEnd(float time)
     {
-      get
-      {
-        if (!HasSharedVideoTime || HasSharedLiveTime) return false;
-        float since = Time.time - _roundMadeAt;
-        if (since < LATE_NOTICE) return true;
-        bool repeats = RepeatsSection;
-        if (repeats ? BelongsElsewhere : since >= PLACE_WAIT) return false;
-        return ((repeats ? SectionEnd : Duration) - OwnVideoPlace()) / Mathf.Max(_speed, 0.1f) > PLACE_WAIT;
-      }
+      float speed = Mathf.Max(_speed, 0.1f);
+      float until = Time.time + Mathf.Min((Duration - time) / speed - END_ROUNDING, PLACE_WAIT);
+      // One that looped by itself is at its beginning already.
+      float before = Mathf.Max(VideoTime, SharedVideoPlace() + _ownOffset);
+      bool wasNearEnd = (RepeatUtils.IsOn(_repeat) || RepeatUtils.IsOn(_toldRepeat)) && (Duration - before) / speed < PLACE_WAIT;
+      _noEndUntil = wasNearEnd ? until : Mathf.Min(_noEndUntil, until);
     }
+
+    private bool NoticeIsLate => HasSharedVideoTime && !HasSharedLiveTime && Time.time < _noEndUntil;
 
     public void _SettleWaitingEnd()
     {

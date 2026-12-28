@@ -170,17 +170,15 @@ namespace Yamadev.YamaStream
     private bool BelongsElsewhere => Mathf.Abs(OwnOffset(SharedVideoPlace()) - _ownOffset) > SECTION_ROUNDING * 2f;
 
     // Turned on, off or changed, by whoever it was, the section can put this
-    // player's video, which has a delay of its own, elsewhere. One at its end
-    // waited there for a round that may not come now, and a place chosen in a
-    // pause does not hold in a section. Before TellRepeat.
+    // player's video, which has a delay of its own, elsewhere: in a pause, where
+    // a place chosen does not hold in a section, exactly. One at its end waited
+    // there for a round that may not come now. Before TellRepeat.
     private void FollowSection()
     {
       if (HasSharedVideoTime)
       {
-        if (_repeat != _toldRepeat && (_placeChosen >= 0f || RepeatUtils.IsOn(_toldRepeat) && ActiveHandler.AtEnd)) PlaceVideo(0f);
-        else if (BelongsElsewhere) FollowSharedTime();
-        else return;
-        _roundMadeAt = Time.time;
+        if (SyncedState == PlayerState.Paused || _placeChosen >= 0f || BelongsElsewhere
+          || (RepeatUtils.IsOn(_toldRepeat) && ActiveHandler.AtEnd)) FollowSharedTime();
       }
       // While it plays, _CheckRepeat does.
       else if (_isLocal && SyncedState == PlayerState.Paused && RepeatsSection && !IsInSection(VideoTime)) SeekLocal(SectionStart);
@@ -400,7 +398,7 @@ namespace Yamadev.YamaStream
         _appliedSyncedServerTimeMs = _syncedServerTimeMs;
         FollowSharedTime();
       }
-      else FollowSection();
+      else if (_repeat != _toldRepeat) FollowSection();
       if (_repeat != _toldRepeat) TellRepeat();
       if (SyncedState == PlayerState.Playing) SettleEnd(false);
       NotifyTrackSynced();

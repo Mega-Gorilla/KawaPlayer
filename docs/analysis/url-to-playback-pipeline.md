@@ -510,7 +510,7 @@ Controller.AfterVideoEnded()                 (Controller.Placement.cs)
     │
     ├── 位置を合わせるのを待っているとき (PlaceBooked) と、
     │   区間リピートで戻す前の終わりの知らせ (NoticeIsLate):
-    │   └── 知らせずに (EndNews.Held)、1 秒 (後のほうは 0.25 秒) 待ってから合わせる。そこも終わりなら、
+    │   └── 知らせずに (EndNews.Held)、1 秒 (後のほうは最大 0.25 秒) 待ってから合わせる。そこも終わりなら、
     │       SettleEnd() が続きを決める → return
     │
     ├── 別の URL の答えが残っているとき (MayGiveWay):

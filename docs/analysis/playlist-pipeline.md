@@ -422,7 +422,7 @@ OnVideoEnd() → AfterVideoEnded()
     │
     ├── 位置を合わせるのを待っているとき (PlaceBooked) と、区間リピートで
     │   戻す前の終わりの知らせ (NoticeIsLate) → 知らせずに
-    │                     (EndNews.Held)、1 秒か 0.25 秒待ってから合わせる。そこも終わり
+    │                     (EndNews.Held)、1 秒か、最大 0.25 秒待ってから合わせる。そこも終わり
     │                     なら、SettleEnd() が続きを決める。return
     │
     ├── 別の URL の答えが残っているとき (MayGiveWay) → 知らせずに 1 秒ごとに

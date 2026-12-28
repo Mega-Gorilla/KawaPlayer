@@ -52,6 +52,8 @@ public partial class Case
     ["section-late-loop"] = x => x.SectionLateLoop(),
     ["section-put"] = x => x.SectionPut(),
     ["section-edge"] = x => x.SectionEdge(),
+    ["section-left"] = x => x.SectionLeft(),
+    ["section-seeks"] = x => x.SectionSeeks(),
     ["section-taken"] = x => x.SectionTaken(),
     ["section-picked"] = x => x.SectionPicked(),
     ["section-local"] = x => x.SectionLocal(),

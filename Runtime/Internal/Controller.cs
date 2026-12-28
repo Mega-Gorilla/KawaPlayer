@@ -669,6 +669,8 @@ namespace Yamadev.YamaStream
       set
       {
         _speed = value;
+        // Its end may come sooner than was worked out as it moved.
+        _noEndUntil = 0f;
         UpdateSpeed();
         CheckRepeat();
         int len = _listeners.Length;
@@ -719,9 +721,9 @@ namespace Yamadev.YamaStream
       }
       else if (placed) FollowSection();
       // Whoever heard of that move may have chosen another track or section,
-      // which all are told of by now.
-      if (_repeat == _toldRepeat) return;
-      TellRepeat();
+      // which all are told of by now. The shared place may have changed even
+      // then, as when the section is the one before again, and is sent.
+      if (_repeat != _toldRepeat) TellRepeat();
       Share();
       // One that is still at its end, without a shared place or with a delay
       // that puts it there, is at the track's now.

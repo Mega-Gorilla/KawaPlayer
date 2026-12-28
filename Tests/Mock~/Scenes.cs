@@ -667,7 +667,7 @@ public partial class Case
     Begin(avpro: false);
     float speed = rnd.Next(4) == 0 ? 2 : 1;
     if (speed != 1) Op(a, "speed 2", () => a.k.Speed = 2f);
-    // As short as a section can be, in half of the runs. The end is told within LATE_NOTICE of the round then.
+    // As short as a section can be, in half of the runs. The end is told within a second of the round, and before the next one can come.
     float length = rnd.Next(2) == 0 ? 8 : 1 + (float)rnd.NextDouble() * .5f;
     // One ahead by its delay is at the end indeed once the section is off.
     if (length == 8 && rnd.Next(2) == 0) Op(b, "delay", () => b.k.LocalDelay = -(float)rnd.NextDouble() * 2);
@@ -675,10 +675,11 @@ public partial class Case
     Go(1);
     var o = rnd.Next(2) == 0 ? a : b;
     if (!Until(() => P(o) > 50 - length * .25, 12) || !Until(() => P(o) < 50 - length * .75, 6)) { Not(); return; }
-    Go(rnd.NextDouble() * (length == 8 ? .3 : .06));
+    double late = length == 8 ? .3 : Math.Min(length / speed - .4, .8) / 2;
+    Go(rnd.NextDouble() * late);
     bool off = rnd.Next(2) == 0;
     if (off) Op(o, "off", () => o.k.Repeat = 0);
-    Go(rnd.NextDouble() * (length == 8 ? .3 : .06));
+    Go(rnd.NextDouble() * late);
     string g = h + (off ? "off: " : "on: ") + (length == 8 ? "" : "short: ");
     if (P(o) > 49.9 || P(o) < 50 - length) { Not(); return; }
     Op(o, "the end told late", () => ((BaseVideoPlayerHandler)o.k.Handler).OnVideoEnd());
@@ -725,6 +726,14 @@ public partial class Case
       Go(1);
       if (!Until(() => P(a) > 49.7, 6) || !Until(() => P(a) < 49.2 && P(a) > 41, 2)) { Not(); return; }
       Op(a, "off", () => a.k.Repeat = 0);
+      // Sooner than it was to come as the video went back.
+      if (speed == 1 && rnd.Next(2) == 0)
+      {
+        Go(rnd.NextDouble() * .4);
+        speed = 2;
+        Op(a, "speed 2", () => a.k.Speed = 2f);
+      }
+
       Go(3);
       Add(h + "the shared place does not loop", a.k.SharedVideoTime > 10, $"seed {seed} {P(a):0.00} {a.k.SharedVideoTime:0.00}");
       Add(h + "off the shared place", r.cl.Any(x => Math.Abs(P(x) - x.k.SharedVideoTime) > .95 * speed), $"seed {seed} {P(a):0.00} {P(b):0.00} {a.k.SharedVideoTime:0.00}");
@@ -750,6 +759,20 @@ public partial class Case
     Begin();
     Op(b, "delay 2", () => b.k.LocalDelay = 2f);
     Go(.5);
+    if (rnd.Next(3) == 0)
+    {
+      // Changed a little in a pause, which moves the one a round ahead by as much.
+      Op(a, "section", () => a.k.Repeat = Section(20f, 26f));
+      Op(a, "seek", () => a.k.SetTime(24.5f + (float)rnd.NextDouble()));
+      Go(1);
+      Op(a, "pause", () => a.k.Pause());
+      Go(1);
+      Op(a, "section a little longer", () => a.k.Repeat = Section(20f, 26f + .002f * rnd.Next(1, 6)));
+      Go(1.5);
+      Add(h + "changed in a pause: elsewhere than its place", r.cl.Any(x => Math.Abs(P(x) - x.k.SharedVideoTime) > .001), $"seed {seed} {P(b):0.0000} {b.k.SharedVideoTime:0.0000}");
+      return;
+    }
+
     bool mend = rnd.Next(2) == 0;
     if (mend)
     {
@@ -810,6 +833,91 @@ public partial class Case
     Add(h + "past the section's end", r.cl.Any(x => P(x) > end + .3 || P(x) < 19.9), $"seed {seed} {to:0.0000} {P(a):0.00} {P(b):0.00}");
     Go(3);
     Add(h + "past the section's end later", r.cl.Any(x => P(x) > end + .3 || P(x) < 19.9), $"seed {seed} {to:0.0000} {P(a):0.00} {P(b):0.00}");
+  }
+
+  // Turned off, the section lets the video of one with a delay go on close to its end, or a seek past the end has just
+  // gone back to the start: the end or the loop of the place the video is at counts, and none from before.
+  void SectionLeft()
+  {
+    Begin();
+    bool loop = rnd.Next(2) == 0;
+    if (loop) Op(a, "loop", () => a.k.Loop = true);
+    if (rnd.Next(2) == 0)
+    {
+      Op(a, "delay 2", () => a.k.LocalDelay = 2f);
+      Op(a, "section", () => a.k.Repeat = Section(42f, 49f));
+      Op(a, "seek 45", () => a.k.SetTime(45f));
+      Go(1);
+      if (!Until(() => P(a) < 44, 9)) { Not(); return; }
+      double shared = 47.1 + rnd.NextDouble() * .85;
+      if (!Until(() => P(a) + 5 >= shared, 9)) { Not(); return; }
+      Op(a, "off", () => a.k.Repeat = 0);
+      Go(3.5);
+      string g = h + "forward: ";
+      if (!loop) Add(g + "not one track on", Cur() != "p1", $"seed {seed} {Cur()} {P(a):0.00} {P(b):0.00}");
+      else Add(g + "off the shared place", Cur() != "p0" || r.cl.Any(x => Math.Abs(P(x) - x.k.SharedVideoTime) > .95), $"seed {seed} {Cur()} {P(a):0.00} {P(b):0.00} {a.k.SharedVideoTime:0.00}");
+      return;
+    }
+
+    Op(a, "section", () => a.k.Repeat = Section(42f, 50f));
+    Op(a, "seek 47", () => a.k.SetTime(47f));
+    Go(1);
+    if (!Until(() => P(a) > 49.5 + rnd.NextDouble() * .45, 9)) { Not(); return; }
+    BaseVRCVideoPlayer.SeekF = rnd.Next(8);
+    Op(a, "seek 50", () => a.k.SetTime(50f));
+    Go(.02 * rnd.Next(4));
+    Op(a, "off", () => a.k.Repeat = 0);
+    Go(.02 * rnd.Next(8));
+    Op(a, "the end told late", () => ((BaseVideoPlayerHandler)a.k.Handler).OnVideoEnd());
+    Go(3);
+    Add(h + "back: the track is over", Cur() != "p0" || r.cl.Any(x => P(x) < 44 || P(x) > 48), $"seed {seed} {Cur()} {P(a):0.00} {P(b):0.00}");
+  }
+
+  // Nothing more is moved than has to be: one that has just got ready is not placed twice, and without a section what
+  // is shared moves nobody anew.
+  void SectionSeeks()
+  {
+    Begin();
+    if (rnd.Next(2) == 0)
+    {
+      Op(b, "delay -2", () => b.k.LocalDelay = -2f);
+      Go(.5);
+      Op(a, "seek 0", () => a.k.SetTime(0f));
+      Go(.3 + rnd.NextDouble() * 1.3);
+      int asked = b.vp[vi].asked.Count;
+      if (b.k.SharedVideoTime > 0) { Not(); return; }
+      Op(a, "loop", () => a.k.Loop = !a.k.Loop);
+      if (!Until(() => b.k.Loop == a.k.Loop, .3)) { Not(); return; }
+      Go(.04);
+      if (b.k.SharedVideoTime > 0) { Not(); return; }
+      Add(h + "moved without a section", b.vp[vi].asked.Count > asked, $"seed {seed}");
+      return;
+    }
+
+    Op(b, "delay 2", () => b.k.LocalDelay = 2f);
+    Op(b, "pause", () => b.k.Pause());
+    Go(.5);
+    Op(b, "seek", () => b.k.SetTime((float)rnd.NextDouble() * 4));
+    Go(1);
+    int k = ready[1];
+    Op(b, "resync", () => b.k.Reload());
+    double load = 1.5, before = rnd.NextDouble() * .2;
+    if (Until(() => ready[1] > k, load - before)) { Not(); return; }
+    Op(a, "section", () => a.k.Repeat = Section(0f, 6f));
+    if (!Until(() => ready[1] > k, 9)) { Not(); return; }
+    double at = r.w.now;
+    var moved = new List<double>();
+    int n = 0;
+    while (r.w.now < at + 1.5)
+    {
+      if (b.vp[vi].asked.Count > n) moved.Add(r.w.now);
+      n = b.vp[vi].asked.Count;
+      r.w.Step();
+    }
+
+    if (av) return;
+    Add(h + "moved twice in a row", moved.Zip(moved.Skip(1)).Any(x => x.Second - x.First < .1), $"seed {seed} {string.Join(" ", moved.Select(x => $"{x - at:0.00}"))}");
+    Add(h + "elsewhere than its place", Math.Abs(P(b) - b.k.SharedVideoTime) > .001, $"seed {seed} {P(b):0.00} {b.k.SharedVideoTime:0.00}");
   }
 
   // One ahead of the others waits at the end when someone turns the section off, and takes the owner's place then: the
@@ -881,9 +989,16 @@ public partial class Case
         o.k.AddListener(picks);
         o.k.AddListener(hears);
       });
-      picks.act = () => o.k.Repeat = Section(30f, 36f);
+      bool back = rnd.Next(2) == 0;
+      picks.act = () => o.k.Repeat = back ? 0 : Section(30f, 36f);
       Op(o, "section", () => o.k.Repeat = Section(20f, 26f));
       Go(3);
+      if (back)
+      {
+        Add(h + "taken back: not everyone is at the same place", Math.Abs(P(a) - P(b)) > .5 || P(o) < 22, $"seed {seed} {P(a):0.00} {P(b):0.00}");
+        return;
+      }
+
       Add(h + "another section is not told once", hears.told != 1 || hears.stale > 0, $"seed {seed} {hears.told} {hears.stale}");
       Add(h + "not in the section picked", r.cl.Any(x => P(x) < 29.9 || P(x) > 36.1), $"seed {seed} {P(a):0.00} {P(b):0.00}");
       return;
