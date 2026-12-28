@@ -177,8 +177,12 @@ namespace Yamadev.YamaStream
     private const float SECTION_CHECK_INTERVAL = 0.5f;
     // One shorter would seek all the time (FitSection).
     private const float SHORTEST_SECTION = 1f;
-    // The round this player's video was last placed in.
-    private int _sectionRound;
+    // The start may come out a little before itself, once a delay was taken
+    // off and put on again: that is not the end of the round before.
+    private const float SECTION_ROUNDING = 0.005f;
+    // How far this player's video was last taken back from the shared place,
+    // by the rounds made.
+    private float _takenBack;
 
     // The same on every player, also on one whose own video has failed and
     // gives no length: it may be the owner, and pause or turn the section off.
@@ -193,23 +197,31 @@ namespace Yamadev.YamaStream
     private float PickInSection(float place) => RepeatsSection && !IsInSection(place) ? SectionStart : place;
 
     // Gone round within the section that repeats, if one does.
-    private float InSection(float place) => RepeatsSection ? SectionStart + Mathf.Repeat(place - SectionStart, SectionEnd - SectionStart) : place;
+    private float InSection(float place) => RepeatsSection ? Mathf.Max(place - RoundsBefore(place), SectionStart) : place;
 
-    private int SectionRound()
+    // How long the rounds before a place took.
+    private float RoundsBefore(float place)
     {
-      if (!RepeatsSection) return 0;
-      return Mathf.FloorToInt((SharedVideoPlace() + _localDelay - SectionStart) / (SectionEnd - SectionStart));
+      if (!RepeatsSection) return 0f;
+      float length = SectionEnd - SectionStart;
+      return Mathf.Floor((place - SectionStart + SECTION_ROUNDING) / length) * length;
     }
 
+    // Whether this player's video was last placed in another round, or by
+    // another section, than it belongs in.
+    private bool IsRoundDue => Mathf.Abs(RoundsBefore(SharedVideoPlace() + _localDelay) - _takenBack) > SECTION_ROUNDING * 2f;
+
     // Turned on, off or changed, the section can put this player's video,
-    // which has a delay of its own, in another round.
+    // which has a delay of its own, elsewhere.
     private void FollowSection()
     {
-      if (HasSharedVideoTime && SectionRound() != _sectionRound) FollowSharedTime();
+      if (HasSharedVideoTime && IsRoundDue) FollowSharedTime();
     }
 
     // What is shared is the section that repeats, so that everyone sees the
     // one that does: long enough, and within the video.
+    // One turned on before the length was known is mended as the video gets
+    // ready (AfterVideoReady).
     private ulong FitSection(ulong repeat)
     {
       if (!RepeatUtils.IsOn(repeat)) return repeat;
@@ -256,10 +268,11 @@ namespace Yamadev.YamaStream
     {
       if (!SharesPlayback || !HasSyncedVideoTime) return;
       // A round the video has yet to go back for is still to be made.
-      int roundsDue = SectionRound() - _sectionRound;
-      _syncedVideoTime = InSection(SharedVideoPlace());
+      float place = SharedVideoPlace();
+      float takenBack = _takenBack - place;
+      _syncedVideoTime = InSection(place);
       MarkSharedTime(SharedClockNow());
-      _sectionRound -= roundsDue;
+      _takenBack = takenBack + _syncedVideoTime;
     }
 
     // 0 means that there is no shared time.
@@ -281,7 +294,7 @@ namespace Yamadev.YamaStream
     {
       _syncedServerTimeMs = serverTimeMs;
       _appliedSyncedServerTimeMs = serverTimeMs;
-      _sectionRound = SectionRound();
+      _takenBack = RoundsBefore(SharedVideoPlace() + _localDelay);
     }
 
     // Made of the time and of who selects: two players who each take the
@@ -348,15 +361,15 @@ namespace Yamadev.YamaStream
       }
 
       float place = PlaceHere();
-      int round = SectionRound();
+      bool roundDue = IsRoundDue;
       bool leavesBeginning = _beforeBeginning && place >= 0f;
       _beforeBeginning = place < 0f;
       float targetTime = Mathf.Clamp(place, 0, Duration);
       _lastSync = Time.time;
       // In seconds of real time.
-      if (force || leavesBeginning || round != _sectionRound || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
+      if (force || leavesBeginning || roundDue || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
       {
-        _sectionRound = round;
+        _takenBack = RoundsBefore(SharedVideoPlace() + _localDelay);
         SeekLocal(targetTime);
       }
     }
@@ -487,6 +500,7 @@ namespace Yamadev.YamaStream
         FollowSharedTime();
       }
       else FollowSection();
+      if (_repeat != _toldRepeat) SyncedRepeat = _repeat;
       NotifyTrackSynced();
     }
 

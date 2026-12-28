@@ -107,6 +107,7 @@ namespace Yamadev.YamaStream
       {
         _syncedState = (byte)PlayerState.Idle;
         _repeat = 0;
+        _toldRepeat = 0;
       }
       // Read before the track goes, and told only once all is settled.
       if (_stopEndsShared && !_isLocal) UpdateSharedTitle();
@@ -142,6 +143,12 @@ namespace Yamadev.YamaStream
         if (SharesPlayback && !IsStarting) StartAgain();
         // The section was chosen on the video that gave way.
         if (RepeatUtils.IsOn(_repeat)) SyncedRepeat = 0;
+      }
+      ulong section = FitSection(_repeat);
+      if (OwnsPlayback && section != _repeat)
+      {
+        SyncedRepeat = section;
+        Share();
       }
       ApplySyncedState();
       CheckRepeat();
@@ -283,11 +290,14 @@ namespace Yamadev.YamaStream
         return;
       }
       // It waits at its end until the section's next round (_CheckRepeat), and
-      // tells of it if the section is turned off before.
+      // tells of it if the section is turned off before. Where that round is
+      // not near, it was made just before: the end came of the place before
+      // the move, which is made again.
       if (RepeatsSection)
       {
         _endUntold = true;
         _videoEnded = true;
+        if (HasSharedVideoTime && !IsRoundDue && (SectionEnd - PlaceHere()) / Mathf.Max(_speed, 0.1f) > PLACE_WAIT) PlaceAt(Time.time + PLACE_WAIT);
         return;
       }
       // The track goes on with the video that is still to come, if one is.
