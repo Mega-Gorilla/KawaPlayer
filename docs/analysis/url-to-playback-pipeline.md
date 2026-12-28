@@ -206,8 +206,9 @@ LoadUrl(url)                                 使うハンドラー（フォー�
     ├── _loading = true
     ├── _isError = false
     │
-    └── BeginLoad()                         この動画プレイヤーの前の LoadURL から 5.1 秒たっていなければ、
-        │                                   たつまで待ってから呼ぶ（待つあいだに届く前の曲の結果は使わない）
+    └── BeginLoad()                         この Controller の前の LoadURL から 5.1 秒たっていなければ (LoadsFrom。
+        │                                   もう一方の動画プレイヤーの読み込みも数える)、たつまで待ってから
+        │                                   呼ぶ（待つあいだに届く前の曲の結果は使わない）
         └── _baseVideoPlayer.LoadURL(url)   VRChat SDK API呼び出し。この中で断られたとき
                                             (RateLimited) は、次のフレームで知らせる
 
