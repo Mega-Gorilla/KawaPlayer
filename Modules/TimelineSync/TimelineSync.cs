@@ -259,6 +259,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       if (_controller.HasSharedLiveTime)
       {
         _ended = true;
+        FollowSharedState();
         return;
       }
       PauseTimeline(StoppedPlace);

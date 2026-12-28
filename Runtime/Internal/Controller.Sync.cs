@@ -15,7 +15,6 @@ namespace Yamadev.YamaStream
     // check. They were fields, but no inspector showed them, and a value saved
     // in a world would have kept the old timing.
     private const float SYNC_INTERVAL = 1f;
-    public const float SYNC_MARGIN = 0.9f;
     [UdonSynced] private float _syncedVideoTime = 0;
     // The server time (Networking.GetServerTimeInMilliseconds) when
     // _syncedVideoTime was taken, or 0 while there is none. GetNetworkDateTime,
@@ -44,32 +43,9 @@ namespace Yamadev.YamaStream
     // A load can finish before or after the owner's state arrives. Both
     // paths use this decision, as does a new owner already ready to start.
     private bool _startRequested;
-    // This player's video ended while someone else was the owner, whose own
-    // still played. Whoever becomes the owner then has no end to come.
-    private bool _videoEnded;
-    // A live stream loaded again after it was over, as a recording, may end
-    // here while it goes on for the others.
-    private bool RecordingEnded => _videoEnded && HasSharedLiveTime;
-    // It was moved back from its end, and has not played since: it plays on
-    // once the listeners have been told of the move, or, moved while paused,
-    // with the next play. Moved to its end again before that, it has ended.
-    private bool _resumeDue;
     // This player's delay puts its video before the beginning, where it cannot
     // be: it is placed once the shared place has gone far enough.
     private bool _beforeBeginning;
-
-    // VRChat does not tell when a seek is done, and until then the video player
-    // may give the place it was at before, or that of an earlier seek. So a
-    // video that was moved is left alone for a while, as VideoTXL does, before
-    // a drift is put right.
-    private const float AFTER_MOVE_WAIT = 5f;
-    private float _lastMoveTime = -AFTER_MOVE_WAIT;
-
-    // The move being told of (MoveVideo).
-    private const int MOVE_ROUNDS = 3;
-    private bool _tellingMove;
-    private bool _moveUntold;
-    private float _movedTo;
 
     private void ApplySyncedState()
     {
@@ -103,7 +79,7 @@ namespace Yamadev.YamaStream
           break;
         case PlayerState.Playing:
           // One that ended here stays there until it is moved from its end.
-          if (!IsPlaying && !_videoEnded) ActiveHandler.Play();
+          if (!IsPlaying && !ActiveHandler.AtEnd) ActiveHandler.Play();
           break;
         case PlayerState.Paused:
           if (!Paused) ActiveHandler.Pause();
@@ -118,7 +94,8 @@ namespace Yamadev.YamaStream
       {
         if (value == _localDelay) return;
         _localDelay = value;
-        EnsureVideoTime(true);
+        ForgetPlaceChosen();
+        PlaceVideo(0f);
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
         {
@@ -130,6 +107,7 @@ namespace Yamadev.YamaStream
 
     private void ShareVideoTime(float time)
     {
+      ForgetPlaceChosen();
       _syncedVideoTime = Mathf.Clamp(time, 0f, Duration);
       MarkSharedTime(SharedClockNow());
     }
@@ -159,7 +137,7 @@ namespace Yamadev.YamaStream
       get
       {
         if (!HasSharedVideoTime) return VideoTime;
-        float place = Mathf.Max(SharedVideoPlace() + (_syncedLive ? 0f : _localDelay), 0f);
+        float place = Mathf.Max(OwnVideoPlace(), 0f);
         return Duration > 0f && !_syncedLive ? Mathf.Min(place, Duration) : place;
       }
     }
@@ -170,7 +148,9 @@ namespace Yamadev.YamaStream
     private void ShareVideoPlace()
     {
       if (!SharesPlayback || !HasSyncedVideoTime) return;
-      _syncedVideoTime = SharedVideoPlace();
+      float place = SharedVideoPlace();
+      MovePlaceChosen(place - _syncedVideoTime);
+      _syncedVideoTime = place;
       // While this player's video is held up, the shared time may run past the
       // end of a repeated section, which it goes back at. A live stream has none.
       if (RepeatUtils.IsOn(_repeat) && !_syncedLive)
@@ -187,6 +167,7 @@ namespace Yamadev.YamaStream
 
     private void ResetSyncedVideoTime()
     {
+      ForgetPlaceChosen();
       _syncedVideoTime = 0;
       MarkSharedTime(0);
     }
@@ -215,47 +196,6 @@ namespace Yamadev.YamaStream
     private float SecondsSinceSyncedVideoTime()
     {
       return (float)Networking.CalculateServerDeltaTime(Networking.GetServerTimeInSeconds(), _syncedServerTimeMs * 0.001);
-    }
-
-    private void EnsureVideoTime(bool force = false)
-    {
-      if (!HasSyncedVideoTime || Stopped || IsLoading || IsLive || Duration <= 0f)
-      {
-        _lastSync = Time.time;
-        return;
-      }
-
-      float place = SharedVideoPlace() + _localDelay;
-      bool leavesBeginning = _beforeBeginning && place >= 0f;
-      _beforeBeginning = place < 0f;
-      float targetTime = Mathf.Clamp(place, 0, Duration);
-      // In seconds of real time. The owner's video, which goes back at the end
-      // of a repeated section, is not taken past it.
-      if (force || leavesBeginning || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
-      {
-        if (!force && OwnsPlayback && RepeatUtils.IsOn(_repeat) && targetTime > RepeatUtils.GetEndTime(_repeat))
-          SetTime(RepeatUtils.GetStartTime(_repeat));
-        else
-          SeekLocal(targetTime);
-      }
-
-      _lastSync = Time.time;
-    }
-
-    // The check made once a second while playing. A video that has not moved
-    // since the last check is buffering: seeking again would throw away what
-    // has loaded, and leave it stuck.
-    private void CheckVideoTime()
-    {
-      float videoTime = VideoTime;
-      bool moving = videoTime != _lastCheckedVideoTime;
-      _lastCheckedVideoTime = videoTime;
-      if (!moving || Time.time - _lastMoveTime < AFTER_MOVE_WAIT)
-      {
-        _lastSync = Time.time;
-        return;
-      }
-      EnsureVideoTime();
     }
 
     // What is shared changes only when the owner selects a track or stops,
@@ -327,6 +267,7 @@ namespace Yamadev.YamaStream
 
     public override void OnDeserialization()
     {
+      if (_syncedServerTimeMs != _appliedSyncedServerTimeMs) ForgetPlaceChosen();
       if (SyncedState == PlayerState.Idle)
       {
         // Stopped to change the player: as where it was changed, no listener
@@ -365,8 +306,9 @@ namespace Yamadev.YamaStream
       if (_syncedServerTimeMs != _appliedSyncedServerTimeMs)
       {
         _appliedSyncedServerTimeMs = _syncedServerTimeMs;
-        EnsureVideoTime(true);
+        FollowSharedTime();
       }
+      if (SyncedState == PlayerState.Playing) SettleEnd(false);
       NotifyTrackSynced();
     }
 

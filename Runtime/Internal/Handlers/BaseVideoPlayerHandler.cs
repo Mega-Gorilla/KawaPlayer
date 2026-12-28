@@ -41,6 +41,9 @@ namespace Yamadev.YamaStream
     // How many loads VRChat has yet to answer. Some are never answered, so the
     // count alone does not tell whose video gets ready.
     private int _unanswered;
+    // The latest answer seen in VRChat came 47 s after its load began.
+    private const float ANSWER_LIMIT = 60f;
+    private bool AnswersLost => UnityEngine.Time.time - _loadStartedAt >= ANSWER_LIMIT;
     // The URL asked for last, and whether it was the one before as well, as
     // for a ReSync.
     private string _askedUrl = string.Empty;
@@ -49,6 +52,9 @@ namespace Yamadev.YamaStream
     // asked for. Asking again keeps that until a video has got ready for it:
     // from then on, two that get ready may both be its own.
     private bool _urlChanged;
+    // Whether a load for another URL may still be unanswered, however often
+    // this one was asked for since.
+    private bool _otherUnanswered;
     // The length of the last video that got ready for this URL, or -1 while
     // none has.
     private float _readyLength = -1f;
@@ -59,6 +65,23 @@ namespace Yamadev.YamaStream
     private bool _asking;
     private bool _refused;
     private int _refusal;
+
+    // Unity Video Player stands still at times when a video that has just got
+    // ready is moved twice within about 0.1 s.
+    private const float SETTLE_TIME = 1f;
+    // Played after its end, Unity Video Player starts from the beginning even
+    // when it was moved just before, and at times tells of its end once more a
+    // frame later. Once it plays, it takes the move.
+    private const float RESUME_TIME = 0.1f;
+    // Moved to its end while it shows its last picture, Unity Video Player
+    // stands there and never tells its end: the next track does not come. This
+    // is as long as a picture of 10 a second.
+    private const float LAST_PICTURES = 0.1f;
+    private bool _atEnd;
+    private bool _movedFromEnd;
+    private float _movesLostUntil;
+    private float _placeAgainAt;
+    private float _readyAt = -SETTLE_TIME;
 
     private void Start()
     {
@@ -141,6 +164,31 @@ namespace Yamadev.YamaStream
 
     public override bool TookPlace => _tookPlace;
 
+    public override bool MayGiveWay => _otherUnanswered && _unanswered > 0 && !AnswersLost;
+
+    public override bool AtEnd => _atEnd;
+
+    public override bool MovedFromEnd => _movedFromEnd;
+
+    public override float MovesLostUntil => _movesLostUntil;
+
+    public override float PlaceAgainAt => _placeAgainAt;
+
+    public override float LastPictures => _type == VideoPlayerType.UnityVideoPlayer ? LAST_PICTURES : 0f;
+
+    public override void DropEnd()
+    {
+      _atEnd = false;
+      _movedFromEnd = false;
+    }
+
+    private void ForgetPlace()
+    {
+      DropEnd();
+      _movesLostUntil = 0f;
+      _placeAgainAt = 0f;
+    }
+
     public override bool IsError => _isError;
 
     public override bool Loop
@@ -217,6 +265,12 @@ namespace Yamadev.YamaStream
       {
         if (!Utilities.IsValid(_baseVideoPlayer)) return;
         _baseVideoPlayer.SetTime(value);
+        if (_atEnd || _movedFromEnd)
+        {
+          _atEnd = value >= Duration;
+          _movedFromEnd = !_atEnd;
+        }
+        if (UnityEngine.Time.time - _readyAt < SETTLE_TIME) _movesLostUntil = UnityEngine.Time.time + SETTLE_TIME;
       }
     }
 
@@ -273,14 +327,15 @@ namespace Yamadev.YamaStream
     private void BeginLoad()
     {
       _waiting = false;
+      ForgetPlace();
       if (Utilities.IsValid(_listener)) _listener.BeforeVideoLoad();
       if (UrlUtils.IsVimeoEmbedCode(_loadedUrl.Get()))
       {
         Refuse(VideoError.InvalidURL);
         return;
       }
-      _loadStartedAt = UnityEngine.Time.time;
       CountAsked(_loadedUrl.Get());
+      _loadStartedAt = UnityEngine.Time.time;
       _asking = true;
       _baseVideoPlayer.LoadURL(_loadedUrl);
       _asking = false;
@@ -310,11 +365,13 @@ namespace Yamadev.YamaStream
       _loading = false;
       _stopped = true;
       _isError = true;
+      ForgetPlace();
       if (Utilities.IsValid(_listener)) _listener.AfterVideoErrorOccurred(videoError);
     }
 
     private void CountAsked(string url)
     {
+      if (AnswersLost) _unanswered = 0;
       _askedAgain = url == _askedUrl;
       if (!_askedAgain)
       {
@@ -323,6 +380,7 @@ namespace Yamadev.YamaStream
         _readyLength = -1f;
       }
       else if (_readyLength != -1f) _urlChanged = false;
+      _otherUnanswered = _unanswered > 0 && (!_askedAgain || _otherUnanswered);
       _unanswered++;
     }
 
@@ -338,7 +396,11 @@ namespace Yamadev.YamaStream
     public override void Play()
     {
       if (_stopped || IsPlaying || !Utilities.IsValid(_baseVideoPlayer)) return;
+      bool again = _type == VideoPlayerType.UnityVideoPlayer && _movedFromEnd;
       _baseVideoPlayer.Play();
+      _placeAgainAt = again ? UnityEngine.Time.time + RESUME_TIME : 0f;
+      if (again) _movesLostUntil = _placeAgainAt;
+      DropEnd();
       if (Utilities.IsValid(_listener)) _listener.AfterVideoPlayed();
     }
 
@@ -365,6 +427,7 @@ namespace Yamadev.YamaStream
       _loading = false;
       _stopped = true;
       _isError = false;
+      ForgetPlace();
 
       if (!Utilities.IsValid(_videoTexture) && Utilities.IsValid(_blitTexture))
       {
@@ -418,6 +481,8 @@ namespace Yamadev.YamaStream
       _readyLength = length;
       _loading = false;
       _hasStarted = false;
+      ForgetPlace();
+      _readyAt = UnityEngine.Time.time;
 
       // A video just ready tells its texture even when it is the one told
       // before (a player reuses its texture): since then, an error stopped
@@ -437,6 +502,10 @@ namespace Yamadev.YamaStream
     public override void OnVideoEnd()
     {
       if (_stopped || _loading || IsLive || Duration == 0) return;
+      // The end from before it was moved back: a video that stands ends no more.
+      if (_movedFromEnd && !IsPlaying) return;
+      ForgetPlace();
+      _atEnd = true;
       if (Utilities.IsValid(_listener)) _listener.AfterVideoEnded();
     }
 

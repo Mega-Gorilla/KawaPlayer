@@ -11,6 +11,7 @@ YamaPlayer は VRChat SDK3 (UdonSharp) 上で動作する高機能動画プレ�
 |---------|------|
 | `Runtime/Internal/Controller.cs` | メインコントローラ・再生制御 |
 | `Runtime/Internal/Controller.Sync.cs` | ネットワーク同期 |
+| `Runtime/Internal/Controller.Placement.cs` | 動画の位置合わせと、動画の終わり |
 | `Runtime/Internal/Controller.Events.cs` | イベントハンドリング・エラーリトライ |
 | `Runtime/Internal/Controller.Playlist.cs` | プレイリスト・キュー・シャッフル |
 | `Runtime/Internal/Controller.Audio.cs` | 音声制御 |
@@ -198,18 +199,17 @@ LoadTrackLocal(track, isReload)
 
 ```csharp
 // BaseVideoPlayerHandler.cs
-LoadUrl(url)
+LoadUrl(url)                                 使うハンドラー（フォールバックを含む）は Controller が選ぶ
     │
-    ├── UseFallbackHandler の場合:
-    │   └── _fallbackHandler.LoadUrl(url)   フォールバックに委譲
-    │
-    ├── _baseVideoPlayer.LoadURL(url)       VRChat SDK API呼び出し
-    │                                       この動画プレイヤーの前の LoadURL から 5.1 秒たっていなければ、
-    │                                       たつまで待ってから呼ぶ（待つあいだに届く前の曲の結果は使わない）
     ├── _loadedUrl = url
     ├── _stopped = false
     ├── _loading = true
-    └── _isError = false
+    ├── _isError = false
+    │
+    └── BeginLoad()                         この動画プレイヤーの前の LoadURL から 5.1 秒たっていなければ、
+        │                                   たつまで待ってから呼ぶ（待つあいだに届く前の曲の結果は使わない）
+        └── _baseVideoPlayer.LoadURL(url)   VRChat SDK API呼び出し。この中で断られたとき
+                                            (RateLimited) は、次のフレームで知らせる
 
     [VRChat SDK 内部処理]
     ├── URL解決 (YouTube → ストリームURL変換)
@@ -277,7 +277,9 @@ Controller.AfterVideoReady()                 (Controller.Events.cs)
     │   └── Idle     → Handler.Stop()
     │
     ├── CheckRepeat()                        リピート区間チェック開始
-    ├── EnsureVideoTime(true)                共有の時刻があれば、その位置へ
+    ├── PlaceVideo(0)                        共有の時刻があれば、その位置へ
+    │   (オーナーでない人の動画が入れ替わったとき (TookPlace) は、
+    │    PlaceVideo(今 + 1 秒) で待ってから)
     │
     └── 全リスナーに AfterVideoReady 通知
 ```
@@ -399,7 +401,11 @@ PlayTrack()
                                                │   Idle     → Handler.Stop()
                                                │
                                                ├── 新しい共有の時刻が届いた場合:
-                                               │   └── EnsureVideoTime(true)
+                                               │   └── FollowSharedTime()
+                                               │       PlaceVideo(0)。動かした
+                                               │       直後で、次のシークが失われるかも
+                                               │       しれないあいだ (MovesLostUntil)
+                                               │       なら、その時刻まで待つ
                                                │
                                                └── AfterTrackSynced イベント
 ```
@@ -409,7 +415,7 @@ PlayTrack()
 VRChat の **サーバーの時刻** を使う。だれが、いつ値を送り、いつ合わせるかは [再生の同期](playback-sync.md) にある。
 
 ```csharp
-// Controller.Sync.cs
+// Controller.Sync.cs と Controller.Placement.cs
 ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay
     _syncedVideoTime = Clamp(time, 0, Duration)
     _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()   // 自分は合わせ終えたものとして覚える
@@ -426,7 +432,8 @@ EnsureVideoTime(force):               // ライブ配信 (IsLive) では何も�
     leavesBeginning = 前は place < 0 (_beforeBeginning) で、今は place >= 0
     targetTime = Clamp(place, 0, Duration)
     if force または leavesBeginning または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
-        SeekLocal(targetTime)
+        SeekLocal(targetTime)            // 動画プレイヤーに渡すのは PlaceAt()。Unity Video Player が
+                                         // 最後のコマを流しているときは、保留する (HoldMove)
 ```
 
 **特徴**:
@@ -494,7 +501,14 @@ ErrorRetry()
 OnVideoEnd()
     │
     ▼
-Controller.AfterVideoEnded()                 (Controller.Events.cs:131-155)
+Controller.AfterVideoEnded()                 (Controller.Events.cs)
+    │
+    ├── 位置を合わせるのを待っているとき (PlaceBooked):
+    │   └── 知らせずに (EndNews.Held)、1 秒待ってから合わせる。そこも終わりなら、
+    │       SettleEnd() が続きを決める → return
+    │
+    ├── 別の URL の答えが残っているとき (MayGiveWay):
+    │   └── 知らせずに待つ (EndNews.Held)。1 秒ごとに確かめ直す → return
     │
     ├── オーナー or ローカル:
     │   ├── _forwardInterval >= 0:
