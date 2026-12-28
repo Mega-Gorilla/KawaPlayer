@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <DefineConstants>$(DefineConstants);COMPILER_UDONSHARP</DefineConstants>
+    <NoWarn>$(NoWarn);CS0649;CS0414;CS0169;CS0108;CS0114;CS0618;CS0162;CS0219;CS0642</NoWarn>
+    <!-- The checkout whose scripts are tested: this one, or another with -p:Package=<folder>. -->
+    <Package Condition="'$(Package)' == ''">$(MSBuildThisFileDirectory)../..</Package>
+    <Internal>$(Package)/Runtime/Internal</Internal>
+    <Generated>$(MSBuildThisFileDirectory)obj/generated</Generated>
+  </PropertyGroup>
+  <ItemGroup>
+    <Script Include="$(Internal)/Controller*.cs;$(Internal)/YamaPlayer*.cs;$(Internal)/Handlers/*.cs" />
+    <Script Include="$(Internal)/Playlist/Playlist.cs;$(Internal)/Playlist/DynamicPlaylist.cs;$(Internal)/Playlist/QueueList.cs;$(Internal)/Playlist/HistoryList.cs" />
+    <Script Include="$(Internal)/Utils/ArrayUtils.cs;$(Internal)/Utils/RepeatUtils.cs;$(Internal)/Utils/TrackProviderUtils.cs;$(Internal)/Utils/TrackUtils.cs;$(Internal)/Utils/UrlUtils.cs" />
+    <Compile Include="*.cs;$(Package)/Modules/TimelineSync/TimelineSync.cs" />
+  </ItemGroup>
+  <!-- U# keeps one set of locals for each method, so the scripts are rewritten that way before they are compiled. -->
+  <Target Name="Hoist" BeforeTargets="CoreCompile">
+    <MSBuild Projects="Hoist/Hoist.csproj" Targets="Restore;Build" Properties="Configuration=Release" RemoveProperties="Package;OutputPath;OutDir;_CommandLineDefinedOutputPath" />
+    <RemoveDir Directories="$(Generated)" />
+    <Copy SourceFiles="@(Script)" DestinationFolder="$(Generated)/in" />
+    <Exec Command="dotnet &quot;$(MSBuildThisFileDirectory)Hoist/bin/Release/net9.0/Hoist.dll&quot; &quot;$(MSBuildThisFileDirectory)Stubs.cs&quot; &quot;$(Generated)/in&quot; &quot;$(Generated)/out&quot;" />
+    <ItemGroup><Compile Include="$(Generated)/out/*.cs" /></ItemGroup>
+  </Target>
+</Project>
