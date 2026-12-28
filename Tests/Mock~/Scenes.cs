@@ -739,6 +739,78 @@ public partial class Case
     return Until(() => P(b) >= 49.9, 2) && Cur() == "p0" && ends[1] == 0 && (float)b.k.Get("_placeAt") > 0f;
   }
 
+  // A listener told before the timeline is, which picks another place as it hears of a pause.
+  class Rewinds : YamaPlayerListener
+  {
+    public Controller k;
+    public override void AfterVideoPaused() => k.SetTime(0f);
+  }
+
+  // A pause that comes while a seek is under way: the timeline stands where the video is put, not where it was before.
+  void LinePaused()
+  {
+    Begin(play: false);
+    bool other = rnd.Next(2) == 0;
+    if (other) b.c.In(() => b.k.AddListener(new Rewinds { k = b.k }));
+    var line = Timeline(b, "p0");
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(5);
+    if (rnd.Next(2) == 0) Delay(b);
+    Op(a, "seek 25", () => a.k.SetTime(25f));
+    Go(3);
+    BaseVRCVideoPlayer.SeekF = 10 + rnd.Next(20);
+    if (!other)
+    {
+      int k = ready[1];
+      Op(b, "resync", () => b.k.Reload());
+      if (!Until(() => ready[1] > k, 9)) { Not(); return; }
+      Go(rnd.NextDouble() * .3);
+    }
+
+    Op(a, "pause", () => a.k.Pause());
+    Go(.3);
+    string g = h + (other ? "another listener goes back: " : "right after a ReSync: ");
+    double least = 99, e = r.w.now + 2;
+    while (r.w.now < e)
+    {
+      r.w.Step();
+      least = Math.Min(least, line.time);
+    }
+
+    if (!other) Add(g + "it jumps back", least < 20, $"seed {seed} {least:0.00}");
+    Add(g + "it stands elsewhere than the video", Math.Abs(line.time - P(b)) > .02, $"seed {seed} {line.time:0.00} {P(b):0.00}");
+    Op(a, "play", () => a.k.Play());
+    Go(4);
+    // The video stands while the seek of the play is under way.
+    Add(g + "it is off the video once it plays", Math.Abs(line.time - P(b)) > .1 + BaseVRCVideoPlayer.SeekF * .02, $"seed {seed} {line.time:0.00} {P(b):0.00}");
+  }
+
+  // The video shows after its timeline went on without it, and is itself moved to its place before the two are compared.
+  void LineLateVideo()
+  {
+    Begin(play: false);
+    BaseVRCVideoPlayer.StartF = rnd.Next(30);
+    BaseVRCVideoPlayer.SeekF = rnd.Next(30);
+    double load = 3 + rnd.NextDouble() * 3;
+    b.c.LoadTime = _ => load;
+    if (rnd.Next(2) == 0) Delay(b);
+    var line = Timeline(b, "p0");
+    int k = ready[1];
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => ready[1] > k, 12)) { Not(); return; }
+    bool seek = rnd.Next(3) == 0;
+    if (seek)
+    {
+      Go(rnd.NextDouble() * 3);
+      Op(a, "seek 20", () => a.k.SetTime(20f));
+    }
+
+    Go(12);
+    // Compared once, 3 s after the start or later: a seek after that leaves the video behind for as long as it takes.
+    bool after = b.ev.Last(x => x.ev == "Time").t > b.ev.Last(x => x.ev == "Started").t + 2.9;
+    Add(h + "the timeline is off the video", !line.on || Math.Abs(line.time - P(b)) > .15 + (after ? BaseVRCVideoPlayer.SeekF * .02 : 0), $"seed {seed} {line.time:0.00} {P(b):0.00}");
+  }
+
   // A timeline that goes along with that track at x.
   PlayableDirector Timeline(Cl x, string track)
   {
