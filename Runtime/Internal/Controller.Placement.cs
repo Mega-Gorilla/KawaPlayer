@@ -21,10 +21,25 @@ namespace Yamadev.YamaStream
   // decided here. The fields below are written in this file only.
   public partial class Controller
   {
+    // A drift this large, in seconds of real time, is put right.
+    private const float SYNC_MARGIN = 0.9f;
     // Placed later, when a new shared time is on its way or a move may be lost.
     private const float PLACE_WAIT = 1f;
     // How often the place of a video whose move is held is looked at.
     private const float HELD_INTERVAL = 0.1f;
+
+    // VRChat does not tell when a seek is done, and until then the video player
+    // may give the place it was at before, or that of an earlier seek. So a
+    // video that was moved is left alone for a while, as VideoTXL does, before
+    // a drift is put right.
+    private const float AFTER_MOVE_WAIT = 5f;
+    private float _lastMoveTime = -AFTER_MOVE_WAIT;
+
+    // The move being told of (MoveVideo).
+    private const int MOVE_ROUNDS = 3;
+    private bool _tellingMove;
+    private bool _moveUntold;
+    private float _movedTo;
 
     // When _PlaceWaitingVideo is due, or 0 for never. One wait at a time: the
     // events sent for the others find that it is not their time.

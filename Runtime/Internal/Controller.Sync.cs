@@ -15,7 +15,6 @@ namespace Yamadev.YamaStream
     // check. They were fields, but no inspector showed them, and a value saved
     // in a world would have kept the old timing.
     private const float SYNC_INTERVAL = 1f;
-    private const float SYNC_MARGIN = 0.9f;
     [UdonSynced] private float _syncedVideoTime = 0;
     // The server time (Networking.GetServerTimeInMilliseconds) when
     // _syncedVideoTime was taken, or 0 while there is none. GetNetworkDateTime,
@@ -47,19 +46,6 @@ namespace Yamadev.YamaStream
     // This player's delay puts its video before the beginning, where it cannot
     // be: it is placed once the shared place has gone far enough.
     private bool _beforeBeginning;
-
-    // VRChat does not tell when a seek is done, and until then the video player
-    // may give the place it was at before, or that of an earlier seek. So a
-    // video that was moved is left alone for a while, as VideoTXL does, before
-    // a drift is put right.
-    private const float AFTER_MOVE_WAIT = 5f;
-    private float _lastMoveTime = -AFTER_MOVE_WAIT;
-
-    // The move being told of (MoveVideo).
-    private const int MOVE_ROUNDS = 3;
-    private bool _tellingMove;
-    private bool _moveUntold;
-    private float _movedTo;
 
     private void ApplySyncedState()
     {
