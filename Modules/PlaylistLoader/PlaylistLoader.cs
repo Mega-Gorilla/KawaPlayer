@@ -731,7 +731,10 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // was asked for. Whoever hears of that, or then of the change, can ask
       // for the next one, which would otherwise take the same slot, lose what
       // it was to do, or have this one's result told where it was asked for.
-      slot.Fill(sourceUrl, sourceKey, playlistName, tracks, NextSequence(), addedOrder);
+      slot.Fill(sourceUrl, sourceKey, playlistName, tracks, NextSequence(), addedOrder, false);
+      // U# keeps no parameter over a call without arguments that comes back
+      // in here.
+      string loadedKey = sourceKey;
       NotifyResult(failedCount > 0 ? LoadResultPartial : LoadResultSuccess,
           playlistName, tracks.Length, failedCount, 0, reusedExistingSlot);
       slot.TellUpdated();
@@ -749,7 +752,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       // ただし Queue に曲がある間は Forward() が Queue を優先し、
       // Controller.PlayTrack(object[]) はプレイリストの中の場所を消すため、
       // Queue 消化後にプレイリストへは自動復帰しない (上流と同じ挙動)。
-      if (start && slot.SourceKey == sourceKey && MayStart(automatic, notBetweenTracks))
+      if (start && slot.SourceKey == loadedKey && MayStart(automatic, notBetweenTracks))
       {
         if (_controller.ShufflePlay) _controller.PlayRandomTrack(slot.Playlist);
         else _controller.PlayTrack(slot.Playlist, 0);
