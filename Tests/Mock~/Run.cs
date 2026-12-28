@@ -519,7 +519,7 @@ public class Run
 
   void Check()
   {
-    foreach (var e in w.errors.Where(e => e != "RATE LIMIT").Distinct())
+    foreach (var e in w.errors.Distinct())
       Bad("EXC " + e);
     var own = cl.Where(Own).ToList();
     if (own.Count != 1)

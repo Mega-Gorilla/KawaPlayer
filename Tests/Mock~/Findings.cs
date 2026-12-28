@@ -461,4 +461,49 @@ public partial class Case
     Go(5);
     Add(g + "not over once", ends[1] != 1 || Cur() != "p1", $"seed {seed} {ends[1]} {Cur()}");
   }
+
+  // A track on the other player is picked while the last load is younger than VRChat's 5 s, which count for all players together.
+  void F21()
+  {
+    Begin(play: false);
+    bool noRetry = rnd.Next(2) == 0, first = rnd.Next(2) == 0;
+    string g = (first ? "AVPro to Unity, " : "Unity to AVPro, ") + (noRetry ? "no retry: " : "retries: ");
+    if (noRetry)
+      foreach (var x in r.cl) x.k.Set("_maxErrorRetry", 0);
+    Op(a, "A", () => a.k.PlayTrack(T("A", first)));
+    Go(.5 + rnd.NextDouble() * 4);
+    // Waits until A's load is 5.1 s old.
+    Op(a, "B", () => a.k.PlayTrack(T("B", first)));
+    Go(.5 + rnd.NextDouble() * 8);
+    Op(b, "C", () => b.k.PlayTrack(T("C", !first)));
+    Go(9);
+    int to = first ? 1 : 0;
+    Add(g + "C does not play", r.cl.Any(x => !x.vp[to].IsPlaying || x.vp[to].url != "https://v/C" || x.vp[1 - to].IsPlaying), $"seed {seed} {Cur()}");
+  }
+
+  // Told its end, and an own delay: the very end is chosen in the pause while a placing waits. It is over once, and nobody goes back.
+  void F22()
+  {
+    Begin();
+    float delay = .3f + rnd.Next(28) * .1f;
+    Op(b, $"delay {delay:0.0}", () => b.k.LocalDelay = delay);
+    Op(a, "seek", () => a.k.SetTime(48.15f - delay));
+    Go(1);
+    int k = ready[1];
+    Op(b, "resync", () => b.k.Reload());
+    if (!Until(() => ready[1] > k, 8) || !Until(() => ends[1] > 0, 5) || Cur() != "p0") { Not(); return; }
+    Op(a, "pause", () => a.k.Pause());
+    Go(.1 + rnd.NextDouble() * .3);
+    float to = 47 + (float)rnd.NextDouble() * 2;
+    Op(a, $"seek {to:0.00}", () => a.k.SetTime(to));
+    Go(.1 + rnd.NextDouble() * .3);
+    Op(b, "seek 50", () => b.k.SetTime(50f));
+    Go(3.5);
+    Add(h + "not at its end", !b.hs[vi].AtEnd, $"seed {seed} delay {delay:0.0} {P(b):0.000000}");
+    Op(b, "play", () => b.k.Play());
+    bool back = false;
+    Until(() => { back |= Cur() == "p0" && a.vp[vi].IsPlaying; return false; }, 5);
+    Add(h + "the other one goes on", back, $"seed {seed} delay {delay:0.0}");
+    Add(h + "not over once", ends[1] != 1 || Cur() != "p1", $"seed {seed} delay {delay:0.0} {ends[1]} {Cur()}");
+  }
 }

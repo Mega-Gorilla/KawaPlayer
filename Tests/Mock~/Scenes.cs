@@ -469,7 +469,8 @@ public partial class Case
     Go(.5);
     if (own)
     {
-      Add(h + "the owner's end does not finish it", Cur() == "p1" && a.k.IsPlaying, $"seed {seed} {Cur()}");
+      Go(5);
+      Add(h + "the next track does not play after the owner's end", Cur() != "p2" || !a.k.IsPlaying, $"seed {seed} {Cur()}");
       return;
     }
 

@@ -83,14 +83,15 @@ public partial class Case
   public void End(bool show)
   {
     if (r == null) return;
-    var error = r.w.errors.FirstOrDefault(e => e != "RATE LIMIT");
+    var error = r.w.errors.FirstOrDefault();
     Add("exceptions", error != null, $"seed {seed} {error}");
     if (show)
       foreach (var t in tr)
         Console.WriteLine(t);
   }
 
-  object[] T(string x) => TrackUtils.NewTrack(av ? VideoPlayerType.AVProVideoPlayer : VideoPlayerType.UnityVideoPlayer, x, new VRCUrl("https://v/" + x));
+  object[] T(string x) => T(x, av);
+  static object[] T(string x, bool avpro) => TrackUtils.NewTrack(avpro ? VideoPlayerType.AVProVideoPlayer : VideoPlayerType.UnityVideoPlayer, x, new VRCUrl("https://v/" + x));
 
   void Add(string what, bool bad, string example) => tally.Add(what, bad, example);
 
