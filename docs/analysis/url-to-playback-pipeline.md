@@ -198,18 +198,17 @@ LoadTrackLocal(track, isReload)
 
 ```csharp
 // BaseVideoPlayerHandler.cs
-LoadUrl(url)
+LoadUrl(url)                                 使うハンドラー（フォールバックを含む）は Controller が選ぶ
     │
-    ├── UseFallbackHandler の場合:
-    │   └── _fallbackHandler.LoadUrl(url)   フォールバックに委譲
-    │
-    ├── _baseVideoPlayer.LoadURL(url)       VRChat SDK API呼び出し
-    │                                       この動画プレイヤーの前の LoadURL から 5.1 秒たっていなければ、
-    │                                       たつまで待ってから呼ぶ（待つあいだに届く前の曲の結果は使わない）
     ├── _loadedUrl = url
     ├── _stopped = false
     ├── _loading = true
-    └── _isError = false
+    ├── _isError = false
+    │
+    └── BeginLoad()                         この動画プレイヤーの前の LoadURL から 5.1 秒たっていなければ、
+        │                                   たつまで待ってから呼ぶ（待つあいだに届く前の曲の結果は使わない）
+        └── _baseVideoPlayer.LoadURL(url)   VRChat SDK API呼び出し。この中で断られたとき
+                                            (RateLimited) は、次のフレームで知らせる
 
     [VRChat SDK 内部処理]
     ├── URL解決 (YouTube → ストリームURL変換)
@@ -279,7 +278,7 @@ Controller.AfterVideoReady()                 (Controller.Events.cs)
     ├── CheckRepeat()                        リピート区間チェック開始
     ├── EnsureVideoTime(true)                共有の時刻があれば、その位置へ
     │   (オーナーでない人の動画が入れ替わったとき (TookPlace) は、
-    │    PlaceLater() で 1 秒待ってから)
+    │    PlaceAt() で 1 秒待ってから)
     │
     └── 全リスナーに AfterVideoReady 通知
 ```
@@ -402,9 +401,10 @@ PlayTrack()
                                                │
                                                ├── 新しい共有の時刻が届いた場合:
                                                │   └── FollowSharedTime()
-                                               │       EnsureVideoTime(true)。準備が
-                                               │       できて合わせてから 1 秒以内
-                                               │       なら、PlaceLater() で待つ
+                                               │       EnsureVideoTime(true)。動かした
+                                               │       直後で、次のシークが失われるかも
+                                               │       しれないあいだ (_movesLostUntil)
+                                               │       なら、PlaceAt() で待つ
                                                │
                                                └── AfterTrackSynced イベント
 ```
@@ -502,7 +502,8 @@ OnVideoEnd()
 Controller.AfterVideoEnded()                 (Controller.Events.cs)
     │
     ├── 位置を合わせるのを待っているとき (_placeAt):
-    │   └── 1 秒待ってから合わせる。そこも終わりなら、もう一度ここへ来る → return
+    │   └── 知らせずに (_endUntold)、1 秒待ってから合わせる。そこも終わりなら、
+    │       もう一度ここへ来る → return
     │
     ├── 区間リピート中 (RepeatsSection):
     │   └── 終わりで待ち、次の周で戻る (_CheckRepeat) → return

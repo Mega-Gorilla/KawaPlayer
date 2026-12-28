@@ -23,7 +23,11 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPlayed()
     {
-      if (_resumeDue && ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer) PlaceLater(RESUME_WAIT);
+      if (_resumeDue && ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer)
+      {
+        _movesLostUntil = Time.time + RESUME_WAIT;
+        PlaceAt(_movesLostUntil);
+      }
       _resumeDue = false;
       _playbackNotice++;
       int notice = _playbackNotice;
@@ -76,8 +80,7 @@ namespace Yamadev.YamaStream
       _startRequested = false;
       _errorRetryCount = 0;
       _retryAt = 0f;
-      _videoEnded = false;
-      _resumeDue = false;
+      ForgetVideoPlace();
       if (!_reloading) EndTrack();
 
       int len = _listeners.Length;
@@ -120,10 +123,7 @@ namespace Yamadev.YamaStream
     {
       _lastLoadTime = Time.time;
       _reloadAfterLoad = false;
-      _videoEnded = false;
-      _resumeDue = false;
-      _beforeBeginning = false;
-      _placeAt = 0f;
+      ForgetVideoPlace();
     }
 
     public override void AfterVideoReady()
@@ -136,7 +136,7 @@ namespace Yamadev.YamaStream
       // The video of the track chosen before may have got ready first and
       // played until now (BaseVideoPlayerHandler): what it left is over.
       _startRequested = false;
-      _videoEnded = false;
+      ForgetVideoPlace();
       if (ActiveHandler.TookPlace && OwnsPlayback)
       {
         if (SharesPlayback && !IsStarting) StartAgain();
@@ -150,7 +150,7 @@ namespace Yamadev.YamaStream
       // Never publish zero over a running track on takeover (#234).
       // The owner's video gives way at about the same time as one here, and a
       // new shared time is then on its way.
-      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceLater(PLACE_WAIT);
+      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceAt(Time.time + PLACE_WAIT);
       else EnsureVideoTime(true);
       // It was stopped meanwhile, or a listener told that it plays chose
       // another track.
@@ -270,13 +270,16 @@ namespace Yamadev.YamaStream
     public override void AfterVideoEnded()
     {
       if (IsStarting) return;
+      // One that has ended has no move under way.
+      _movesLostUntil = 0f;
       // The owner had moved it already, and it waits here to be placed. Not
       // placed right now: Unity Video Player, moved and played from within
       // this notice, often tells of its end again.
       if (_placeAt > 0f)
       {
         _videoEnded = true;
-        PlaceLater(PLACE_WAIT);
+        _endUntold = true;
+        PlaceAt(Time.time + PLACE_WAIT);
         return;
       }
       // It waits at its end until the section's next round (_CheckRepeat).
@@ -309,10 +312,12 @@ namespace Yamadev.YamaStream
       EndNotice();
     }
 
-    // Asked once a second. Paused meanwhile, it is told with the next play.
+    // Paused meanwhile, it is told with the next play. A video that waits to be
+    // placed is asked for once it is.
     public void _TellUntoldEnd()
     {
-      if (_videoEnded && _endUntold && !IsLoading && SyncedState != PlayerState.Paused) AfterVideoEnded();
+      if (_placeAt > 0f || IsLoading || SyncedState == PlayerState.Paused) return;
+      if (_videoEnded && _endUntold) AfterVideoEnded();
     }
 
     private void FinishEndedTrack()
@@ -341,8 +346,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoErrorOccurred(VideoError videoError)
     {
       _startRequested = false;
-      // The video still to come failed, and the track with it.
-      if (_endUntold) _videoEnded = false;
+      ForgetVideoPlace();
       RecordError(videoError);
 
       HandleErrorRetry(videoError);

@@ -742,7 +742,7 @@ namespace Yamadev.YamaStream
         if (HasSharedVideoTime)
         {
           // One that has just got ready is not placed twice in a row, and one
-          // that waits (PlaceLater) is placed in the round of then.
+          // that waits (PlaceAt) is placed in the round of then.
           if (_placeAt == 0f && SectionRound() != _sectionRound) FollowSharedTime();
           wait = Mathf.Min(wait, (SectionEnd - PlaceHere()) / Mathf.Max(_speed, 0.1f) + 0.01f);
         }
@@ -798,16 +798,22 @@ namespace Yamadev.YamaStream
     // the place may never come to rest: the rounds have an end.
     private void MoveVideo(float time)
     {
-      ActiveHandler.Time = time;
+      // One at its last pictures ends by itself, and is not moved among them.
+      // Without a length yet, there are none.
+      float last = Duration - LAST_PICTURES;
+      if (_videoEnded || last <= 0f || time < last || VideoTime < last) ActiveHandler.Time = time;
       _movedTo = time;
       _lastMoveTime = Time.time;
-      _placeAt = 0f;
       // One that has ended plays on from there, unless it is still at its end.
       if (_videoEnded || _resumeDue)
       {
         _videoEnded = time >= Duration;
         _resumeDue = !_videoEnded;
       }
+      // The one that waits is made all the same when this one may be lost, or
+      // an end is still to be told with it (_PlaceWaitingVideo).
+      if (Time.time >= _movesLostUntil && !_videoEnded) _placeAt = 0f;
+      if (Time.time - _readyAt < PLACE_WAIT) _movesLostUntil = Time.time + PLACE_WAIT;
 
       _moveUntold = true;
       if (_tellingMove) return;
