@@ -139,9 +139,13 @@ namespace Yamadev.YamaStream
       {
         if (SharesPlayback && !IsStarting) StartAgain();
         // The section was chosen on the video that gave way.
-        if (RepeatUtils.IsOn(_repeat)) SyncedRepeat = 0;
+        if (RepeatUtils.IsOn(_repeat))
+        {
+          _repeat = 0;
+          TellRepeat();
+        }
       }
-      if (OwnsPlayback) MendSection();
+      if (OwnsPlayback) MendSection(false);
       ApplySyncedState();
       CheckRepeat();
 
@@ -248,8 +252,9 @@ namespace Yamadev.YamaStream
       // The owner had moved it already, and it waits here to be placed.
       if (PlaceBooked) return;
       // A section that repeats up to the video's end goes back to its own
-      // start with its next round (_CheckRepeat).
-      if (RepeatsSection) return;
+      // start with its next round (_CheckRepeat). Nor is one told late, from
+      // before the last round, where the video is now.
+      if (RepeatsSection || TimeLeftAfterRound > 0f) return;
       if (SharesPlayback && !IsLive)
       {
         ShareVideoTime(0f);
@@ -410,7 +415,7 @@ namespace Yamadev.YamaStream
     // that all wait for.
     private void TakeOverPlayback()
     {
-      MendSection();
+      MendSection(true);
       if (SyncedState == PlayerState.Playing) SettleEnd(false);
       // What was sent as the ownership moved may not have reached everyone. A
       // video whose start this player had not heard of may play already for

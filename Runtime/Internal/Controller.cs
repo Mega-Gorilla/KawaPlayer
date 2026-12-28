@@ -697,55 +697,52 @@ namespace Yamadev.YamaStream
     public ulong Repeat
     {
       get => _repeat;
-      set
-      {
-        value = FitSection(value);
-        if (_repeat == value) return;
-        TakeOwnership();
-        // It waits at its end for a round that may not come now.
-        bool waits = RepeatsSection && ActiveHandler.AtEnd;
-        // The rounds made so far go into the shared place, as they are worked
-        // out from the section, which changes here. Before the first one there
-        // is nothing to share, which would have everyone's video seek.
-        if (RepeatsSection && RoundsBefore(SharedVideoPlace()) != 0f) ShareVideoPlace();
-        // The place is settled before anyone is told: a listener may pause.
-        _repeat = value;
-        if (SharesPlayback && HasSyncedVideoTime && RepeatsSection && !IsInSection(SharedVideoPlace()))
-        {
-          ShareVideoTime(SectionStart);
-          waits = true;
-        }
-        if (waits) PlaceVideo(0f);
-        else FollowSection();
-        // Whoever heard of that move chose another track, or another section.
-        if (_repeat != value) return;
-        SyncedRepeat = value;
-        Share();
-        // One that is still at its end, without a shared place or with a delay
-        // that puts it there, is at the track's now.
-        if (SyncedState == PlayerState.Playing) SettleEnd(false);
-      }
+      set => ChangeSection(FitSection(value), true);
     }
 
-    // One that comes in is told of once this player's video is in its place
-    // (OnDeserialization), and so has no callback of its own.
-    private ulong SyncedRepeat
+    // placed: whether this player's video is in its place already, and is to
+    // follow. One that has just got ready is placed after this.
+    private void ChangeSection(ulong section, bool placed)
     {
-      get => _repeat;
-      set
+      if (_repeat == section) return;
+      TakeOwnership();
+      // The rounds made so far go into the shared place, as they are worked
+      // out from the section, which changes here. Before the first one there
+      // is nothing to share, which would have everyone's video seek.
+      if (RepeatsSection && RoundsBefore(SharedVideoPlace()) != 0f) ShareVideoPlace();
+      // The place is settled before anyone is told: a listener may pause.
+      _repeat = section;
+      if (SharesPlayback && HasSyncedVideoTime && RepeatsSection && !IsInSection(SharedVideoPlace()))
       {
-        _repeat = value;
-        _toldRepeat = value;
-        CheckRepeat();
-        int len = _listeners.Length;
-        for (int i = 0; i < len; i++)
-        {
-          var listener = _listeners[i];
-          if (Utilities.IsValid(listener)) listener.AfterRepeatChanged(value);
-        }
-
-        if (RepeatUtils.IsOn(_repeat)) PrintLog($"Repeat on, start: {RepeatUtils.GetStartTime(_repeat)}, end: {RepeatUtils.GetEndTime(_repeat)}.");
+        ShareVideoTime(SectionStart);
+        if (placed) PlaceVideo(0f);
       }
+      else if (placed) FollowSection();
+      // Whoever heard of that move chose another track, or another section.
+      if (_repeat != section) return;
+      TellRepeat();
+      if (_repeat != section) return;
+      Share();
+      // One that is still at its end, without a shared place or with a delay
+      // that puts it there, is at the track's now.
+      if (SyncedState == PlayerState.Playing) SettleEnd(false);
+    }
+
+    // Once this player's video is in its place. A listener may choose another
+    // track or section, which all are told of: the rest hear nothing of this one.
+    private void TellRepeat()
+    {
+      ulong repeat = _repeat;
+      _toldRepeat = repeat;
+      CheckRepeat();
+      int len = _listeners.Length;
+      for (int i = 0; i < len && _repeat == repeat; i++)
+      {
+        var listener = _listeners[i];
+        if (Utilities.IsValid(listener)) listener.AfterRepeatChanged(repeat);
+      }
+
+      if (RepeatUtils.IsOn(repeat)) PrintLog($"Repeat on, start: {RepeatUtils.GetStartTime(repeat)}, end: {RepeatUtils.GetEndTime(repeat)}.");
     }
 
     // Looks at the section anew, where a move, a speed or another section
@@ -778,7 +775,7 @@ namespace Yamadev.YamaStream
         {
           // One that has just got ready is not placed twice in a row, and one
           // that waits (PlaceVideo) is placed in the round of then.
-          if (!PlaceBooked && IsRoundDue) FollowSharedTime();
+          if (!PlaceBooked && BelongsElsewhere) FollowSharedTime();
           wait = Mathf.Min(wait, (SectionEnd - OwnVideoPlace()) / Mathf.Max(_speed, 0.1f) + 0.01f);
         }
         else if (_isLocal)

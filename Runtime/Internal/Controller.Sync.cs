@@ -131,9 +131,9 @@ namespace Yamadev.YamaStream
     // The start may come out a little before itself, once a delay was taken
     // off and put on again: that is not the end of the round before.
     private const float SECTION_ROUNDING = 0.005f;
-    // How far this player's video was last taken back from the shared place,
-    // by the rounds made.
-    private float _takenBack;
+    // How far from the shared place this player's video was last put: by its
+    // delay and the rounds made, or by the place chosen here in a pause.
+    private float _ownOffset;
 
     // The same on every player, also on one whose own video has failed and
     // gives no length: it may be the owner, and pause or turn the section off.
@@ -159,15 +159,29 @@ namespace Yamadev.YamaStream
       return Mathf.Floor((place - SectionStart + SECTION_ROUNDING) / length) * length;
     }
 
-    // Whether this player's video was last placed in another round, or by
-    // another section, than it belongs in.
-    private bool IsRoundDue => Mathf.Abs(RoundsBefore(SharedVideoPlace() + _localDelay) - _takenBack) > SECTION_ROUNDING * 2f;
+    private float OwnOffset(float shared)
+    {
+      if (_syncedLive) return 0f;
+      if (_placeChosen >= 0f && !RepeatsSection) return _placeChosen - _syncedVideoTime;
+      return _localDelay - RoundsBefore(shared + _localDelay);
+    }
 
-    // Turned on, off or changed, the section can put this player's video,
-    // which has a delay of its own, elsewhere.
+    // Whether this player's video was last put in another round, or by another
+    // section, than it belongs in.
+    private bool BelongsElsewhere => Mathf.Abs(OwnOffset(SharedVideoPlace()) - _ownOffset) > SECTION_ROUNDING * 2f;
+
+    // Turned on, off or changed, by whoever it was, the section can put this
+    // player's video, which has a delay of its own, elsewhere. One at its end
+    // waited there for a round that may not come now. Before TellRepeat.
     private void FollowSection()
     {
-      if (HasSharedVideoTime && IsRoundDue) FollowSharedTime();
+      if (HasSharedVideoTime)
+      {
+        if (RepeatUtils.IsOn(_toldRepeat) && _repeat != _toldRepeat && ActiveHandler.AtEnd) PlaceVideo(0f);
+        else if (BelongsElsewhere) FollowSharedTime();
+      }
+      // While it plays, _CheckRepeat does.
+      else if (_isLocal && SyncedState == PlayerState.Paused && RepeatsSection && !IsInSection(VideoTime)) SeekLocal(SectionStart);
     }
 
     // What is shared is the section that repeats, so that everyone sees the
@@ -190,13 +204,7 @@ namespace Yamadev.YamaStream
 
     // By the owner, once its video is ready, or by the next one, whose video
     // may have been ready before.
-    private void MendSection()
-    {
-      ulong section = FitSection(_repeat);
-      if (section == _repeat) return;
-      SyncedRepeat = section;
-      Share();
-    }
+    private void MendSection(bool placed) => ChangeSection(FitSection(_repeat), placed);
 
     // Local mode and a picture have no place but the video's own.
     public bool HasSharedVideoTime => !_isLocal && !IsPicture && HasSyncedVideoTime;
@@ -231,12 +239,12 @@ namespace Yamadev.YamaStream
       if (!SharesPlayback || !HasSyncedVideoTime) return;
       // A round the video has yet to go back for is still to be made.
       float place = SharedVideoPlace();
-      float takenBack = _takenBack - place;
+      float own = place + _ownOffset;
       float inSection = InSection(place);
       MovePlaceChosen(inSection - _syncedVideoTime);
       _syncedVideoTime = inSection;
       MarkSharedTime(SharedClockNow());
-      _takenBack = takenBack + _syncedVideoTime;
+      _ownOffset = own - _syncedVideoTime;
     }
 
     // 0 means that there is no shared time.
@@ -259,7 +267,7 @@ namespace Yamadev.YamaStream
     {
       _syncedServerTimeMs = serverTimeMs;
       _appliedSyncedServerTimeMs = serverTimeMs;
-      _takenBack = RoundsBefore(SharedVideoPlace() + _localDelay);
+      _ownOffset = OwnOffset(SharedVideoPlace());
     }
 
     // Made of the time and of who selects: two players who each take the
@@ -391,7 +399,7 @@ namespace Yamadev.YamaStream
         FollowSharedTime();
       }
       else FollowSection();
-      if (_repeat != _toldRepeat) SyncedRepeat = _repeat;
+      if (_repeat != _toldRepeat) TellRepeat();
       if (SyncedState == PlayerState.Playing) SettleEnd(false);
       NotifyTrackSynced();
     }

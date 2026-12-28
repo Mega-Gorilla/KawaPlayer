@@ -420,14 +420,15 @@ OnVideoEnd() → AfterVideoEnded()
     │
     ├── 全員の開始を待つあいだ (IsStarting) → return
     │
-    ├── 位置を合わせるのを待っているとき (PlaceBooked) → 知らせずに
+    ├── 位置を合わせるのを待っているとき (PlaceBooked) と、区間リピートで
+    │   戻す前の終わりの知らせ (TimeLeftAfterRound) → 知らせずに
     │                     (EndNews.Held)、1 秒待ってから合わせる。そこも終わり
     │                     なら、SettleEnd() が続きを決める。return
     │
-    ├── 区間リピート中 (RepeatsSection) → 終わりで待ち、次の周で戻る。return
-    │
     ├── 別の URL の答えが残っているとき (MayGiveWay) → 知らせずに 1 秒ごとに
     │                     確かめ直す (EndNews.Held)。return
+    │
+    ├── 区間リピート中 (RepeatsSection) → 終わりで待ち、次の周で戻る。return
     │
     ├── オーナーでない → 知らせるだけ (動画は終わりにいるまま。そのあとオーナーになったら、
     │                     そこで FinishTrack() を呼ぶ。共有の状態が Playing で
