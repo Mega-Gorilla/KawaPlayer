@@ -816,6 +816,7 @@ namespace Yamadev.YamaStream
     {
       _reloading = isReload;
       StopLocal();
+      _hadPlayerError = false;
 
       // A track loaded anew ends the last one's retries and reload: a retry
       // it scheduled would otherwise count on, and load this one early. It

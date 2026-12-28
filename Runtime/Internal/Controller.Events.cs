@@ -49,6 +49,7 @@ namespace Yamadev.YamaStream
       _stopTold = true;
       _errorStays = false;
       EndRetries();
+      _hadPlayerError = false;
 
       if (!_reloading)
       {
@@ -84,6 +85,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoReady()
     {
       EndRetries();
+      _hadPlayerError = false;
       MarkYouTubePagePlayable();
       ClearReloadReason();
       _lastCheckedVideoTime = -1f;
@@ -221,6 +223,7 @@ namespace Yamadev.YamaStream
           _reloading = false;
           return;
         case VideoError.PlayerError:
+          _hadPlayerError = true;
           ReadYouTubePage();
           break;
       }

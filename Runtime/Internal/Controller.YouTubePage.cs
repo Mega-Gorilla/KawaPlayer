@@ -24,10 +24,11 @@ namespace Yamadev.YamaStream
     // read again.
     private DataDictionary _youTubePages = new DataDictionary();
 
-    // The YouTube URL a Player Error last came for. A page alone does not end
-    // the tries: another error, such as the rate limit, says nothing of the
-    // video.
-    private string _youTubeFailedUrl = string.Empty;
+    // A Player Error has come since the track was chosen or loaded again. A
+    // page alone does not end the tries: another error, such as the rate
+    // limit, says nothing of the video. It holds through the retries and after
+    // the last, as the page may come later than either.
+    private bool _hadPlayerError;
 
     // The translation key of why this video cannot be played however often it
     // is tried, or empty when that is not known. Once it is known it holds
@@ -37,9 +38,8 @@ namespace Yamadev.YamaStream
     {
       get
       {
-        string url = TrackUtils.GetUrl(Track).Get();
-        if (url != _youTubeFailedUrl) return string.Empty;
-        string state = GetYouTubePage(url);
+        if (!_hadPlayerError) return string.Empty;
+        string state = GetYouTubePage(TrackUtils.GetUrl(Track).Get());
         return state == YouTubePageAsked || state == YouTubePageUnclear ? string.Empty : state;
       }
     }
@@ -85,7 +85,6 @@ namespace Yamadev.YamaStream
     private void ReadYouTubePage()
     {
       VRCUrl url = TrackUtils.GetUrl(Track);
-      _youTubeFailedUrl = url.Get();
 #if !UNITY_EDITOR
       if (!YouTubePageParser.CanRead(url.Get()) || _youTubePages.ContainsKey(url.Get())) return;
       MarkYouTubePageAsked(url.Get());
