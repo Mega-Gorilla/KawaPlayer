@@ -92,6 +92,11 @@ namespace Yamadev.YamaStream
 
     public virtual bool IsLive { get; }
 
+    // The earliest time VRChat takes the next load of a video. It counts the
+    // loads of all video players together, so the controller brings the time of
+    // the one used before along to the one it loads on.
+    public float LoadsFrom { get; set; }
+
     public virtual void PlayUrl(VRCUrl url) { }
 
     public virtual void LoadUrl(VRCUrl url) { }
