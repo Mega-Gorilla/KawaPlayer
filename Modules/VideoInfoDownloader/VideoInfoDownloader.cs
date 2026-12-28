@@ -66,6 +66,7 @@ namespace Yamadev.YamaStream.Modules.VideoInfoDownloader
 
       if (_pending.ContainsKey(urlStr)) return;
       _pending.SetValue(urlStr, true);
+      if (Utilities.IsValid(_controller)) _controller.MarkYouTubePageAsked(urlStr);
       VRCStringDownloader.LoadUrl(url, (IUdonEventReceiver)this);
     }
 
@@ -82,7 +83,11 @@ namespace Yamadev.YamaStream.Modules.VideoInfoDownloader
       switch (provider)
       {
         case "YouTube":
-          title = YouTubeHtmlParser.GetTitleFromHtml(html);
+          // Whether the video can be played is in the same data, so the
+          // player need not read the page again if it fails (issue #401).
+          var response = YouTubePageParser.GetPlayerResponse(html);
+          if (Utilities.IsValid(_controller)) _controller.SetYouTubePage(urlStr, response);
+          title = YouTubePageParser.GetTitle(response, html);
           break;
         case "Twitch":
           title = TwitchHtmlParser.GetTitleFromHtml(html);
@@ -152,6 +157,7 @@ namespace Yamadev.YamaStream.Modules.VideoInfoDownloader
       string urlStr = result.Url.Get();
       _pending.Remove(urlStr);
       _error.SetValue(urlStr, true);
+      if (Utilities.IsValid(_controller)) _controller.SetYouTubePage(urlStr, null);
       PrintLog($"Failed to load video info: {urlStr}");
     }
 
