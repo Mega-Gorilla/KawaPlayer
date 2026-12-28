@@ -11,6 +11,7 @@ YamaPlayer は VRChat SDK3 (UdonSharp) 上で動作する高機能動画プレ�
 |---------|------|
 | `Runtime/Internal/Controller.cs` | メインコントローラ・再生制御 |
 | `Runtime/Internal/Controller.Sync.cs` | ネットワーク同期 |
+| `Runtime/Internal/Controller.Placement.cs` | 動画の位置合わせと、動画の終わり |
 | `Runtime/Internal/Controller.Events.cs` | イベントハンドリング・エラーリトライ |
 | `Runtime/Internal/Controller.Playlist.cs` | プレイリスト・キュー・シャッフル |
 | `Runtime/Internal/Controller.Audio.cs` | 音声制御 |
@@ -276,9 +277,9 @@ Controller.AfterVideoReady()                 (Controller.Events.cs)
     │   └── Idle     → Handler.Stop()
     │
     ├── CheckRepeat()                        リピート区間チェック開始
-    ├── EnsureVideoTime(true)                共有の時刻があれば、その位置へ
+    ├── PlaceVideo(0)                        共有の時刻があれば、その位置へ
     │   (オーナーでない人の動画が入れ替わったとき (TookPlace) は、
-    │    PlaceAt() で 1 秒待ってから)
+    │    PlaceVideo(今 + 1 秒) で待ってから)
     │
     └── 全リスナーに AfterVideoReady 通知
 ```
@@ -401,10 +402,10 @@ PlayTrack()
                                                │
                                                ├── 新しい共有の時刻が届いた場合:
                                                │   └── FollowSharedTime()
-                                               │       EnsureVideoTime(true)。動かした
+                                               │       PlaceVideo(0)。動かした
                                                │       直後で、次のシークが失われるかも
-                                               │       しれないあいだ (_movesLostUntil)
-                                               │       なら、PlaceAt() で待つ
+                                               │       しれないあいだ (MovesLostUntil)
+                                               │       なら、その時刻まで待つ
                                                │
                                                └── AfterTrackSynced イベント
 ```
@@ -414,7 +415,7 @@ PlayTrack()
 VRChat の **サーバーの時刻** を使う。だれが、いつ値を送り、いつ合わせるかは [再生の同期](playback-sync.md) にある。
 
 ```csharp
-// Controller.Sync.cs
+// Controller.Sync.cs と Controller.Placement.cs
 ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay
     _syncedVideoTime = Clamp(time, 0, Duration)                      // 長さが分からないあいだは、上は切らない
     _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()   // 自分は合わせ終えたものとして覚える
@@ -426,16 +427,18 @@ SharedVideoPlace():                   // 全員にとっての今の位置
 ShareVideoPlace():                    // 再生・一時停止・速度の変更の前
     SharedVideoPlace() を、今の時刻で共有し直す                       // 区間リピート中は、区間の中へ折り返して
 
-PlaceHere():                          // 自分の動画がいるべき位置
+OwnVideoPlace():                      // 自分の動画がいるべき位置
+    一時停止中に自分で選んだ位置 (_placeChosen) があれば、それ       // 区間リピート中は覚えない
     return SharedVideoPlace() + _localDelay                          // 区間リピート中は、区間の中へ折り返して
 
 EnsureVideoTime(force):               // ライブ配信 (IsLive) では何もしない
-    place = PlaceHere()
+    place = OwnVideoPlace()
     roundDue = 前に動かしたときと、区間リピートの周が違う
     leavesBeginning = 前は place < 0 (_beforeBeginning) で、今は place >= 0
     targetTime = Clamp(place, 0, Duration)
     if force または leavesBeginning または roundDue または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
-        SeekLocal(targetTime)
+        SeekLocal(targetTime)            // Unity Video Player が最後のコマを流しているときは、
+                                         // 保留する (HoldMove)
 ```
 
 **特徴**:
@@ -505,15 +508,15 @@ OnVideoEnd()
     ▼
 Controller.AfterVideoEnded()                 (Controller.Events.cs)
     │
-    ├── 位置を合わせるのを待っているとき (_placeAt):
-    │   └── 知らせずに (_endUntold)、1 秒待ってから合わせる。そこも終わりなら、
-    │       もう一度ここへ来る → return
-    │
-    ├── 区間リピート中 (RepeatsSection):
-    │   └── 終わりで待ち、次の周で戻る (_CheckRepeat) → return
+    ├── 位置を合わせるのを待っているとき (PlaceBooked):
+    │   └── 知らせずに (EndNews.Held)、1 秒待ってから合わせる。そこも終わりなら、
+    │       SettleEnd() が続きを決める → return
     │
     ├── 別の URL の答えが残っているとき (MayGiveWay):
-    │   └── 知らせずに待つ (_endUntold)。1 秒ごとに確かめ直す → return
+    │   └── 知らせずに待つ (EndNews.Held)。1 秒ごとに確かめ直す → return
+    │
+    ├── 区間リピート中 (RepeatsSection):
+    │   └── 知らせずに (EndNews.Held) 終わりで待ち、次の周で戻る (_CheckRepeat) → return
     │
     ├── オーナー or ローカル:
     │   ├── _forwardInterval >= 0:

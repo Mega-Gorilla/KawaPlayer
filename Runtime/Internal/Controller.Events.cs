@@ -23,12 +23,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPlayed()
     {
-      if (_resumeDue && ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer)
-      {
-        _movesLostUntil = Time.time + RESUME_WAIT;
-        PlaceAt(_movesLostUntil);
-      }
-      _resumeDue = false;
+      PlayOn();
       // Its end may come before the look that was due while it was paused.
       CheckRepeat();
       _playbackNotice++;
@@ -135,11 +130,11 @@ namespace Yamadev.YamaStream
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
       _lastCheckedVideoTime = -1f;
-      _readyAt = Time.time;
       // The video of the track chosen before may have got ready first and
       // played until now (BaseVideoPlayerHandler): what it left is over.
       _startRequested = false;
       ForgetVideoPlace();
+      if (ActiveHandler.TookPlace) ForgetPlaceChosen();
       if (ActiveHandler.TookPlace && OwnsPlayback)
       {
         if (SharesPlayback && !IsStarting) StartAgain();
@@ -154,8 +149,8 @@ namespace Yamadev.YamaStream
       // Never publish zero over a running track on takeover (#234).
       // The owner's video gives way at about the same time as one here, and a
       // new shared time is then on its way.
-      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceAt(Time.time + PLACE_WAIT);
-      else EnsureVideoTime(true);
+      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceVideo(Time.time + PLACE_WAIT);
+      else PlaceVideo(0f);
       // It was stopped meanwhile, or a listener told that it plays chose
       // another track.
       if (Stopped || IsLoading) return;
@@ -220,7 +215,7 @@ namespace Yamadev.YamaStream
         // Everyone starts at the same place, and only then does the owner's
         // delay move the owner's own video. A section chosen by a script before
         // the start begins at its own.
-        if (_localDelay != 0f || RepeatsSection) EnsureVideoTime(true);
+        if (_localDelay != 0f || RepeatsSection) PlaceVideo(0f);
         // A listener told of that move stopped it or chose another track.
         if (Stopped || IsLoading) return;
       }
@@ -232,7 +227,7 @@ namespace Yamadev.YamaStream
       if (SyncedState == PlayerState.Paused && IsPlaying)
       {
         ApplySyncedState();
-        if (_placeAt == 0f) FollowSharedTime();
+        if (!PlaceBooked) FollowSharedTime();
         return;
       }
 
@@ -249,8 +244,9 @@ namespace Yamadev.YamaStream
     public override void AfterVideoLooped()
     {
       if (IsStarting) return;
+      DropHeldMove();
       // The owner had moved it already, and it waits here to be placed.
-      if (_placeAt > 0f) return;
+      if (PlaceBooked) return;
       // A section that repeats up to the video's end goes back to its own
       // start with its next round (_CheckRepeat).
       if (RepeatsSection) return;
@@ -268,72 +264,7 @@ namespace Yamadev.YamaStream
         if (Utilities.IsValid(listener)) listener.AfterVideoLooped();
       }
       PrintLog($"{_handler.Type.GetString()}: Video loop.");
-      if (_localDelay != 0f && SharesPlayback) EnsureVideoTime(true);
-    }
-
-    public override void AfterVideoEnded()
-    {
-      if (IsStarting) return;
-      // One that has ended has no move under way.
-      _movesLostUntil = 0f;
-      // The owner had moved it already, and it waits here to be placed. Not
-      // placed right now: Unity Video Player, moved and played from within
-      // this notice, often tells of its end again.
-      if (_placeAt > 0f)
-      {
-        _videoEnded = true;
-        _endUntold = true;
-        PlaceAt(Time.time + PLACE_WAIT);
-        return;
-      }
-      // It waits at its end until the section's next round (_CheckRepeat), and
-      // tells of it if the section is turned off before. Where that round is
-      // not near, it was made just before: the end came of the place before
-      // the move, which is made again.
-      if (RepeatsSection)
-      {
-        _endUntold = true;
-        _videoEnded = true;
-        if (HasSharedVideoTime && !IsRoundDue && (SectionEnd - PlaceHere()) / Mathf.Max(_speed, 0.1f) > PLACE_WAIT) PlaceAt(Time.time + PLACE_WAIT);
-        return;
-      }
-      // The track goes on with the video that is still to come, if one is.
-      _endUntold = ActiveHandler.MayGiveWay;
-      if (_endUntold)
-      {
-        _videoEnded = true;
-        SendCustomEventDelayedSeconds(nameof(_TellUntoldEnd), SYNC_INTERVAL);
-        return;
-      }
-      _noticesUnderWay++;
-      if (OwnsPlayback) FinishTrack();
-      else _videoEnded = true;
-
-      int notice = _playbackNotice;
-      int len = _listeners.Length;
-      for (int i = 0; i < len && notice == _playbackNotice; i++)
-      {
-        var listener = _listeners[i];
-        if (Utilities.IsValid(listener)) listener.AfterVideoEnded();
-      }
-      PrintLog($"{_handler.Type.GetString()}: Video end.");
-      EndNotice();
-    }
-
-    // Paused meanwhile, it is told with the next play. A video that waits to be
-    // placed is asked for once it is.
-    public void _TellUntoldEnd()
-    {
-      if (_placeAt > 0f || IsLoading || SyncedState == PlayerState.Paused) return;
-      if (_videoEnded && _endUntold) AfterVideoEnded();
-    }
-
-    private void FinishEndedTrack()
-    {
-      // Not known yet to be over (_PlaceWaitingVideo).
-      if (_placeAt > 0f) return;
-      if (_endUntold) AfterVideoEnded();
-      else FinishTrack();
+      if (_localDelay != 0f && SharesPlayback) PlaceVideo(0f);
     }
 
     // The track is over for everyone once the owner's video has ended.
@@ -481,7 +412,7 @@ namespace Yamadev.YamaStream
     private void TakeOverPlayback()
     {
       MendSection();
-      if (_videoEnded && !RecordingEnded && !RepeatsSection && SyncedState == PlayerState.Playing) FinishEndedTrack();
+      if (SyncedState == PlayerState.Playing) SettleEnd(false);
       // What was sent as the ownership moved may not have reached everyone. A
       // video whose start this player had not heard of may play already for
       // them: they wait for it now, however long its load takes here.

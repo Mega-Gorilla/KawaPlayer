@@ -417,10 +417,16 @@ namespace Yamadev.YamaStream
       TakeOwnership();
       ShareVideoPlace();
       _syncedState = (byte)PlayerState.Playing;
-      // Paused while its video had ended here already: that has no end to come.
-      if (RecordingEnded) NotifyTrackSynced();
-      else if (_videoEnded && RepeatsSection) EnsureVideoTime(true);
-      else if (_videoEnded) FinishEndedTrack();
+      if (ActiveHandler.AtEnd)
+      {
+        // In a section that repeats, it goes on from where that is by now.
+        if (RepeatsSection) PlaceVideo(0f);
+        // Paused while its video had ended here already: that has no end to
+        // come. A live stream goes on for the others, and this player's video
+        // tells nothing of it.
+        else SettleEnd(false);
+        if (HasSharedLiveTime) NotifyTrackSynced();
+      }
       else ActiveHandler.Play();
       Share();
     }
@@ -434,10 +440,11 @@ namespace Yamadev.YamaStream
       TakeOwnership();
       ShareVideoPlace();
       _syncedState = (byte)PlayerState.Paused;
+      if (_moveHeld) RememberPlace(_movedTo);
       Share();
       ActiveHandler.Pause();
       // Everyone pauses at the same place, this player too.
-      EnsureVideoTime(true);
+      PlacePaused();
       // Told as to those who receive it: a video that did not play here tells
       // of no pause.
       if (!wasPlaying) NotifyTrackSynced();
@@ -687,7 +694,7 @@ namespace Yamadev.YamaStream
         if (_repeat == value) return;
         TakeOwnership();
         // It waits at its end for a round that may not come now.
-        bool waits = RepeatsSection && _videoEnded;
+        bool waits = RepeatsSection && ActiveHandler.AtEnd;
         // The rounds made so far go into the shared place, as they are worked
         // out from the section, which changes here. Before the first one there
         // is nothing to share, which would have everyone's video seek.
@@ -699,7 +706,7 @@ namespace Yamadev.YamaStream
           ShareVideoTime(SectionStart);
           waits = true;
         }
-        if (waits) EnsureVideoTime(true);
+        if (waits) PlaceVideo(0f);
         else FollowSection();
         // Whoever heard of that move chose another track, or another section.
         if (_repeat != value) return;
@@ -707,7 +714,7 @@ namespace Yamadev.YamaStream
         Share();
         // One that is still at its end, without a shared place or with a delay
         // that puts it there, is at the track's now.
-        if (_videoEnded && !RepeatsSection && SyncedState == PlayerState.Playing) FinishEndedTrack();
+        if (SyncedState == PlayerState.Playing) SettleEnd(false);
       }
     }
 
@@ -761,14 +768,14 @@ namespace Yamadev.YamaStream
         if (HasSharedVideoTime)
         {
           // One that has just got ready is not placed twice in a row, and one
-          // that waits (PlaceAt) is placed in the round of then.
-          if (_placeAt == 0f && IsRoundDue) FollowSharedTime();
-          wait = Mathf.Min(wait, (SectionEnd - PlaceHere()) / Mathf.Max(_speed, 0.1f) + 0.01f);
+          // that waits (PlaceVideo) is placed in the round of then.
+          if (!PlaceBooked && IsRoundDue) FollowSharedTime();
+          wait = Mathf.Min(wait, (SectionEnd - OwnVideoPlace()) / Mathf.Max(_speed, 0.1f) + 0.01f);
         }
         else if (_isLocal)
         {
           float place = VideoTime;
-          if (_videoEnded || !IsInSection(place)) SeekLocal(SectionStart);
+          if (ActiveHandler.AtEnd || !IsInSection(place)) SeekLocal(SectionStart);
           else wait = Mathf.Min(wait, (SectionEnd - place) / Mathf.Max(_speed, 0.1f) + 0.01f);
         }
       }
@@ -788,6 +795,7 @@ namespace Yamadev.YamaStream
       {
         // Chosen on this player's screen, whose delay the others do not have.
         ShareVideoTime(InSection(time - _localDelay));
+        RememberPlace(time);
         _beforeBeginning = false;
         RequestSerialization();
       }
@@ -807,50 +815,6 @@ namespace Yamadev.YamaStream
 
       PrintLog($"{ActiveHandler.Type.GetString()}: Follow the shared time: {time}.");
       MoveVideo(time);
-    }
-
-    // Whoever seeks has settled what is shared before this: a listener told of
-    // it may stop or choose another track, and nothing is written over that.
-    // One that moves the video again, by a change of the delay, moves it at
-    // once, and all are told of the last place. A script whose delay depends on
-    // the place may never come to rest: the rounds have an end.
-    private void MoveVideo(float time)
-    {
-      // One at its last pictures ends by itself, and is not moved among them.
-      // Without a length yet, there are none.
-      float last = Duration - LAST_PICTURES;
-      if (_videoEnded || last <= 0f || time < last || VideoTime < last) ActiveHandler.Time = time;
-      _movedTo = time;
-      _lastMoveTime = Time.time;
-      // One that has ended plays on from there, unless it is still at its end.
-      if (_videoEnded || _resumeDue)
-      {
-        _videoEnded = time >= Duration;
-        _resumeDue = !_videoEnded;
-      }
-      // The one that waits is made all the same when this one may be lost, or
-      // an end is still to be told with it (_PlaceWaitingVideo).
-      if (Time.time >= _movesLostUntil && !_videoEnded) _placeAt = 0f;
-      if (Time.time - _readyAt < PLACE_WAIT) _movesLostUntil = Time.time + PLACE_WAIT;
-      // Without a shared place, the video would be asked before the seek is done.
-      if (HasSharedVideoTime) CheckRepeat();
-
-      _moveUntold = true;
-      if (_tellingMove) return;
-      _tellingMove = true;
-      int stops = _stopsTold;
-      int len = _listeners.Length;
-      for (int round = 0; round < MOVE_ROUNDS && _moveUntold && stops == _stopsTold; round++)
-      {
-        _moveUntold = false;
-        for (int i = 0; i < len && stops == _stopsTold; i++)
-        {
-          var listener = _listeners[i];
-          if (Utilities.IsValid(listener)) listener.AfterTimeChanged(_movedTo);
-        }
-      }
-      _tellingMove = false;
-      if (_resumeDue) ApplySyncedState();
     }
 
     public object[] Track
@@ -950,6 +914,7 @@ namespace Yamadev.YamaStream
 
     private void LoadTrackLocal(object[] track, bool isReload)
     {
+      if (!isReload) ForgetPlaceChosen();
       _reloading = isReload;
       _replacing = true;
       if (!Stopped) ActiveHandler.Stop();
