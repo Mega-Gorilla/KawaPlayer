@@ -719,8 +719,9 @@ namespace Yamadev.YamaStream
       }
 
       // Everyone else follows the seek. It runs on their clients too, as any
-      // of them may become the owner meanwhile.
-      if (OwnsPlayback && IsPlaying)
+      // of them may become the owner meanwhile. A video that waits to be
+      // placed (PlaceLater) is not where it belongs yet.
+      if (OwnsPlayback && IsPlaying && _placeAt == 0f)
       {
         var start = RepeatUtils.GetStartTime(_repeat);
         var end = RepeatUtils.GetEndTime(_repeat);

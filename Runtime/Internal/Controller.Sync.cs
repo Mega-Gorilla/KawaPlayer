@@ -228,9 +228,10 @@ namespace Yamadev.YamaStream
       return (float)Networking.CalculateServerDeltaTime(Networking.GetServerTimeInSeconds(), _syncedServerTimeMs * 0.001);
     }
 
+    // One that has ended has no seek under way.
     private void FollowSharedTime()
     {
-      if (PlacedAsReady) PlaceLater();
+      if (PlacedAsReady && !_videoEnded) PlaceLater();
       else EnsureVideoTime(true);
     }
 
@@ -245,7 +246,9 @@ namespace Yamadev.YamaStream
     // A move made meanwhile has placed it (MoveVideo).
     public void _PlaceWaitingVideo()
     {
-      if (_placeAt > 0f && Time.time >= _placeAt - DELAYED_EVENT_MARGIN) EnsureVideoTime(true);
+      if (_placeAt == 0f || Time.time < _placeAt - DELAYED_EVENT_MARGIN) return;
+      _placeAt = 0f;
+      EnsureVideoTime(true);
     }
 
     private void EnsureVideoTime(bool force = false)

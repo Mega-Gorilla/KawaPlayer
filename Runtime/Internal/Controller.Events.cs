@@ -226,7 +226,7 @@ namespace Yamadev.YamaStream
       if (SyncedState == PlayerState.Paused && IsPlaying)
       {
         ApplySyncedState();
-        FollowSharedTime();
+        if (_placeAt == 0f) FollowSharedTime();
         return;
       }
 
@@ -243,6 +243,12 @@ namespace Yamadev.YamaStream
     public override void AfterVideoLooped()
     {
       if (IsStarting) return;
+      // The owner had moved it back already, and it waited here (PlaceLater).
+      if (_placeAt > 0f)
+      {
+        EnsureVideoTime(true);
+        return;
+      }
       if (SharesPlayback && !IsLive)
       {
         ShareVideoTime(0f);
@@ -263,6 +269,14 @@ namespace Yamadev.YamaStream
     public override void AfterVideoEnded()
     {
       if (IsStarting) return;
+      // The owner had moved it already, and it waited here (PlaceLater): it
+      // plays on from there, unless that is its end.
+      if (_placeAt > 0f)
+      {
+        _videoEnded = true;
+        EnsureVideoTime(true);
+        if (!_videoEnded) return;
+      }
       // The track goes on with the video that is still to come, if one is.
       _endUntold = ActiveHandler.MayGiveWay;
       if (_endUntold)
