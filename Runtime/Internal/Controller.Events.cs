@@ -23,8 +23,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPlayed()
     {
-      if (_resumeDue && ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer)
-        SendCustomEventDelayedFrames(nameof(_PlaceResumedVideo), 1);
+      if (_resumeDue && ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer) PlaceLater(RESUME_WAIT);
       _resumeDue = false;
       _playbackNotice++;
       int notice = _playbackNotice;
@@ -151,7 +150,7 @@ namespace Yamadev.YamaStream
       // Never publish zero over a running track on takeover (#234).
       // The owner's video gives way at about the same time as one here, and a
       // new shared time is then on its way.
-      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceLater();
+      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceLater(PLACE_WAIT);
       else EnsureVideoTime(true);
       // It was stopped meanwhile, or a listener told that it plays chose
       // another track.
@@ -245,12 +244,8 @@ namespace Yamadev.YamaStream
     public override void AfterVideoLooped()
     {
       if (IsStarting) return;
-      // The owner had moved it back already, and it waited here (PlaceLater).
-      if (_placeAt > 0f)
-      {
-        EnsureVideoTime(true);
-        return;
-      }
+      // The owner had moved it already, and it waits here to be placed.
+      if (_placeAt > 0f) return;
       if (SharesPlayback && !IsLive)
       {
         ShareVideoTime(0f);
@@ -271,13 +266,14 @@ namespace Yamadev.YamaStream
     public override void AfterVideoEnded()
     {
       if (IsStarting) return;
-      // The owner had moved it already, and it waited here (PlaceLater): it
-      // plays on from there, unless that is its end.
+      // The owner had moved it already, and it waits here to be placed. Not
+      // placed right now: Unity Video Player, moved and played from within
+      // this notice, often tells of its end again.
       if (_placeAt > 0f)
       {
         _videoEnded = true;
-        EnsureVideoTime(true);
-        if (!_videoEnded) return;
+        PlaceLater(PLACE_WAIT);
+        return;
       }
       // The track goes on with the video that is still to come, if one is.
       _endUntold = ActiveHandler.MayGiveWay;
@@ -310,6 +306,8 @@ namespace Yamadev.YamaStream
 
     private void FinishEndedTrack()
     {
+      // Not known yet to be over (_PlaceWaitingVideo).
+      if (_placeAt > 0f) return;
       if (_endUntold) AfterVideoEnded();
       else FinishTrack();
     }

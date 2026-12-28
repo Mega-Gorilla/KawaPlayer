@@ -73,6 +73,10 @@ namespace Yamadev.YamaStream
     // is when the waiting one is due, or 0 for none.
     private const float PLACE_WAIT = 1f;
     private float _placeAt;
+    // Played after its end, it starts from the beginning even when it was moved
+    // just before, and at times tells of its end once more a frame later. Once
+    // it plays, it takes the move.
+    private const float RESUME_WAIT = 0.1f;
     private float _readyAt = -PLACE_WAIT;
     private bool PlacedAsReady => HasSyncedVideoTime && _placeAt == 0f && _lastMoveTime >= _readyAt && Time.time - _readyAt < PLACE_WAIT;
 
@@ -231,16 +235,16 @@ namespace Yamadev.YamaStream
     // One that has ended has no seek under way.
     private void FollowSharedTime()
     {
-      if (PlacedAsReady && !_videoEnded) PlaceLater();
+      if (PlacedAsReady && !_videoEnded) PlaceLater(PLACE_WAIT);
       else EnsureVideoTime(true);
     }
 
-    private void PlaceLater()
+    private void PlaceLater(float wait)
     {
-      _placeAt = Time.time + PLACE_WAIT;
+      _placeAt = Time.time + wait;
       // The check made once a second leaves it alone as well.
       _lastMoveTime = Time.time;
-      SendCustomEventDelayedSeconds(nameof(_PlaceWaitingVideo), PLACE_WAIT);
+      SendCustomEventDelayedSeconds(nameof(_PlaceWaitingVideo), wait);
     }
 
     // A move made meanwhile has placed it (MoveVideo).
@@ -249,6 +253,8 @@ namespace Yamadev.YamaStream
       if (_placeAt == 0f || Time.time < _placeAt - DELAYED_EVENT_MARGIN) return;
       _placeAt = 0f;
       EnsureVideoTime(true);
+      // It came to its end meanwhile, and that is where it has to be.
+      if (_videoEnded) AfterVideoEnded();
     }
 
     private void EnsureVideoTime(bool force = false)
