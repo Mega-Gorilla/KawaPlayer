@@ -146,8 +146,8 @@ namespace Yamadev.YamaStream
       // Never publish zero over a running track on takeover (#234).
       // The owner's video gives way at about the same time as one here, and a
       // new shared time is then on its way.
-      if (ActiveHandler.TookPlace && !OwnsPlayback) BookPlace(Time.time + PLACE_WAIT);
-      else EnsureVideoTime(true);
+      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceVideo(Time.time + PLACE_WAIT);
+      else PlaceVideo(0f);
       // It was stopped meanwhile, or a listener told that it plays chose
       // another track.
       if (Stopped || IsLoading) return;
@@ -211,7 +211,7 @@ namespace Yamadev.YamaStream
         RequestSerialization();
         // Everyone starts at the same place, and only then does the owner's
         // delay move the owner's own video.
-        if (_localDelay != 0f) EnsureVideoTime(true);
+        if (_localDelay != 0f) PlaceVideo(0f);
         // A listener told of that move stopped it or chose another track.
         if (Stopped || IsLoading) return;
       }
@@ -257,7 +257,7 @@ namespace Yamadev.YamaStream
         if (Utilities.IsValid(listener)) listener.AfterVideoLooped();
       }
       PrintLog($"{_handler.Type.GetString()}: Video loop.");
-      if (_localDelay != 0f && SharesPlayback) EnsureVideoTime(true);
+      if (_localDelay != 0f && SharesPlayback) PlaceVideo(0f);
     }
 
     // The track is over for everyone once the owner's video has ended.

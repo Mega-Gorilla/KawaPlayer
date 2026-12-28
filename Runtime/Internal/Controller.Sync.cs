@@ -109,7 +109,7 @@ namespace Yamadev.YamaStream
         if (value == _localDelay) return;
         _localDelay = value;
         ForgetPlaceChosen();
-        EnsureVideoTime(true);
+        PlaceVideo(0f);
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
         {

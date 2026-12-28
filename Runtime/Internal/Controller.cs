@@ -726,7 +726,7 @@ namespace Yamadev.YamaStream
 
       // Everyone else follows the seek. It runs on their clients too, as any
       // of them may become the owner meanwhile. A video that waits to be
-      // placed (BookPlace) is not where it belongs yet.
+      // placed (PlaceVideo) is not where it belongs yet.
       if (OwnsPlayback && IsPlaying && !PlaceBooked)
       {
         var start = RepeatUtils.GetStartTime(_repeat);
