@@ -224,6 +224,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     {
       _searching = false;
       _opening = false;
+      if (_addWhenFetched) _loader.ReleaseRetry();
       _addWhenFetched = false;
       _pendingView = null;
       _pendingUrl = null;

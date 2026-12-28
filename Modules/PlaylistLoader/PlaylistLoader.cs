@@ -105,6 +105,13 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     private bool _playWhenStopped = true;
     // Whether this load only fetches a playlist of the list again.
     private bool _isRefresh;
+    // Whether this load is DefaultUrl's, the one kind that can be called off.
+    private bool _isDefaultUrl;
+    // The URLs whose download has yet to answer. One called off still answers,
+    // and nothing in an answer says which request it is for: so a URL is never
+    // downloaded twice at once, and a load of one still under way joins it.
+    private DataDictionary _downloads = new DataDictionary();
+    private bool _joined;
     // A load nobody is told of -- Auto Load, DefaultUrl, a creator's script --
     // is nobody's to try again, so it does so by itself where the failure may
     // pass (issue #97): up to three times, whatever each one failed on. What
@@ -112,10 +119,10 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // load takes their place, and that calls the retry off. It is this
     // player's own: when they leave while it waits, nobody takes it over.
     private const int MAX_RETRIES = 3;
-    // How long a retry gives way to a playlist someone is adding. See HoldRetry.
-    private const float RETRY_HOLD_SECONDS = 15f;
     private int _retryCount;
     private float _retryAt;
+    // How many are adding a playlist now, for which a retry waits (HoldRetry).
+    private int _retryHolds;
 
     public VRCUrl[] RedirectPool => _redirectPool;
     public string PoolId => _poolId;
@@ -206,8 +213,11 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _isLoading = true;
       _pendingResolveUrl = resolveUrl;
       _pendingExpectedKey = expectedKey == null ? string.Empty : expectedKey;
-      VRCStringDownloader.LoadUrl(resolveUrl, (IUdonEventReceiver)this);
       PrintLog($"Downloading playlist from {resolveUrl.Get()}...");
+      _joined = _downloads.ContainsKey(resolveUrl.Get());
+      if (_joined) return;
+      _downloads.SetValue(resolveUrl.Get(), true);
+      VRCStringDownloader.LoadUrl(resolveUrl, (IUdonEventReceiver)this);
     }
 
     // Loads and reports the outcome back to the UI (issue #82). The busy case
@@ -255,16 +265,33 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       StartLoad(resolveUrl, expectedKey);
     }
 
+    // For DefaultUrl, which nobody is told of either, and which can change its
+    // mind (CancelDefaultUrl).
+    public void LoadDefaultUrl(VRCUrl url, DynamicPlaylist expectedReplaced, string expectedReplacedKey)
+    {
+      if (_isLoading)
+      {
+        PrintWarning("Already loading a playlist.");
+        return;
+      }
+      NoteFeedback(null, expectedReplaced, expectedReplacedKey, true);
+      _isDefaultUrl = true;
+      StartLoad(url, GetExpectedKey(url));
+    }
+
     // Whether a response is the one this waits for: not one of a load that was
-    // called off (CancelLoad), whose download still comes.
-    private bool IsAwaited(IVRCStringDownload result) => _isLoading && result.Url.Get() == _pendingResolveUrl.Get();
+    // called off, whose download still comes.
+    private bool TakeAnswer(IVRCStringDownload result)
+    {
+      _downloads.Remove(result.Url.Get());
+      if (!_isLoading || result.Url.Get() != _pendingResolveUrl.Get()) return false;
+      _isLoading = false;
+      return true;
+    }
 
     public override void OnStringLoadSuccess(IVRCStringDownload result)
     {
-      if (!IsAwaited(result)) return;
-
-      _isLoading = false;
-      HandleResponse(result.Result);
+      if (TakeAnswer(result)) HandleResponse(result.Result);
     }
 
     // Who hears of the load about to start, what it may replace, and whether
@@ -276,6 +303,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _expectedReplacedKey = expectedReplacedKey == null ? string.Empty : expectedReplacedKey;
       _playWhenStopped = playWhenStopped;
       _isRefresh = false;
+      _isDefaultUrl = false;
       _retryCount = 0;
       _retryAt = 0f;
     }
@@ -358,9 +386,14 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
 
     public override void OnStringLoadError(IVRCStringDownload result)
     {
-      if (!IsAwaited(result)) return;
+      if (!TakeAnswer(result)) return;
+      // That one was asked for before this load, which has yet to try.
+      if (_joined)
+      {
+        StartLoad(_pendingResolveUrl, _pendingExpectedKey);
+        return;
+      }
 
-      _isLoading = false;
       // Raw server error text stays in the log only; the UI shows a
       // localized message keyed off the HTTP status code.
       PrintError($"Failed to download playlist: {result.Error}");
@@ -390,39 +423,38 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // off still comes. It finds none waiting, or one whose time is still ahead.
     public void _RetryLoad()
     {
-      if (_retryAt <= 0f || Time.time < _retryAt - Controller.DELAYED_EVENT_MARGIN) return;
+      if (_retryHolds > 0 || _retryAt <= 0f || Time.time < _retryAt - Controller.DELAYED_EVENT_MARGIN) return;
       _retryAt = 0f;
       StartLoad(_pendingResolveUrl, _pendingExpectedKey);
     }
 
-    // Whether resolveUrl is being loaded, or waits for its retry, with nobody
-    // told of it.
-    public bool CanCancelLoad(VRCUrl resolveUrl)
-    {
-      if (!_isLoading && _retryAt <= 0f) return false;
-      return _feedbackUi == null && resolveUrl.Get() == _pendingResolveUrl.Get();
-    }
+    // Whether a load of DefaultUrl's is under way, or waits for its retry, for
+    // another URL than this one.
+    public bool HasOtherDefaultUrl(VRCUrl url) => _isDefaultUrl && (_isLoading || _retryAt > 0f) && (!Utilities.IsValid(url) || url.Get() != _pendingResolveUrl.Get());
 
-    // For whoever asked for such a load and no longer wants it: no retry comes,
-    // and what a download under way brings is dropped, so another load can
-    // start at once.
-    public void CancelLoad(VRCUrl resolveUrl)
+    // DefaultUrl wants that one no longer: no retry comes, and what a download
+    // under way brings is dropped, so another load can start at once.
+    public void CancelDefaultUrl()
     {
-      if (!CanCancelLoad(resolveUrl)) return;
+      if (!_isDefaultUrl) return;
       _isLoading = false;
       _retryAt = 0f;
       EndRequest();
     }
 
-    // For a playlist someone is adding through a download that is not this
-    // loader's (the search): a retry that began meanwhile would leave the
-    // loader busy as it comes. Once it has come, its load takes the retry's
-    // place; if it does not, the retry goes on.
-    public void HoldRetry()
+    // Someone is adding a playlist, and has a download of the search's or a
+    // question to wait for first: a retry that began meanwhile would leave the
+    // loader busy as they get there. Once that playlist loads, its load takes
+    // the retry's place; if it does not, the retry goes on. Each hold is let
+    // go of once, whatever came of it.
+    public void HoldRetry() => _retryHolds++;
+
+    // A retry that was due meanwhile comes the next frame, as the playlist may
+    // be loaded, or a question be asked, after this in the same one.
+    public void ReleaseRetry()
     {
-      if (_retryAt <= 0f || _retryAt >= Time.time + RETRY_HOLD_SECONDS) return;
-      _retryAt = Time.time + RETRY_HOLD_SECONDS;
-      SendCustomEventDelayedSeconds(nameof(_RetryLoad), RETRY_HOLD_SECONDS);
+      _retryHolds--;
+      if (_retryHolds <= 0 && _retryAt > 0f && Time.time >= _retryAt - Controller.DELAYED_EVENT_MARGIN) SendCustomEventDelayedFrames(nameof(_RetryLoad), 1);
     }
 
     // Forgets what this load was to do, and returns who is to hear of it, or
@@ -434,6 +466,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _pendingExpectedKey = string.Empty;
       _playWhenStopped = true;
       _isRefresh = false;
+      _isDefaultUrl = false;
       var ui = _feedbackUi;
       _feedbackUi = null;
       return ui;
@@ -624,6 +657,10 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
     // so a playlist loaded there vanished as it played and could not be
     // browsed or replayed. A slot behaves like any built-in playlist:
     // browsable, replayable, and looping at the end via Controller.Forward.
+    //
+    // Recursive, as whoever hears of the change (Fill) can load one fetched
+    // already, which comes back in here before this has gone on.
+    [RecursiveMethod]
     private void LoadIntoSlot(object[][] tracks, int totalCount, int failedCount, string playlistName, string sourceKey)
     {
       // Reloading the same playlist reuses its slot; anything else takes a
@@ -687,9 +724,14 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       bool notBetweenTracks = automatic || _isRefresh;
       bool start = _playWhenStopped && MayStart(automatic, notBetweenTracks);
 
-      // The load ends here. Whoever hears of the change can ask for the next
-      // one, which would otherwise lose what it was to do.
-      var ui = EndRequest();
+      PrintLog(failedCount > 0
+          ? $"Loaded {tracks.Length}/{totalCount} tracks ({failedCount} skipped)"
+          : $"Loaded {tracks.Length} tracks as a playlist");
+      // The load ends here, and says so where it was asked for. Whoever hears
+      // of the change can ask for the next one, which would otherwise lose what
+      // it was to do, or have this one's result told where it was asked for.
+      NotifyResult(failedCount > 0 ? LoadResultPartial : LoadResultSuccess,
+          playlistName, tracks.Length, failedCount, 0, reusedExistingSlot);
       slot.Fill(sourceUrl, sourceKey, playlistName, tracks, NextSequence(), addedOrder);
 
       // 自動再生仕様:
@@ -710,14 +752,6 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
         if (_controller.ShufflePlay) _controller.PlayRandomTrack(slot.Playlist);
         else _controller.PlayTrack(slot.Playlist, 0);
       }
-
-      var message = failedCount > 0
-          ? $"Loaded {tracks.Length}/{totalCount} tracks ({failedCount} skipped)"
-          : $"Loaded {tracks.Length} tracks as a playlist";
-      PrintLog(message);
-      if (Utilities.IsValid(ui))
-        ui.OnLoadResult(failedCount > 0 ? LoadResultPartial : LoadResultSuccess,
-            playlistName, tracks.Length, failedCount, 0, reusedExistingSlot);
     }
 
     private bool MayStart(bool automatic, bool notBetweenTracks)

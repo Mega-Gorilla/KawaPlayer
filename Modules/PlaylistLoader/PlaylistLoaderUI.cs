@@ -204,6 +204,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _pendingAddOnly = addOnly;
       _pendingReplacedKey = replaced.SourceKey;
       _awaitingConfirm = true;
+      _loader.HoldRetry();
 
       // A playlist the server gave no name for still has to be named in the
       // question.
@@ -271,6 +272,7 @@ namespace Yamadev.YamaStream.Modules.PlaylistLoader
       _pendingReplaced = null;
       _pendingReplacedKey = string.Empty;
       _pendingAddOnly = false;
+      if (_awaitingConfirm) _loader.ReleaseRetry();
       _awaitingConfirm = false;
     }
 
