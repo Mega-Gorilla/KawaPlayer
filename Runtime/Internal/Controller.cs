@@ -704,8 +704,9 @@ namespace Yamadev.YamaStream
         if (_repeat != value) return;
         SyncedRepeat = value;
         Share();
-        // Without a shared place it stays at its end, which is now the track's.
-        if (_videoEnded && !HasSharedVideoTime && !RepeatsSection && SyncedState == PlayerState.Playing) FinishEndedTrack();
+        // One that is still at its end, without a shared place or with a delay
+        // that puts it there, is at the track's now.
+        if (_videoEnded && !RepeatsSection && SyncedState == PlayerState.Playing) FinishEndedTrack();
       }
     }
 

@@ -29,6 +29,8 @@ namespace Yamadev.YamaStream
         PlaceAt(_movesLostUntil);
       }
       _resumeDue = false;
+      // Its end may come before the look that was due while it was paused.
+      CheckRepeat();
       _playbackNotice++;
       int notice = _playbackNotice;
       int len = _listeners.Length;
@@ -144,12 +146,7 @@ namespace Yamadev.YamaStream
         // The section was chosen on the video that gave way.
         if (RepeatUtils.IsOn(_repeat)) SyncedRepeat = 0;
       }
-      ulong section = FitSection(_repeat);
-      if (OwnsPlayback && section != _repeat)
-      {
-        SyncedRepeat = section;
-        Share();
-      }
+      if (OwnsPlayback) MendSection();
       ApplySyncedState();
       CheckRepeat();
 
@@ -478,10 +475,12 @@ namespace Yamadev.YamaStream
       }
     }
 
-    // What the owner before left for the new one: a track that ended here
-    // first, or a start that all wait for.
+    // What the owner before left for the new one: a section chosen before that
+    // one knew the video's length, a track that ended here first, or a start
+    // that all wait for.
     private void TakeOverPlayback()
     {
+      MendSection();
       if (_videoEnded && !RecordingEnded && !RepeatsSection && SyncedState == PlayerState.Playing) FinishEndedTrack();
       // What was sent as the ownership moved may not have reached everyone. A
       // video whose start this player had not heard of may play already for

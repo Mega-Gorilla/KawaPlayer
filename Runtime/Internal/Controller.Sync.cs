@@ -154,7 +154,9 @@ namespace Yamadev.YamaStream
 
     private void ShareVideoTime(float time)
     {
-      _syncedVideoTime = Mathf.Clamp(time, 0f, Duration);
+      // One that is loading gives no length to end at.
+      float duration = Duration;
+      _syncedVideoTime = Mathf.Max(duration > 0f ? Mathf.Min(time, duration) : time, 0f);
       MarkSharedTime(SharedClockNow());
     }
 
@@ -190,7 +192,8 @@ namespace Yamadev.YamaStream
     private bool RepeatsSection => RepeatUtils.IsOn(_repeat) && !(_syncedLive && HasSyncedVideoTime) && !IsLive;
     private float SectionStart => RepeatUtils.GetStartTime(_repeat);
     private float SectionEnd => RepeatUtils.GetEndTime(_repeat);
-    private bool IsInSection(float place) => place >= SectionStart && place < SectionEnd;
+    // Its last few milliseconds are the next round's already (RoundsBefore).
+    private bool IsInSection(float place) => place >= SectionStart && place < SectionEnd - SECTION_ROUNDING;
 
     // The place someone picks, or a video starts at: outside the section that
     // repeats, the section's start.
@@ -220,8 +223,8 @@ namespace Yamadev.YamaStream
 
     // What is shared is the section that repeats, so that everyone sees the
     // one that does: long enough, and within the video.
-    // One turned on before the length was known is mended as the video gets
-    // ready (AfterVideoReady).
+    // One turned on before the length was known is mended once it is
+    // (MendSection).
     private ulong FitSection(ulong repeat)
     {
       if (!RepeatUtils.IsOn(repeat)) return repeat;
@@ -234,6 +237,16 @@ namespace Yamadev.YamaStream
         start = Mathf.Clamp(start, 0f, Mathf.Max(end - SHORTEST_SECTION, 0f));
       }
       return RepeatUtils.GetPackedData(RepeatUtils.NewRepeatStatus(true, start, end));
+    }
+
+    // By the owner, once its video is ready, or by the next one, whose video
+    // may have been ready before.
+    private void MendSection()
+    {
+      ulong section = FitSection(_repeat);
+      if (section == _repeat) return;
+      SyncedRepeat = section;
+      Share();
     }
 
     // Local mode and a picture have no place but the video's own.
