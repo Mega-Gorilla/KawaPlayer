@@ -539,13 +539,22 @@ namespace Yamadev.YamaStream
       RequestReload();
     }
 
-    // Called before each load is asked for. It may begin only later, so what
+    // Asks the player in use for a load. It may begin only later, so what
     // changes only then is in BeforeVideoLoad.
-    private void MarkLoadStarted()
+    private void LoadOnPlayer(object[] track)
     {
       _startRequested = false;
       _lastLoadTime = Time.time;
       _retryAt = 0f;
+      float from = ActiveHandler.LoadsFrom;
+      int len = _videoPlayerHandlers.Length;
+      for (int i = 0; i < len; i++)
+      {
+        var handler = _videoPlayerHandlers[i];
+        if (Utilities.IsValid(handler)) from = Mathf.Max(from, handler.LoadsFrom);
+      }
+      ActiveHandler.LoadsFrom = from;
+      ActiveHandler.LoadTrack(track);
     }
 
     // Asks for a reload. It runs once this Controller's last load is 5.1 s
@@ -931,9 +940,8 @@ namespace Yamadev.YamaStream
 
       bool trackUpdated = !isReload || string.IsNullOrEmpty(TrackUtils.GetUrl(Track).Get());
       if (trackUpdated) _track = track;
-      MarkLoadStarted();
       _loadUntold = true;
-      ActiveHandler.LoadTrack(track);
+      LoadOnPlayer(track);
       PrintLog($"Load url: {TrackUtils.GetUrl(track)}.");
 
       if (trackUpdated) NotifyTrackUpdated();

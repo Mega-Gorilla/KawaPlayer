@@ -368,8 +368,7 @@ namespace Yamadev.YamaStream
       _retryAt = 0f;
       if (IsPlaying && !IsStarting) return;
 
-      MarkLoadStarted();
-      ActiveHandler.LoadTrack(TrackToLoadAgain);
+      LoadOnPlayer(TrackToLoadAgain);
 
       int stops = _stopsTold;
       int len = _listeners.Length;

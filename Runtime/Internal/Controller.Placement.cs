@@ -106,11 +106,13 @@ namespace Yamadev.YamaStream
     #region Placing
     // Where this player's video belongs: at the place everyone has and its own
     // delay, gone round within the section that repeats, or where it was put
-    // here in a pause. A live stream is moved by none of them.
+    // here in a pause. A live stream is moved by none of them. The place put in
+    // a pause stays exact in it: a rounding just short of the end would start
+    // the video again.
     private float OwnVideoPlace()
     {
       if (_syncedLive) return SharedVideoPlace();
-      if (_placeChosen >= 0f && !RepeatsSection) return _placeChosen + SharedVideoPlace() - _syncedVideoTime;
+      if (_placeChosen >= 0f && !RepeatsSection) return _placeChosen + (SharedVideoPlace() - _syncedVideoTime);
       return InSection(SharedVideoPlace() + _localDelay);
     }
 
