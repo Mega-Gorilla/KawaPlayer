@@ -99,11 +99,12 @@ namespace Yamadev.YamaStream
 
     #region Placing
     // Where this player's video belongs: at the place everyone has and its own
-    // delay, or where it was put here in a pause.
+    // delay, or where it was put here in a pause. That stays exact in the
+    // pause: a rounding just short of the end would start the video again.
     private float OwnVideoPlace()
     {
       if (_syncedLive) return SharedVideoPlace();
-      if (_placeChosen >= 0f) return _placeChosen + SharedVideoPlace() - _syncedVideoTime;
+      if (_placeChosen >= 0f) return _placeChosen + (SharedVideoPlace() - _syncedVideoTime);
       return SharedVideoPlace() + _localDelay;
     }
 
