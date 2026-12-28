@@ -58,7 +58,7 @@ namespace Yamadev.YamaStream.UI
       string detail = _controller.GetErrorDetail(0);
       if (!string.IsNullOrEmpty(detail)) text += $"\nDetail: {detail}";
       string reason = _controller.ErrorStays ? _controller.UnplayableReason : string.Empty;
-      if (!string.IsNullOrEmpty(reason)) text += $"\nReason: {reason}";
+      if (!string.IsNullOrEmpty(reason)) text += $"\nYouTube page: {reason}";
       text += "\n" + BuildErrorReportLine(max);
       text += BuildAccessDeniedNote();
 

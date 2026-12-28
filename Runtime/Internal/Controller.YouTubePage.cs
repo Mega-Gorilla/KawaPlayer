@@ -15,12 +15,13 @@ namespace Yamadev.YamaStream
   // certain that the video cannot be played.
   public partial class Controller
   {
-    // Neither can be a translation key.
+    // None can be a translation key.
     private const string YouTubePageAsked = "asked";
     private const string YouTubePageUnclear = "unclear";
+    private const string YouTubePagePlayed = "played";
 
     // What the page of a URL said: a translation key when the video cannot be
-    // played, empty when it can, or one of the two above. A URL in it is not
+    // played, empty when it can, or one of the three above. A URL in it is not
     // read again.
     private DataDictionary _youTubePages = new DataDictionary();
 
@@ -40,7 +41,7 @@ namespace Yamadev.YamaStream
       {
         if (!_hadPlayerError) return string.Empty;
         string state = GetYouTubePage(TrackUtils.GetUrl(Track).Get());
-        return state == YouTubePageAsked || state == YouTubePageUnclear ? string.Empty : state;
+        return state == YouTubePageAsked || state == YouTubePageUnclear || state == YouTubePagePlayed ? string.Empty : state;
       }
     }
 
@@ -94,18 +95,20 @@ namespace Yamadev.YamaStream
 
     // A page that said nothing for certain -- YouTube asked whether a bot
     // reads it, or it did not load -- may do so the next time the video is
-    // chosen.
+    // chosen. That a video got ready holds until then too: the player does not
+    // say which URL is ready, and it may have been the one chosen before.
     private void ForgetUnclearYouTubePage()
     {
       string url = TrackUtils.GetUrl(Track).Get();
-      if (GetYouTubePage(url) == YouTubePageUnclear) _youTubePages.Remove(url);
+      string state = GetYouTubePage(url);
+      if (state == YouTubePageUnclear || state == YouTubePagePlayed) _youTubePages.Remove(url);
     }
 
     // A video that got ready plays, whatever its page said.
     private void MarkYouTubePagePlayable()
     {
       string url = TrackUtils.GetUrl(Track).Get();
-      if (YouTubePageParser.CanRead(url)) _youTubePages.SetValue(url, string.Empty);
+      if (YouTubePageParser.CanRead(url)) _youTubePages.SetValue(url, YouTubePagePlayed);
     }
 
     public override void OnStringLoadSuccess(IVRCStringDownload result)
