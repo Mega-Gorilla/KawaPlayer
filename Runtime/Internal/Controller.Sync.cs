@@ -47,6 +47,9 @@ namespace Yamadev.YamaStream
     // This player's video ended while someone else was the owner, whose own
     // still played. Whoever becomes the owner then has no end to come.
     private bool _videoEnded;
+    // Nobody was told of that end: the video may be the one of the track chosen
+    // before, over before the chosen one's own is ready.
+    private bool _endUntold;
     // A live stream loaded again after it was over, as a recording, may end
     // here while it goes on for the others.
     private bool RecordingEnded => _videoEnded && HasSharedLiveTime;
@@ -64,6 +67,14 @@ namespace Yamadev.YamaStream
     // a drift is put right.
     private const float AFTER_MOVE_WAIT = 5f;
     private float _lastMoveTime = -AFTER_MOVE_WAIT;
+
+    // Unity Video Player stands still at times when a video that has just got
+    // ready is placed twice within about 0.1 s: one of the two waits. _placeAt
+    // is when the waiting one is due, or 0 for none.
+    private const float PLACE_WAIT = 1f;
+    private float _placeAt;
+    private float _readyAt = -PLACE_WAIT;
+    private bool PlacedAsReady => HasSyncedVideoTime && _placeAt == 0f && _lastMoveTime >= _readyAt && Time.time - _readyAt < PLACE_WAIT;
 
     // The move being told of (MoveVideo).
     private const int MOVE_ROUNDS = 3;
@@ -246,6 +257,26 @@ namespace Yamadev.YamaStream
       return (float)Networking.CalculateServerDeltaTime(Networking.GetServerTimeInSeconds(), _syncedServerTimeMs * 0.001);
     }
 
+    private void FollowSharedTime()
+    {
+      if (PlacedAsReady) PlaceLater();
+      else EnsureVideoTime(true);
+    }
+
+    private void PlaceLater()
+    {
+      _placeAt = Time.time + PLACE_WAIT;
+      // The check made once a second leaves it alone as well.
+      _lastMoveTime = Time.time;
+      SendCustomEventDelayedSeconds(nameof(_PlaceWaitingVideo), PLACE_WAIT);
+    }
+
+    // A move made meanwhile has placed it (MoveVideo).
+    public void _PlaceWaitingVideo()
+    {
+      if (_placeAt > 0f && Time.time >= _placeAt - DELAYED_EVENT_MARGIN) EnsureVideoTime(true);
+    }
+
     private void EnsureVideoTime(bool force = false)
     {
       if (!HasSyncedVideoTime || Stopped || IsLoading || IsLive || Duration <= 0f)
@@ -391,7 +422,7 @@ namespace Yamadev.YamaStream
       if (_syncedServerTimeMs != _appliedSyncedServerTimeMs)
       {
         _appliedSyncedServerTimeMs = _syncedServerTimeMs;
-        EnsureVideoTime(true);
+        FollowSharedTime();
       }
       NotifyTrackSynced();
     }

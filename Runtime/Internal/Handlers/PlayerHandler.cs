@@ -50,6 +50,9 @@ namespace Yamadev.YamaStream
     // The video just ready took the place of one that got ready before it,
     // both for the last load: the track chosen before had yet to be ready then.
     public virtual bool TookPlace => false;
+    // The video here may be the one of the track chosen before: a load has yet
+    // to be answered, and its video would take the place of this one.
+    public virtual bool MayGiveWay => false;
 
     public virtual bool IsStopped { get; }
 

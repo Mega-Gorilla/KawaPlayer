@@ -417,7 +417,7 @@ namespace Yamadev.YamaStream
       // Paused while its video had ended here already: that has no end to come.
       if (RecordingEnded) NotifyTrackSynced();
       else if (_videoEnded && RepeatsSection) EnsureVideoTime(true);
-      else if (_videoEnded) FinishTrack();
+      else if (_videoEnded) FinishEndedTrack();
       else ActiveHandler.Play();
       Share();
     }
@@ -741,7 +741,9 @@ namespace Yamadev.YamaStream
       {
         if (HasSharedVideoTime)
         {
-          if (SectionRound() != _sectionRound) EnsureVideoTime(true);
+          // One that has just got ready is not placed twice in a row
+          // (PLACE_WAIT), and one that waits is placed in the round of then.
+          if (_placeAt == 0f && SectionRound() != _sectionRound) FollowSharedTime();
           wait = Mathf.Min(wait, (SectionEnd - PlaceHere()) / Mathf.Max(_speed, 0.1f) + 0.01f);
         }
         else if (_isLocal)
@@ -799,6 +801,7 @@ namespace Yamadev.YamaStream
       ActiveHandler.Time = time;
       _movedTo = time;
       _lastMoveTime = Time.time;
+      _placeAt = 0f;
       // One that has ended plays on from there, unless it is still at its end.
       if (_videoEnded || _resumeDue)
       {
