@@ -23,6 +23,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPlayed()
     {
+      if (_resumeDue && ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer) PlaceLater(RESUME_WAIT);
       _resumeDue = false;
       _playbackNotice++;
       int notice = _playbackNotice;
@@ -149,7 +150,7 @@ namespace Yamadev.YamaStream
       // Never publish zero over a running track on takeover (#234).
       // The owner's video gives way at about the same time as one here, and a
       // new shared time is then on its way.
-      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceLater();
+      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceLater(PLACE_WAIT);
       else EnsureVideoTime(true);
       // It was stopped meanwhile, or a listener told that it plays chose
       // another track.
@@ -227,7 +228,7 @@ namespace Yamadev.YamaStream
       if (SyncedState == PlayerState.Paused && IsPlaying)
       {
         ApplySyncedState();
-        FollowSharedTime();
+        if (_placeAt == 0f) FollowSharedTime();
         return;
       }
 
@@ -244,6 +245,8 @@ namespace Yamadev.YamaStream
     public override void AfterVideoLooped()
     {
       if (IsStarting) return;
+      // The owner had moved it already, and it waits here to be placed.
+      if (_placeAt > 0f) return;
       // A section that repeats up to the video's end goes back to its own
       // start with its next round (_CheckRepeat).
       if (RepeatsSection) return;
@@ -267,6 +270,15 @@ namespace Yamadev.YamaStream
     public override void AfterVideoEnded()
     {
       if (IsStarting) return;
+      // The owner had moved it already, and it waits here to be placed. Not
+      // placed right now: Unity Video Player, moved and played from within
+      // this notice, often tells of its end again.
+      if (_placeAt > 0f)
+      {
+        _videoEnded = true;
+        PlaceLater(PLACE_WAIT);
+        return;
+      }
       // It waits at its end until the section's next round (_CheckRepeat).
       if (RepeatsSection)
       {
@@ -305,6 +317,8 @@ namespace Yamadev.YamaStream
 
     private void FinishEndedTrack()
     {
+      // Not known yet to be over (_PlaceWaitingVideo).
+      if (_placeAt > 0f) return;
       if (_endUntold) AfterVideoEnded();
       else FinishTrack();
     }

@@ -741,8 +741,8 @@ namespace Yamadev.YamaStream
       {
         if (HasSharedVideoTime)
         {
-          // One that has just got ready is not placed twice in a row
-          // (PLACE_WAIT), and one that waits is placed in the round of then.
+          // One that has just got ready is not placed twice in a row, and one
+          // that waits (PlaceLater) is placed in the round of then.
           if (_placeAt == 0f && SectionRound() != _sectionRound) FollowSharedTime();
           wait = Mathf.Min(wait, (SectionEnd - PlaceHere()) / Mathf.Max(_speed, 0.1f) + 0.01f);
         }

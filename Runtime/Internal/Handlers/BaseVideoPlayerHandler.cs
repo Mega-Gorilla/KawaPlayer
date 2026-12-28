@@ -52,6 +52,9 @@ namespace Yamadev.YamaStream
     // asked for. Asking again keeps that until a video has got ready for it:
     // from then on, two that get ready may both be its own.
     private bool _urlChanged;
+    // Whether a load for another URL may still be unanswered, however often
+    // this one was asked for since.
+    private bool _otherUnanswered;
     // The length of the last video that got ready for this URL, or -1 while
     // none has.
     private float _readyLength = -1f;
@@ -144,7 +147,7 @@ namespace Yamadev.YamaStream
 
     public override bool TookPlace => _tookPlace;
 
-    public override bool MayGiveWay => _urlChanged && _unanswered > 0 && !AnswersLost;
+    public override bool MayGiveWay => _otherUnanswered && _unanswered > 0 && !AnswersLost;
 
     public override bool IsError => _isError;
 
@@ -329,6 +332,7 @@ namespace Yamadev.YamaStream
         _readyLength = -1f;
       }
       else if (_readyLength != -1f) _urlChanged = false;
+      _otherUnanswered = _unanswered > 0 && (!_askedAgain || _otherUnanswered);
       _unanswered++;
     }
 

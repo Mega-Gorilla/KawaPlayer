@@ -278,6 +278,8 @@ Controller.AfterVideoReady()                 (Controller.Events.cs)
     │
     ├── CheckRepeat()                        リピート区間チェック開始
     ├── EnsureVideoTime(true)                共有の時刻があれば、その位置へ
+    │   (オーナーでない人の動画が入れ替わったとき (TookPlace) は、
+    │    PlaceLater() で 1 秒待ってから)
     │
     └── 全リスナーに AfterVideoReady 通知
 ```
@@ -399,7 +401,10 @@ PlayTrack()
                                                │   Idle     → Handler.Stop()
                                                │
                                                ├── 新しい共有の時刻が届いた場合:
-                                               │   └── EnsureVideoTime(true)
+                                               │   └── FollowSharedTime()
+                                               │       EnsureVideoTime(true)。準備が
+                                               │       できて合わせてから 1 秒以内
+                                               │       なら、PlaceLater() で待つ
                                                │
                                                └── AfterTrackSynced イベント
 ```
@@ -494,7 +499,16 @@ ErrorRetry()
 OnVideoEnd()
     │
     ▼
-Controller.AfterVideoEnded()                 (Controller.Events.cs:131-155)
+Controller.AfterVideoEnded()                 (Controller.Events.cs)
+    │
+    ├── 位置を合わせるのを待っているとき (_placeAt):
+    │   └── 1 秒待ってから合わせる。そこも終わりなら、もう一度ここへ来る → return
+    │
+    ├── 区間リピート中 (RepeatsSection):
+    │   └── 終わりで待ち、次の周で戻る (_CheckRepeat) → return
+    │
+    ├── 別の URL の答えが残っているとき (MayGiveWay):
+    │   └── 知らせずに待つ (_endUntold)。1 秒ごとに確かめ直す → return
     │
     ├── オーナー or ローカル:
     │   ├── _forwardInterval >= 0:

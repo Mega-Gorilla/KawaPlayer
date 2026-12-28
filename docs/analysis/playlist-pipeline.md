@@ -420,6 +420,14 @@ OnVideoEnd() → AfterVideoEnded()
     │
     ├── 全員の開始を待つあいだ (IsStarting) → return
     │
+    ├── 位置を合わせるのを待っているとき (_placeAt) → 1 秒待ってから合わせる。
+    │                     そこも終わりなら、もう一度ここへ来る。return
+    │
+    ├── 区間リピート中 (RepeatsSection) → 終わりで待ち、次の周で戻る。return
+    │
+    ├── 別の URL の答えが残っているとき (MayGiveWay) → 知らせずに 1 秒ごとに
+    │                     確かめ直す (_endUntold)。return
+    │
     ├── オーナーでない → _videoEnded に覚えておく (そのあとオーナーになったら、
     │                     そこで FinishTrack() を呼ぶ。共有の状態が Playing で
     │                     ないときと、終わった生配信を録画として読み込んだとき
