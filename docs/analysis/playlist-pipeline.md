@@ -420,8 +420,9 @@ OnVideoEnd() → AfterVideoEnded()
     │
     ├── 全員の開始を待つあいだ (IsStarting) → return
     │
-    ├── 位置を合わせるのを待っているとき (_placeAt) → 1 秒待ってから合わせる。
-    │                     そこも終わりなら、もう一度ここへ来る。return
+    ├── 位置を合わせるのを待っているとき (_placeAt) → 知らせずに (_endUntold)、
+    │                     1 秒待ってから合わせる。そこも終わりなら、もう一度
+    │                     ここへ来る。return
     │
     ├── 別の URL の答えが残っているとき (MayGiveWay) → 知らせずに 1 秒ごとに
     │                     確かめ直す (_endUntold)。return

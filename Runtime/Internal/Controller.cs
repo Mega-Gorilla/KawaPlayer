@@ -720,7 +720,7 @@ namespace Yamadev.YamaStream
 
       // Everyone else follows the seek. It runs on their clients too, as any
       // of them may become the owner meanwhile. A video that waits to be
-      // placed (PlaceLater) is not where it belongs yet.
+      // placed (PlaceAt) is not where it belongs yet.
       if (OwnsPlayback && IsPlaying && _placeAt == 0f)
       {
         var start = RepeatUtils.GetStartTime(_repeat);
@@ -773,13 +773,16 @@ namespace Yamadev.YamaStream
       ActiveHandler.Time = time;
       _movedTo = time;
       _lastMoveTime = Time.time;
-      _placeAt = 0f;
       // One that has ended plays on from there, unless it is still at its end.
       if (_videoEnded || _resumeDue)
       {
         _videoEnded = time >= Duration;
         _resumeDue = !_videoEnded;
       }
+      // The one that waits is made all the same when this one may be lost, or
+      // an end is still to be told with it (_PlaceWaitingVideo).
+      if (Time.time >= _movesLostUntil && !_videoEnded) _placeAt = 0f;
+      if (Time.time - _readyAt < PLACE_WAIT) _movesLostUntil = Time.time + PLACE_WAIT;
 
       _moveUntold = true;
       if (_tellingMove) return;

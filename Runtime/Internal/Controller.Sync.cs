@@ -48,7 +48,8 @@ namespace Yamadev.YamaStream
     // still played. Whoever becomes the owner then has no end to come.
     private bool _videoEnded;
     // Nobody was told of that end: the video may be the one of the track chosen
-    // before, over before the chosen one's own is ready.
+    // before, over before the chosen one's own is ready, or it waited to be
+    // placed elsewhere.
     private bool _endUntold;
     // A live stream loaded again after it was over, as a recording, may end
     // here while it goes on for the others.
@@ -68,17 +69,20 @@ namespace Yamadev.YamaStream
     private const float AFTER_MOVE_WAIT = 5f;
     private float _lastMoveTime = -AFTER_MOVE_WAIT;
 
-    // Unity Video Player stands still at times when a video that has just got
-    // ready is placed twice within about 0.1 s: one of the two waits. _placeAt
-    // is when the waiting one is due, or 0 for none.
-    private const float PLACE_WAIT = 1f;
+    // When this player's video is to be placed by the shared time as it is
+    // then, or 0 for never. While one waits, the video is not where it belongs,
+    // so that its end, or a repeated section's, is not gone by before.
     private float _placeAt;
+    // Until then a move may be lost, and one by the shared time waits. Unity
+    // Video Player stands still at times when a video that has just got ready
+    // is moved twice within about 0.1 s.
+    private float _movesLostUntil;
+    private const float PLACE_WAIT = 1f;
+    private float _readyAt = -PLACE_WAIT;
     // Played after its end, it starts from the beginning even when it was moved
     // just before, and at times tells of its end once more a frame later. Once
     // it plays, it takes the move.
     private const float RESUME_WAIT = 0.1f;
-    private float _readyAt = -PLACE_WAIT;
-    private bool PlacedAsReady => HasSyncedVideoTime && _placeAt == 0f && _lastMoveTime >= _readyAt && Time.time - _readyAt < PLACE_WAIT;
 
     // The move being told of (MoveVideo).
     private const int MOVE_ROUNDS = 3;
@@ -232,29 +236,41 @@ namespace Yamadev.YamaStream
       return (float)Networking.CalculateServerDeltaTime(Networking.GetServerTimeInSeconds(), _syncedServerTimeMs * 0.001);
     }
 
-    // One that has ended has no seek under way.
+    // One that waits already goes by the shared time there is once it is due.
     private void FollowSharedTime()
     {
-      if (PlacedAsReady && !_videoEnded) PlaceLater(PLACE_WAIT);
-      else EnsureVideoTime(true);
+      if (Time.time >= _movesLostUntil) EnsureVideoTime(true);
+      else if (_placeAt == 0f) PlaceAt(_movesLostUntil);
     }
 
-    private void PlaceLater(float wait)
+    private void PlaceAt(float time)
     {
-      _placeAt = Time.time + wait;
+      _placeAt = time;
       // The check made once a second leaves it alone as well.
       _lastMoveTime = Time.time;
-      SendCustomEventDelayedSeconds(nameof(_PlaceWaitingVideo), wait);
+      SendCustomEventDelayedSeconds(nameof(_PlaceWaitingVideo), time - Time.time);
     }
 
-    // A move made meanwhile has placed it (MoveVideo).
+    // A move made meanwhile has placed it, unless it may be lost (MoveVideo).
     public void _PlaceWaitingVideo()
     {
       if (_placeAt == 0f || Time.time < _placeAt - DELAYED_EVENT_MARGIN) return;
       _placeAt = 0f;
       EnsureVideoTime(true);
       // It came to its end meanwhile, and that is where it has to be.
-      if (_videoEnded) AfterVideoEnded();
+      _TellUntoldEnd();
+    }
+
+    // Stopped, failed, or replaced: neither its end nor a move that waited for
+    // it tells anything of the video that comes next.
+    private void ForgetVideoPlace()
+    {
+      _videoEnded = false;
+      _endUntold = false;
+      _resumeDue = false;
+      _beforeBeginning = false;
+      _placeAt = 0f;
+      _movesLostUntil = 0f;
     }
 
     private void EnsureVideoTime(bool force = false)
@@ -270,10 +286,11 @@ namespace Yamadev.YamaStream
       _beforeBeginning = place < 0f;
       float targetTime = Mathf.Clamp(place, 0, Duration);
       // In seconds of real time. The owner's video, which goes back at the end
-      // of a repeated section, is not taken past it.
+      // of a repeated section, is not taken past it, where the video may end.
       if (force || leavesBeginning || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
       {
-        if (!force && OwnsPlayback && RepeatUtils.IsOn(_repeat) && targetTime > RepeatUtils.GetEndTime(_repeat))
+        if (SyncedState == PlayerState.Playing && OwnsPlayback
+          && RepeatUtils.IsOn(_repeat) && targetTime > RepeatUtils.GetEndTime(_repeat))
           SetTime(RepeatUtils.GetStartTime(_repeat));
         else
           SeekLocal(targetTime);
