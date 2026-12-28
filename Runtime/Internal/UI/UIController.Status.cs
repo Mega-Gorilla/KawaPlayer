@@ -137,7 +137,9 @@ namespace Yamadev.YamaStream.UI
       string text;
 
       // Trying again would not help, so nothing is said of it (issue #401).
-      string reason = videoError == VideoError.PlayerError ? _controller.UnplayableReason : string.Empty;
+      // The two errors that are never retried say themselves what to do.
+      bool ownMessage = videoError == VideoError.AccessDenied || videoError == VideoError.InvalidURL;
+      string reason = ownMessage ? string.Empty : _controller.UnplayableReason;
       if (!string.IsNullOrEmpty(reason))
       {
         ShowStatus(AddLine(GetTranslation("error.youtubeUnplayable"), GetTranslation(reason)), false, IconError, true);

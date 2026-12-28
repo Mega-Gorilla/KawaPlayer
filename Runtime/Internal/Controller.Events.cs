@@ -221,15 +221,16 @@ namespace Yamadev.YamaStream
           _reloading = false;
           return;
         case VideoError.PlayerError:
-          if (!string.IsNullOrEmpty(UnplayableReason))
-          {
-            PrintError($"YouTube's page says the video cannot be played ({UnplayableReason}) - no retry will be attempted");
-            EndRetries();
-            _reloading = false;
-            return;
-          }
           ReadYouTubePage();
           break;
+      }
+
+      if (!string.IsNullOrEmpty(UnplayableReason))
+      {
+        PrintError($"YouTube's page says the video cannot be played ({UnplayableReason}) - no retry will be attempted");
+        EndRetries();
+        _reloading = false;
+        return;
       }
 
       if (_errorRetryCount < _maxErrorRetry)
