@@ -23,6 +23,8 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPlayed()
     {
+      if (_resumeDue && ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer)
+        SendCustomEventDelayedFrames(nameof(_PlaceResumedVideo), 1);
       _resumeDue = false;
       _playbackNotice++;
       int notice = _playbackNotice;

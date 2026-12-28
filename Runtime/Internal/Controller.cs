@@ -799,6 +799,13 @@ namespace Yamadev.YamaStream
       if (_resumeDue) ApplySyncedState();
     }
 
+    // Unity Video Player, played after its end, starts from the beginning even
+    // when it was moved just before. Once it plays, it takes the move.
+    public void _PlaceResumedVideo()
+    {
+      if (IsPlaying) ActiveHandler.Time = _movedTo;
+    }
+
     public object[] Track
     {
       get
