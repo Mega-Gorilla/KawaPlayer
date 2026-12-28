@@ -433,7 +433,7 @@ namespace Yamadev.YamaStream
       Share();
       ActiveHandler.Pause();
       // Everyone pauses at the same place, this player too.
-      EnsureVideoTime(true);
+      PlacePaused();
       // Told as to those who receive it: a video that did not play here tells
       // of no pause.
       if (!wasPlaying) NotifyTrackSynced();
@@ -720,8 +720,8 @@ namespace Yamadev.YamaStream
 
       // Everyone else follows the seek. It runs on their clients too, as any
       // of them may become the owner meanwhile. A video that waits to be
-      // placed (PlaceAt) is not where it belongs yet.
-      if (OwnsPlayback && IsPlaying && _placeAt == 0f)
+      // placed (BookPlace) is not where it belongs yet.
+      if (OwnsPlayback && IsPlaying && !PlaceBooked)
       {
         var start = RepeatUtils.GetStartTime(_repeat);
         var end = RepeatUtils.GetEndTime(_repeat);
@@ -770,22 +770,25 @@ namespace Yamadev.YamaStream
     // the place may never come to rest: the rounds have an end.
     private void MoveVideo(float time)
     {
-      // One at its last pictures ends by itself, and is not moved among them.
-      // Without a length yet, there are none.
-      float last = Duration - LAST_PICTURES;
-      if (_videoEnded || last <= 0f || time < last || VideoTime < last) ActiveHandler.Time = time;
+      bool sure = Time.time >= _movesLostUntil;
+      DropHeldMove();
       _movedTo = time;
       _lastMoveTime = Time.time;
+      if (ShowsLastPictures && time >= Duration - LAST_PICTURES) HoldMove();
+      else
+      {
+        ActiveHandler.Time = time;
+        if (Time.time - _readyAt < PLACE_WAIT) _movesLostUntil = Time.time + PLACE_WAIT;
+      }
       // One that has ended plays on from there, unless it is still at its end.
       if (_videoEnded || _resumeDue)
       {
         _videoEnded = time >= Duration;
         _resumeDue = !_videoEnded;
       }
-      // The one that waits is made all the same when this one may be lost, or
-      // an end is still to be told with it (_PlaceWaitingVideo).
-      if (Time.time >= _movesLostUntil && !_videoEnded) _placeAt = 0f;
-      if (Time.time - _readyAt < PLACE_WAIT) _movesLostUntil = Time.time + PLACE_WAIT;
+      // The one that waits is made all the same when this one may be lost or
+      // is held, or an end is still to be told with it (_PlaceWaitingVideo).
+      if (sure && !_moveHeld && !_videoEnded) _placeAt = 0f;
 
       _moveUntold = true;
       if (_tellingMove) return;

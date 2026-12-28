@@ -73,6 +73,9 @@ namespace Yamadev.YamaStream
     // then, or 0 for never. While one waits, the video is not where it belongs,
     // so that its end, or a repeated section's, is not gone by before.
     private float _placeAt;
+    // It waits only to make a move that is held, and counts as no placing.
+    private bool _placeHeld;
+    private bool PlaceBooked => _placeAt > 0f && !_placeHeld;
     // Until then a move may be lost, and one by the shared time waits. Unity
     // Video Player stands still at times when a video that has just got ready
     // is moved twice within about 0.1 s.
@@ -88,6 +91,9 @@ namespace Yamadev.YamaStream
     // Player stands there and never tells its end: the next track does not
     // come. This is as long as a picture of 10 a second.
     private const float LAST_PICTURES = 0.1f;
+    // The last move (_movedTo) was not handed to the video player (HoldMove).
+    private bool _moveHeld;
+    private const float HELD_INTERVAL = 0.1f;
 
     // The move being told of (MoveVideo).
     private const int MOVE_ROUNDS = 3;
@@ -244,16 +250,31 @@ namespace Yamadev.YamaStream
     // One that waits already goes by the shared time there is once it is due.
     private void FollowSharedTime()
     {
+      DropHeldMove();
       if (Time.time >= _movesLostUntil) EnsureVideoTime(true);
-      else if (_placeAt == 0f) PlaceAt(_movesLostUntil);
+      else if (_placeAt == 0f) BookPlace(_movesLostUntil);
     }
 
-    private void PlaceAt(float time)
+    private void BookPlace(float at)
     {
-      _placeAt = time;
+      DropHeldMove();
+      WaitToPlace(at);
       // The check made once a second leaves it alone as well.
       _lastMoveTime = Time.time;
-      SendCustomEventDelayedSeconds(nameof(_PlaceWaitingVideo), time - Time.time);
+    }
+
+    private void WaitToPlace(float at)
+    {
+      _placeAt = at;
+      SendCustomEventDelayedSeconds(nameof(_PlaceWaitingVideo), at - Time.time);
+    }
+
+    // Paused by this player. A video paused among its last pictures does not
+    // end by itself, so the move that was held is made.
+    private void PlacePaused()
+    {
+      if (_moveHeld) SeekLocal(_movedTo);
+      else EnsureVideoTime(true);
     }
 
     // A move made meanwhile has placed it, unless it may be lost (MoveVideo).
@@ -261,9 +282,41 @@ namespace Yamadev.YamaStream
     {
       if (_placeAt == 0f || Time.time < _placeAt - DELAYED_EVENT_MARGIN) return;
       _placeAt = 0f;
-      EnsureVideoTime(true);
+      _placeHeld = false;
+      if (!_moveHeld) EnsureVideoTime(true);
+      else if (Time.time < _movesLostUntil - DELAYED_EVENT_MARGIN || ShowsLastPictures)
+      {
+        HoldMove();
+        return;
+      }
+      else PlaceAt(_movedTo);
       // It came to its end meanwhile, and that is where it has to be.
       _TellUntoldEnd();
+    }
+
+    // Without a length yet, there are none.
+    private bool ShowsLastPictures =>
+      IsPlaying && !_videoEnded && Duration > LAST_PICTURES && VideoTime >= Duration - LAST_PICTURES;
+
+    // A video that plays its last pictures ends by itself, and is not moved
+    // among them, where it may stand still without telling its end. A seek made
+    // before may still take it away from there, though, which nothing tells but
+    // the place it gives: then the move is made. A placing that waits already
+    // makes it when it is due.
+    private void HoldMove()
+    {
+      _moveHeld = true;
+      if (_placeAt > 0f) return;
+      _placeHeld = true;
+      WaitToPlace(Time.time + HELD_INTERVAL);
+    }
+
+    private void DropHeldMove()
+    {
+      _moveHeld = false;
+      if (!_placeHeld) return;
+      _placeHeld = false;
+      _placeAt = 0f;
     }
 
     // Stopped, failed, or replaced: neither its end nor a move that waited for
@@ -275,6 +328,8 @@ namespace Yamadev.YamaStream
       _resumeDue = false;
       _beforeBeginning = false;
       _placeAt = 0f;
+      _placeHeld = false;
+      _moveHeld = false;
       _movesLostUntil = 0f;
     }
 
@@ -290,18 +345,22 @@ namespace Yamadev.YamaStream
       bool leavesBeginning = _beforeBeginning && place >= 0f;
       _beforeBeginning = place < 0f;
       float targetTime = Mathf.Clamp(place, 0, Duration);
-      // In seconds of real time. The owner's video, which goes back at the end
-      // of a repeated section, is not taken past it, where the video may end.
+      // In seconds of real time.
       if (force || leavesBeginning || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
-      {
-        if (SyncedState == PlayerState.Playing && OwnsPlayback
-          && RepeatUtils.IsOn(_repeat) && targetTime > RepeatUtils.GetEndTime(_repeat))
-          SetTime(RepeatUtils.GetStartTime(_repeat));
-        else
-          SeekLocal(targetTime);
-      }
+        PlaceAt(targetTime);
 
       _lastSync = Time.time;
+    }
+
+    // The owner's video, which goes back at the end of a repeated section, is
+    // not taken past it, where the video may end.
+    private void PlaceAt(float time)
+    {
+      if (SyncedState == PlayerState.Playing && OwnsPlayback
+        && RepeatUtils.IsOn(_repeat) && time > RepeatUtils.GetEndTime(_repeat))
+        SetTime(RepeatUtils.GetStartTime(_repeat));
+      else
+        SeekLocal(time);
     }
 
     // The check made once a second while playing. A video that has not moved

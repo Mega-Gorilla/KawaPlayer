@@ -26,7 +26,7 @@ namespace Yamadev.YamaStream
       if (_resumeDue && ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer)
       {
         _movesLostUntil = Time.time + RESUME_WAIT;
-        PlaceAt(_movesLostUntil);
+        BookPlace(_movesLostUntil);
       }
       _resumeDue = false;
       _playbackNotice++;
@@ -150,7 +150,7 @@ namespace Yamadev.YamaStream
       // Never publish zero over a running track on takeover (#234).
       // The owner's video gives way at about the same time as one here, and a
       // new shared time is then on its way.
-      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceAt(Time.time + PLACE_WAIT);
+      if (ActiveHandler.TookPlace && !OwnsPlayback) BookPlace(Time.time + PLACE_WAIT);
       else EnsureVideoTime(true);
       // It was stopped meanwhile, or a listener told that it plays chose
       // another track.
@@ -227,7 +227,7 @@ namespace Yamadev.YamaStream
       if (SyncedState == PlayerState.Paused && IsPlaying)
       {
         ApplySyncedState();
-        if (_placeAt == 0f) FollowSharedTime();
+        if (!PlaceBooked) FollowSharedTime();
         return;
       }
 
@@ -244,8 +244,9 @@ namespace Yamadev.YamaStream
     public override void AfterVideoLooped()
     {
       if (IsStarting) return;
+      DropHeldMove();
       // The owner had moved it already, and it waits here to be placed.
-      if (_placeAt > 0f) return;
+      if (PlaceBooked) return;
       if (SharesPlayback && !IsLive)
       {
         ShareVideoTime(0f);
@@ -268,14 +269,15 @@ namespace Yamadev.YamaStream
       if (IsStarting) return;
       // One that has ended has no move under way.
       _movesLostUntil = 0f;
+      DropHeldMove();
       // The owner had moved it already, and it waits here to be placed. Not
       // placed right now: Unity Video Player, moved and played from within
       // this notice, often tells of its end again.
-      if (_placeAt > 0f)
+      if (PlaceBooked)
       {
         _videoEnded = true;
         _endUntold = true;
-        PlaceAt(Time.time + PLACE_WAIT);
+        BookPlace(Time.time + PLACE_WAIT);
         return;
       }
       // The track goes on with the video that is still to come, if one is.
@@ -305,14 +307,14 @@ namespace Yamadev.YamaStream
     // placed is asked for once it is.
     public void _TellUntoldEnd()
     {
-      if (_placeAt > 0f || IsLoading || SyncedState == PlayerState.Paused) return;
+      if (PlaceBooked || IsLoading || SyncedState == PlayerState.Paused) return;
       if (_videoEnded && _endUntold) AfterVideoEnded();
     }
 
     private void FinishEndedTrack()
     {
       // Not known yet to be over (_PlaceWaitingVideo).
-      if (_placeAt > 0f) return;
+      if (PlaceBooked) return;
       if (_endUntold) AfterVideoEnded();
       else FinishTrack();
     }
