@@ -1389,14 +1389,21 @@ public partial class Case
     Begin(local: true);
     Op(a, "loop", () => a.k.Loop = true);
     float s = rnd.Next(2) == 0 ? 49.6f : 48.5f;
-    Op(a, "section", () => a.k.Repeat = Section(s, 50f));
-    Go(.2 + rnd.NextDouble() * .3);
-    Op(a, "off", () => a.k.Repeat = 0);
+    if (rnd.Next(2) == 0) Op(a, "seek", () => a.k.SetTime(49f));
+    else
+    {
+      Op(a, "section", () => a.k.Repeat = Section(s, 50f));
+      Go(.2 + rnd.NextDouble() * .3);
+      Op(a, "off", () => a.k.Repeat = 0);
+    }
+
     if (!Until(() => P(a) < 40, 4)) { Not(); return; }
     Go(rnd.NextDouble());
     Op(a, "pause", () => a.k.Pause());
     Go(rnd.NextDouble() * 3);
     Op(a, "section", () => a.k.Repeat = Section(s, 50f));
+    Go(.5);
+    Add(h + "not there soon", P(a) < 48.4, $"seed {seed} {s} {P(a):0.00}");
     Go(8);
     Add(h + "outside the section", P(a) < 48.4, $"seed {seed} {s} {P(a):0.00}");
   }

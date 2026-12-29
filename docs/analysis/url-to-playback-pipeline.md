@@ -402,7 +402,9 @@ PlayTrack()
                                                │   Idle     → Handler.Stop()
                                                │
                                                ├── 新しい共有の時刻が届いた場合:
-                                               │   └── FollowSharedTime()
+                                               │   └── FollowSharedTime() (区間の
+                                               │       周の分を引いただけなら、動か
+                                               │       さない: IsRoundsTaken)
                                                │       PlaceVideo(0)。動かした
                                                │       直後で、次のシークが失われるかも
                                                │       しれないあいだ (MovesLostUntil)
@@ -417,7 +419,7 @@ VRChat の **サーバーの時刻** を使う。だれが、いつ値を送り�
 
 ```csharp
 // Controller.Sync.cs と Controller.Placement.cs
-ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay
+ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay (区間リピート中は、区間の中へ折り返して)
     _syncedVideoTime = Clamp(time, 0, Duration)                      // 長さが分からないあいだは、上は切らない
     _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()   // 自分は合わせ終えたものとして覚える
 
@@ -429,7 +431,7 @@ ShareVideoPlace():                    // 再生・一時停止・速度の変更
     SharedVideoPlace() を、今の時刻で共有し直す                       // 区間リピート中は、区間の中へ折り返して
 
 OwnVideoPlace():                      // 自分の動画がいるべき位置
-    一時停止中に自分で選んだ位置 (_placeChosen) があれば、それ       // 区間リピート中は覚えない
+    一時停止中に自分で選んだ位置 (_placeChosen) があれば、それ       // 区間リピート中は、覚えず、使わない
     return SharedVideoPlace() + _localDelay                          // 区間リピート中は、区間の中へ折り返して
 
 EnsureVideoTime(force):               // ライブ配信 (IsLive) では何もしない

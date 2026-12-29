@@ -805,7 +805,7 @@ namespace Yamadev.YamaStream
       // sought twice for a video that came out a little before it.
       else if (_isLocal && SyncedState == PlayerState.Paused && !IsLoading
         && Time.time - _lastMoveTime >= AFTER_MOVE_WAIT && !IsInSection(VideoTime)
-        && (_movedTo != SectionStart || _loopedByItself || VideoTime > SectionStart)) SeekLocal(SectionStart);
+        && (_movedTo != SectionStart || VideoTime > SectionStart)) SeekLocal(SectionStart);
 
       _sectionCheckAt = Time.time + wait;
       SendCustomEventDelayedSeconds(nameof(_CheckRepeat), wait);

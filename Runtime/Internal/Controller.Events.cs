@@ -259,10 +259,14 @@ namespace Yamadev.YamaStream
       // now. A section that repeats up to the video's end goes back to its own
       // start with its next round (_CheckRepeat).
       if (NoticeIsLate) return;
-      // On one's own nothing tells a late one: where the video was put meanwhile
-      // still counts.
-      if (_isLocal || RepeatsSection) _loopedByItself = true;
-      if (RepeatsSection) return;
+      // It is no longer where it was put, unless that was only a moment ago:
+      // on one's own, a late one comes this far.
+      if (Time.time >= _endDue - END_ROUNDING) _movedTo = -1f;
+      if (RepeatsSection)
+      {
+        _loopedInSection = true;
+        return;
+      }
       if (SharesPlayback && !IsLive)
       {
         ShareVideoTime(0f);
