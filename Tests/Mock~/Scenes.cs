@@ -1245,10 +1245,8 @@ public partial class Case
     float slow = .5f + (float)rnd.NextDouble() * 1.5f;
     // About as long as what is put right, it may be put right or not.
     if (Math.Abs(slow - .9f) < .1f) slow += .2f;
-    if (rnd.Next(3) == 0) Op(a, "speed", () => a.k.Speed = 1.5f);
-    // AVPro loads the video again for that.
-    Go(4);
-    foreach (var v in b.vp) v.ownSeekF = (int)(slow / .02f);
+    bool fast = rnd.Next(3) == 0;
+    SlowOne(slow, fast);
     int len = rnd.Next(1, 4);
     Op(a, "section", () => a.k.Repeat = Section(5f, 5f + len));
     double worst = 0;
@@ -1263,32 +1261,54 @@ public partial class Case
 
     Op(a, "off", () => a.k.Repeat = 0);
     double off = r.w.now;
-    if (!Until(() => b.vp[vi].todo.Count == 0, 9)) { Not(); return; }
+    if (!Until(() => b.k.Repeat == 0, 1)) { Not(); return; }
+    off = r.w.now;
+    Until(() => b.vp[vi].todo.Count == 0, 9);
     double back = r.w.now - off;
-    (double behind, double stood) = SlowFor(8 - back);
+    (double behind, double stood, double longest) = SlowFor(8 - back);
+    // The same seek without a section, in a world of its own.
+    Begin(avpro: av);
+    SlowOne(slow, fast);
+    Go(5);
     Op(a, "seek", () => a.k.SetTime(5f));
-    (double plain, double plainStood) = SlowFor(8);
-    string s = $"seed {seed} slow {slow:0.00} speed {a.k.Speed} len {len} other {worst:0.00} back {back:0.00} behind {behind:0.00} {plain:0.00} stood {stood:0.00} {plainStood:0.00}";
+    (double plain, double plainStood, double plainLongest) = SlowFor(8);
+    string s = $"seed {seed} slow {slow:0.00} speed {a.k.Speed} len {len} other {worst:0.00} back {back:0.00} behind {behind:0.00} {plain:0.00} stood {stood:0.00} {plainStood:0.00} longest {longest:0.00} {plainLongest:0.00}";
     Add(h + "the other one is moved", worst > .3 * a.k.Speed, s);
     Add(h + "stands long after it is off", back > slow * 2 + .3, s);
     Add(h + "further behind than after a seek", behind > Math.Max(plain + .1 * a.k.Speed, .9 * a.k.Speed), s);
     // Within the 12 s, one more correction may fall in the one than in the other.
     Add(h + "stands longer than after a seek", stood > plainStood + slow + .4, s);
+    Add(h + "stands longer at a time than after a seek", longest > Math.Max(plainLongest, slow) + .3, s);
   }
 
-  // After that wait: how far the other one is behind as it plays, and how long its picture stands within 12 s.
-  (double, double) SlowFor(double wait)
+  void SlowOne(float slow, bool fast)
+  {
+    if (fast) Op(a, "speed", () => a.k.Speed = 1.5f);
+    // AVPro loads the video again for that.
+    Go(4);
+    foreach (var v in b.vp) v.ownSeekF = (int)(slow / .02f);
+  }
+
+  // After that wait, within 12 s: how far the other one is behind at most as it plays, how long its picture stands, and at a time.
+  (double, double, double) SlowFor(double wait)
   {
     Go(wait);
-    double behind = 999, stood = 0;
+    double behind = 0, stood = 0, longest = 0, now = 0;
     for (int i = 0; i < 120; i++)
     {
       Go(.1);
-      if (b.vp[vi].todo.Count > 0) stood += .1;
-      else behind = Math.Min(behind, Math.Abs(P(b) - b.k.SharedVideoTime));
+      if (b.vp[vi].todo.Count > 0)
+      {
+        stood += .1;
+        longest = Math.Max(longest, now += .1);
+        continue;
+      }
+
+      now = 0;
+      behind = Math.Max(behind, Math.Abs(P(b) - b.k.SharedVideoTime));
     }
 
-    return (behind, stood);
+    return (behind, stood, longest);
   }
 
   // In local mode, paused just after the video has gone past the section's end.
@@ -1304,7 +1324,42 @@ public partial class Case
     a.vp[vi].Shift(.15);
     if (P(a) < 26) { Not(); return; }
     Op(a, "pause", () => a.k.Pause());
+    int k = a.vp[vi].asked.Count;
     Go(12);
+    Add(h + "not paused at the section's start", !a.k.Paused || a.vp[vi].IsPlaying || Math.Abs(P(a) - 20) > .1, $"seed {seed} {P(a):0.00}");
+    Add(h + "sought more than once", a.vp[vi].asked.Count > k + 1, $"seed {seed} {a.vp[vi].asked.Count - k}");
+  }
+
+  // In local mode, loaded again and paused as soon as the video is ready, before it is brought into the section.
+  void SectionAgain()
+  {
+    Begin(local: true);
+    Op(a, "section", () => a.k.Repeat = Section(20f, 26f));
+    Go(1 + rnd.NextDouble() * 8);
+    Op(a, "resync", () => a.k.Reload());
+    if (!Until(() => a.k.IsLoading, 6) || !Until(() => !a.k.IsLoading, 12)) { Not(); return; }
+    Go(rnd.Next(4) * .02);
+    Op(a, "pause", () => a.k.Pause());
+    Go(12);
+    Add(h + "outside the section", P(a) < 19.9 || P(a) >= 26, $"seed {seed} {P(a):0.00}");
+  }
+
+  // In local mode, a place just before the section's end is chosen: the video goes back from the end at once.
+  void SectionNear()
+  {
+    Begin(local: true);
+    BaseVRCVideoPlayer.SeekF = 0;
+    float speed = new[] { 1f, 1.5f, 2f }[rnd.Next(3)];
+    Op(a, "speed", () => a.k.Speed = speed);
+    // AVPro loads the video again for that.
+    Go(4);
+    Op(a, "section", () => a.k.Repeat = Section(20f, 26f));
+    Go(1 + rnd.NextDouble());
+    float to = 26 - .05f - (float)rnd.NextDouble() * .4f;
+    Op(a, "seek", () => a.k.SetTime(to));
+    double far = 0;
+    for (int i = 0; i < 50; i++) { Go(.02); far = Math.Max(far, P(a)); }
+    Add(h + "past the section's end", far > 26 + .08 * speed, $"seed {seed} speed {speed} to {to:0.00} {far:0.00}");
     Add(h + "outside the section", P(a) < 19.9 || P(a) >= 26, $"seed {seed} {P(a):0.00}");
   }
 

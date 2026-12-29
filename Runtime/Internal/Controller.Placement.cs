@@ -39,7 +39,8 @@ namespace Yamadev.YamaStream
     private const int MOVE_ROUNDS = 3;
     private bool _tellingMove;
     private bool _moveUntold;
-    private float _movedTo;
+    // Or -1 for nowhere yet, as with a video just loaded.
+    private float _movedTo = -1f;
 
     // When _PlaceWaitingVideo is due, or 0 for never. One wait at a time: the
     // events sent for the others find that it is not their time.
@@ -91,6 +92,7 @@ namespace Yamadev.YamaStream
       _beforeBeginning = false;
       _noEndUntil = 0f;
       _loopedInSection = false;
+      _movedTo = -1f;
     }
 
     #region The place chosen in a pause
@@ -268,8 +270,10 @@ namespace Yamadev.YamaStream
       // The one that waits is made all the same when this one may be lost or
       // is held, or an end is still to be told with it (_PlaceWaitingVideo).
       if (sure && !_moveHeld && !ActiveHandler.AtEnd) _placeAt = 0f;
-      // Without a shared place, the video would be asked before the seek is done.
+      // Without a shared place, the video would be asked before the seek is
+      // done: it is looked at once it may have come to the section's end.
       if (HasSharedVideoTime) CheckRepeat();
+      else if (RepeatsSection && IsInSection(time)) CheckRepeatIn(TimeToSectionEnd(time));
 
       _moveUntold = true;
       if (_tellingMove) return;

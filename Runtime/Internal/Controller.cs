@@ -760,6 +760,17 @@ namespace Yamadev.YamaStream
       SendCustomEventDelayedFrames(nameof(_CheckRepeat), 0);
     }
 
+    // No later than that.
+    private void CheckRepeatIn(float wait)
+    {
+      float at = Time.time + wait;
+      if (_sectionCheckAt > 0f && _sectionCheckAt <= at) return;
+      _sectionCheckAt = at;
+      SendCustomEventDelayedSeconds(nameof(_CheckRepeat), wait);
+    }
+
+    private float TimeToSectionEnd(float place) => (SectionEnd - place) / Mathf.Max(_speed, 0.1f) + 0.01f;
+
     // Each player's video goes back to the section's start by the shared time,
     // which everyone has, with nothing sent (issue #398). The video player's
     // answer is not asked: until a seek is done, it may give the place before.
@@ -781,13 +792,13 @@ namespace Yamadev.YamaStream
           // One that has just got ready is not placed twice in a row, and one
           // that waits (PlaceVideo) is placed in the round of then.
           if (!PlaceBooked && BelongsElsewhere) FollowSharedTime();
-          wait = Mathf.Min(wait, (SectionEnd - OwnVideoPlace()) / Mathf.Max(_speed, 0.1f) + 0.01f);
+          wait = Mathf.Min(wait, TimeToSectionEnd(OwnVideoPlace()));
         }
         else if (_isLocal)
         {
           float place = VideoTime;
           if (ActiveHandler.AtEnd || !IsInSection(place)) SeekLocal(SectionStart);
-          else wait = Mathf.Min(wait, (SectionEnd - place) / Mathf.Max(_speed, 0.1f) + 0.01f);
+          else wait = Mathf.Min(wait, TimeToSectionEnd(place));
         }
       }
       // A seek that was under way as the section was turned on may have taken
