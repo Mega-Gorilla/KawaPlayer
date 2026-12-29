@@ -1359,25 +1359,46 @@ public partial class Case
     Add(h + "not where it was put", Math.Abs(P(a) - 24) > .02 || Math.Abs(P(b) - 24) > .02, $"seed {seed} {(own ? "local" : "")} {P(a):0.00} {P(b):0.00}");
   }
 
-  // Turned on, off or changed in a pause where it moves nobody: no video is sought.
-  void SectionSwitch()
+  // Paused and turned off at once, which others may get together: a video is where it belongs, and not where it was put last.
+  void SectionTogether()
   {
     Begin();
-    bool on = rnd.Next(2) == 0;
-    if (on) Op(a, "section", () => a.k.Repeat = Section(20f, 50f));
-    Go(1);
-    Op(a, "seek", () => a.k.SetTime(24f));
+    Op(a, "section", () => a.k.Repeat = Section(0f, 6f));
+    Op(b, "delay", () => b.k.LocalDelay = rnd.Next(3) == 0 ? 0f : -1f);
+    Go(1 + rnd.NextDouble() * 3);
+    Op(b, "pause", () => b.k.Pause());
+    Go(2);
+    Op(b, "seek", () => b.k.SetTime(0f));
+    Go(2);
+    Op(b, "play", () => b.k.Play());
+    Go(3.5 + rnd.NextDouble() * 4);
+    Op(a, "pause", () => a.k.Pause());
+    Go(.02 * rnd.Next(1, 20));
+    Op(a, "off", () => a.k.Repeat = 0);
+    Go(4);
+    foreach (var x in r.cl)
+    {
+      double at = x.k.SharedVideoTime;
+      Add(h + "not where it belongs", Math.Abs(P(x) - at) > .05, $"seed {seed} c{x.c.id} {P(x):0.00} {at:0.00}");
+    }
+  }
+
+  // In local mode, the whole video looped since it was put into the section, and paused: turned on again, it goes there.
+  void SectionLoop()
+  {
+    Begin(local: true);
+    Op(a, "loop", () => a.k.Loop = true);
+    float s = rnd.Next(2) == 0 ? 49.6f : 48.5f;
+    Op(a, "section", () => a.k.Repeat = Section(s, 50f));
+    Go(.2 + rnd.NextDouble() * .3);
+    Op(a, "off", () => a.k.Repeat = 0);
+    if (!Until(() => P(a) < 40, 4)) { Not(); return; }
+    Go(rnd.NextDouble());
+    Op(a, "pause", () => a.k.Pause());
     Go(rnd.NextDouble() * 3);
-    var by = rnd.Next(2) == 0 ? a : b;
-    Op(by, "pause", () => by.k.Pause());
-    Go(3);
-    float at = a.k.SharedVideoTime;
-    if (at < 21) { Not(); return; }
-    int k = a.vp[vi].asked.Count, kb = b.vp[vi].asked.Count;
-    Op(a, "switch", () => a.k.Repeat = on && rnd.Next(2) == 0 ? 0 : Section(21f, 49f));
-    Go(1);
-    Add(h + "sought", a.vp[vi].asked.Count > k || b.vp[vi].asked.Count > kb, $"seed {seed} {on} {a.vp[vi].asked.Count - k} {b.vp[vi].asked.Count - kb}");
-    Add(h + "not where it was", Math.Abs(P(a) - at) > .02 || Math.Abs(P(b) - at) > .02, $"seed {seed} {at:0.00} {P(a):0.00} {P(b):0.00}");
+    Op(a, "section", () => a.k.Repeat = Section(s, 50f));
+    Go(8);
+    Add(h + "outside the section", P(a) < 48.4, $"seed {seed} {s} {P(a):0.00}");
   }
 
   // In local mode, a section to the video's end whose end is told late: the video does not stand at its start for long.

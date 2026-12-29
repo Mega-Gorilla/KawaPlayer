@@ -39,7 +39,7 @@ namespace Yamadev.YamaStream
     private const int MOVE_ROUNDS = 3;
     private bool _tellingMove;
     private bool _moveUntold;
-    // Or -1 for nowhere yet, as with a video just loaded.
+    // Or -1 for nowhere, as with a video just loaded, or one that has looped.
     private float _movedTo = -1f;
 
     // When _PlaceWaitingVideo is due, or 0 for never. One wait at a time: the

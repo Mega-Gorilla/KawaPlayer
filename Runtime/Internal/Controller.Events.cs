@@ -259,6 +259,8 @@ namespace Yamadev.YamaStream
       // now. A section that repeats up to the video's end goes back to its own
       // start with its next round (_CheckRepeat).
       if (NoticeIsLate) return;
+      // It is no longer where it was put.
+      _movedTo = -1f;
       if (RepeatsSection)
       {
         _loopedInSection = true;
