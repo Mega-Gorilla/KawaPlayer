@@ -54,6 +54,9 @@ namespace Yamadev.YamaStream
     // to be answered, and its video would take the place of this one.
     public virtual bool MayGiveWay => false;
 
+    // Another URL was asked for and never answered, however long ago.
+    public virtual bool OtherUnanswered => false;
+
     // The video is at its end, and plays no further until it is moved from there.
     public virtual bool AtEnd => false;
     // It was moved back from its end, and has not played since.

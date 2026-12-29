@@ -164,7 +164,9 @@ namespace Yamadev.YamaStream
 
     public override bool TookPlace => _tookPlace;
 
-    public override bool MayGiveWay => _otherUnanswered && _unanswered > 0 && !AnswersLost;
+    public override bool MayGiveWay => OtherUnanswered && !AnswersLost;
+
+    public override bool OtherUnanswered => _otherUnanswered && _unanswered > 0;
 
     public override bool AtEnd => _atEnd;
 

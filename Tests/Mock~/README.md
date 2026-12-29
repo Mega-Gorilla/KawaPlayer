@@ -18,7 +18,7 @@ dotnet run -c Release -- all 1000 --stands     # 最後のコマからの移動�
 
 - 場面の時刻、位置、読み込みの長さは、番号から決まる乱数で選びます。同じ番号なら、いつも同じ結果です。
 - 終了コードは、すべて通れば 0、失敗があれば 1 です。
-- 別の版のスクリプトを調べるときは、`dotnet build -c Release -p:Package=<その版の場所> -o <出力先>` で作り、できた `Mock` を動かします。調べられるのは、`Controller._overUnlessReady` がある版からです。`Rules.cs` が、`Controller.Placement.cs` のフィールドを読むためです。もっと前の版は、その版の `Tests/Mock~/` で調べます。
+- 別の版のスクリプトを調べるときは、`dotnet build -c Release -p:Package=<その版の場所> -o <出力先>` で作り、できた `Mock` を動かします。調べられるのは、`PlayerHandler.OtherUnanswered` がある版からです。`Rules.cs` が、`Controller.Placement.cs` のフィールドを読むためです。もっと前の版は、その版の `Tests/Mock~/` で調べます。
 
 ### 2 つの版を比べる
 
@@ -28,7 +28,7 @@ dotnet run -c Release -- all 1000 --stands     # 最後のコマからの移動�
 
 | 名前 | 内容 |
 | --- | --- |
-| `f12`〜`f22`、`f27`、`f28` | PR #393 のレビューの指摘 F12〜F22・F27・F28 が起きた場面 |
+| `f12`〜`f22`、`f27`、`f28`、`f28-booked`、`f28-moved` | PR #393 のレビューの指摘 F12〜F22・F27・F28 が起きた場面 |
 | `s01`〜`s24` | 計画の表 17 の場面。番号は表と同じ（11 は `f18` が兼ねる） |
 | `section`、`section-late-end`、`section-paused` | 区間リピート（#398）。動画の終わりまでの区間で曲が終わらず、それぞれが自分で戻るか。オフにした直後に、前の終わりの知らせで曲を終えないか。そのあとの本当の終わりで、次の曲へ進むか。一時停止中に選んだ位置があっても、区間の中に着くか |
 | `section-late-loop`、`section-put`、`section-edge`、`section-left`、`section-seeks`、`section-taken`、`section-ahead`、`section-notice`、`section-held`、`section-off`、`section-unanswered`、`section-picked`、`section-local` | PR #408 のレビューの場面。遅れたループの知らせで先頭へ戻らないか。区間の終わりの数ミリ秒を選んでも折り返すか。オフで動画の終わりの近くへ進んだとき、本物の終わりやループが数えられるか。余計なシークをしないか。区間を直したとき、一時停止中のオン・オフのあとで、動画がいるべき位置にいるか。終わりで待つ人が、オフのあとオーナーになっても曲が続くか。先に自分だけループした人が、オフですぐ戻るか。終わりやループの知らせが毎回遅れるなかで、速さを変えたり終わりを選んだりしても、曲が続くか。保留しただけの移動で、本物のループを捨てないか。知らせの途中で曲を選んだとき、古い区間を知らせないか。ローカルで、一時停止中でも区間に入るか |

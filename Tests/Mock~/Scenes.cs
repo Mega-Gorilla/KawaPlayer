@@ -123,6 +123,7 @@ public partial class Case
     if (way == 1) a.k.Set("_maxErrorRetry", 0);
     Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
     if (!Until(() => ready[1] > 0, 7)) { Not(); return; }
+    int before = loads[1];
     Go(rnd.NextDouble() * 5);
     Add(g + "b does not wait", b.k.SyncedState != PS.Starting || b.k.IsPlaying, $"seed {seed} {b.k.SyncedState}");
     if (way == 2) Op(b, "own", () => b.k.TakeOwnership());
@@ -144,6 +145,8 @@ public partial class Case
     if (!Until(() => b.k.IsPlaying, 12)) { Add(g + "b does not play", true, $"seed {seed} {b.k.SyncedState}"); return; }
     double started = r.w.now;
     Go(3);
+    Add(g + "b loads again", loads[1] != before, $"seed {seed} {before} {loads[1]}");
+    Add(g + "the start told not once", starts[1] != 1 || way == 0 && starts[0] != 1, $"seed {seed} {starts[0]} {starts[1]}");
     Add(g + "b does not play from the beginning", !b.k.IsPlaying || Math.Abs(b.k.VideoTime - 3) > 1, $"seed {seed} {b.k.VideoTime:0.00}");
     if (way == 2) Add(g + "b waits on", started - t0 > 1, $"seed {seed} {started - t0:0.00}");
     else Add(g + "the owner does not play along", !a.k.IsPlaying || Math.Abs(a.k.VideoTime - b.k.VideoTime) > .9, $"seed {seed} {a.k.VideoTime:0.00} {b.k.VideoTime:0.00}");

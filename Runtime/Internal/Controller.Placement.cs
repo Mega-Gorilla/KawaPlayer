@@ -255,6 +255,7 @@ namespace Yamadev.YamaStream
         _loopedInSection = false;
         ActiveHandler.Time = time;
       }
+      KeepEnd();
       // The one that waits is made all the same when this one may be lost or
       // is held, or an end is still to be told with it (_PlaceWaitingVideo).
       if (sure && !_moveHeld && !ActiveHandler.AtEnd) _placeAt = 0f;
@@ -277,7 +278,6 @@ namespace Yamadev.YamaStream
       }
       _tellingMove = false;
       if (!ActiveHandler.MovedFromEnd) return;
-      _overUnlessReady = false;
       // One that plays already was told late of an end from before, and has its
       // own still to come. One that has ended plays on from there.
       if (IsPlaying)
@@ -327,6 +327,16 @@ namespace Yamadev.YamaStream
     {
       _overUnlessReady = false;
       _endNews = EndNews.None;
+    }
+
+    // Settled as the end is held and right after each move of a video that has
+    // ended: a load anew, which may come while it waits to be placed or is
+    // paused, stops the video, and nothing tells then where it was. Where a
+    // section repeats, that is no end: the next round takes the video back.
+    private void KeepEnd()
+    {
+      if (ActiveHandler.AtEnd || ActiveHandler.MovedFromEnd)
+        _overUnlessReady = ActiveHandler.AtEnd && ActiveHandler.OtherUnanswered && !RepeatsSection;
     }
 
     // It plays, also from where it was moved back to from its end.
@@ -395,10 +405,8 @@ namespace Yamadev.YamaStream
       if (!unanswered && (PlaceBooked || ActiveHandler.MayGiveWay))
       {
         if (first) _endNews = EndNews.Held;
-        if (PlaceBooked) return;
-        // With a section that repeats, the next round takes it back.
-        _overUnlessReady = !RepeatsSection;
-        if (_settleAt == 0f) WaitToSettle(SYNC_INTERVAL);
+        KeepEnd();
+        if (!PlaceBooked && _settleAt == 0f) WaitToSettle(SYNC_INTERVAL);
         return;
       }
       // It waits there for the next round of the section that repeats
