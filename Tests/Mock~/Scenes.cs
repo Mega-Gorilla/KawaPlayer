@@ -1401,6 +1401,31 @@ public partial class Case
     Add(h + "outside the section", P(a) < 48.4, $"seed {seed} {s} {P(a):0.00}");
   }
 
+  // In local mode, a loop is told late: a place chosen meanwhile holds, and the section's start is not sought twice.
+  void SectionLoopTold()
+  {
+    Begin(local: true);
+    BaseVRCVideoPlayer.SeekF = 5 + rnd.Next(10);
+    BaseVRCVideoPlayer.NoticeF = rnd.Next(9);
+    Op(a, "loop", () => a.k.Loop = true);
+    bool pick = rnd.Next(2) == 0;
+    Op(a, "section", () => a.k.Repeat = Section(pick ? 20f : 47f, 50f));
+    Go(1);
+    if (pick)
+    {
+      Op(a, "seek", () => a.k.SetTime(49f));
+      if (!Until(() => P(a) < 5, 4)) { Not(); return; }
+      Op(a, "seek 24", () => a.k.SetTime(24f));
+      Go(1.5);
+      Add(h + "not where it was put", P(a) < 24 || P(a) > 26, $"seed {seed} notice {BaseVRCVideoPlayer.NoticeF} {P(a):0.00}");
+      return;
+    }
+
+    int k = a.vp[vi].asked.Count;
+    Go(12);
+    Add(h + "sought twice", a.vp[vi].asked.Count - k > 4, $"seed {seed} notice {BaseVRCVideoPlayer.NoticeF} {a.vp[vi].asked.Count - k}");
+  }
+
   // In local mode, a section to the video's end whose end is told late: the video does not stand at its start for long.
   void SectionTold()
   {

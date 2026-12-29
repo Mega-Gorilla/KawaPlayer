@@ -39,7 +39,7 @@ namespace Yamadev.YamaStream
     private const int MOVE_ROUNDS = 3;
     private bool _tellingMove;
     private bool _moveUntold;
-    // Or -1 for nowhere, as with a video just loaded, or one that has looped.
+    // Or -1 for nowhere yet, as with a video just loaded.
     private float _movedTo = -1f;
 
     // When _PlaceWaitingVideo is due, or 0 for never. One wait at a time: the
@@ -58,8 +58,9 @@ namespace Yamadev.YamaStream
     private float _endDue;
     // Until then, an end or a loop that is told may be from before the move.
     private float _noEndUntil;
-    // It looped by itself in a section that repeats, and has not been put back.
-    private bool _loopedInSection;
+    // It looped by itself, in a section that repeats or on one's own, and has
+    // not been put anywhere since.
+    private bool _loopedByItself;
     // How exact that is, as the length of a video is not.
     private const float END_ROUNDING = 0.1f;
     // Before a video that ended while it was taken back is put there again:
@@ -91,7 +92,7 @@ namespace Yamadev.YamaStream
       _moveHeld = false;
       _beforeBeginning = false;
       _noEndUntil = 0f;
-      _loopedInSection = false;
+      _loopedByItself = false;
       _movedTo = -1f;
     }
 
@@ -263,7 +264,7 @@ namespace Yamadev.YamaStream
       else
       {
         ExpectNoEnd(time);
-        _loopedInSection = false;
+        _loopedByItself = false;
         ActiveHandler.Time = time;
       }
       KeepEnd();

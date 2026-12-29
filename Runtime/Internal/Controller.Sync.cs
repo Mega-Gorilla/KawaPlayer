@@ -186,7 +186,7 @@ namespace Yamadev.YamaStream
       {
         // In a pause always: nothing tells whether the video is where it was
         // last put, and nothing puts it right until it plays.
-        if (SyncedState == PlayerState.Paused || _placeChosen >= 0f || BelongsElsewhere || _loopedInSection
+        if (SyncedState == PlayerState.Paused || _placeChosen >= 0f || BelongsElsewhere || _loopedByItself
           || (RepeatUtils.IsOn(_toldRepeat) && ActiveHandler.AtEnd)) FollowSharedTime();
       }
       // While it plays, or a seek into the section may be under way,

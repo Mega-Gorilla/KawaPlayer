@@ -5727,13 +5727,13 @@ MonoBehaviour:
       Data: 
     - Name: $k
       Entry: 1
-      Data: _loopedInSection
+      Data: _loopedByItself
     - Name: $v
       Entry: 7
       Data: 299|UdonSharp.Compiler.FieldDefinition, UdonSharp.Editor
     - Name: <Name>k__BackingField
       Entry: 1
-      Data: _loopedInSection
+      Data: _loopedByItself
     - Name: <UserType>k__BackingField
       Entry: 7
       Data: 300|System.RuntimeType, mscorlib
