@@ -639,4 +639,42 @@ public partial class Case
       Add(g + "the end told not once", ends[1] != 1, $"seed {seed} {ends[1]}");
     }
   }
+
+  // F28 once more: held, paused, moved back and to its end again, and loaded anew.
+  void F28Moved()
+  {
+    Begin(play: false);
+    r.w.Dur = u => u.EndsWith("p0") ? 4 : 200;
+    foreach (var x in r.cl) x.c.LoadTime = u => u.EndsWith("p0") ? 7 : -1;
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(5.3);
+    Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
+    if (!Until(() => a.vp[vi].ends > 0 && b.vp[vi].ends > 0, 12)) { Not(); return; }
+    Go(rnd.NextDouble() * 2);
+    Op(a, "pause", () => a.k.Pause());
+    Go(.3);
+    Op(a, "seek 2", () => a.k.SetTime(2f));
+    Go(.3);
+    bool toEnd = rnd.Next(4) != 0;
+    if (toEnd) Op(a, "seek 4", () => a.k.SetTime(4f));
+    Go(.3);
+    if (!toEnd)
+    {
+      Op(a, "play", () => a.k.Play());
+      Go(.5);
+      Add(h + "moved back: does not play on", Cur() != "p1" || !a.vp[vi].IsPlaying, $"seed {seed}");
+      return;
+    }
+    Op(a, "resync", () => a.k.Reload());
+    Go(.3);
+    Op(b, "play", () => b.k.Play());
+    Go(.5);
+    Op(a, "own", () => a.k.TakeOwnership());
+    Go(6);
+    float at = (float)a.k.Get("_lastLoadTime");
+    Go(at + 58 - r.w.now);
+    Add(h + "over within the minute", Cur() != "p1", $"seed {seed} {Cur()}");
+    Go(6);
+    Add(h + "not over after the minute", Cur() != "p2", $"seed {seed} {Cur()}");
+  }
 }

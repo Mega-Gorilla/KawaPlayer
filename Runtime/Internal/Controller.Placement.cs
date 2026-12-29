@@ -233,6 +233,7 @@ namespace Yamadev.YamaStream
       _lastMoveTime = Time.time;
       if (ShowsLastPictures && time >= Duration - ActiveHandler.LastPictures) HoldMove();
       else ActiveHandler.Time = time;
+      KeepEnd();
       // The one that waits is made all the same when this one may be lost or
       // is held, or an end is still to be told with it (_PlaceWaitingVideo).
       if (sure && !_moveHeld && !ActiveHandler.AtEnd) _placeAt = 0f;
@@ -253,11 +254,7 @@ namespace Yamadev.YamaStream
       }
       _tellingMove = false;
       // One that has ended plays on from there.
-      if (ActiveHandler.MovedFromEnd)
-      {
-        _overUnlessReady = false;
-        ApplySyncedState();
-      }
+      if (ActiveHandler.MovedFromEnd) ApplySyncedState();
     }
 
     // Without a length yet, there are none.
@@ -299,6 +296,15 @@ namespace Yamadev.YamaStream
     {
       _overUnlessReady = false;
       _endNews = EndNews.None;
+    }
+
+    // Settled as the end is held and right after each move of a video that has
+    // ended: a load anew, which may come while it waits to be placed or is
+    // paused, stops the video, and nothing tells then where it was.
+    private void KeepEnd()
+    {
+      if (ActiveHandler.AtEnd || ActiveHandler.MovedFromEnd)
+        _overUnlessReady = ActiveHandler.AtEnd && ActiveHandler.OtherUnanswered;
     }
 
     // It plays, also from where it was moved back to from its end.
@@ -353,9 +359,7 @@ namespace Yamadev.YamaStream
       if (!unanswered && (PlaceBooked || ActiveHandler.MayGiveWay))
       {
         if (first) _endNews = EndNews.Held;
-        // Kept also while it waits to be placed: loaded again before that, it
-        // would not come here any more.
-        if (ActiveHandler.OtherUnanswered) _overUnlessReady = true;
+        KeepEnd();
         if (!PlaceBooked && _settleAt == 0f) WaitToSettle(SYNC_INTERVAL);
         return;
       }

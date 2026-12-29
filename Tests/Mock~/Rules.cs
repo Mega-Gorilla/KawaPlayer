@@ -35,6 +35,7 @@ public class Rules
       Fail(3, at > 0 || held || ended || (!kept && (settle > 0 || now != EndNews.None)), "something waits for a video that is gone");
     Fail(6, kept && k.IsLoading && k.ActiveHandler is BaseVideoPlayerHandler h && !(bool)h.Get("_waiting") && now == EndNews.Held && settle == 0 && k.SyncedState == PlayerState.Playing, "nothing will settle the end that is kept");
     Fail(6, now == EndNews.Held && ended && !kept && k.ActiveHandler.OtherUnanswered, "nothing keeps the end for a load that is not answered");
+    Fail(6, kept && !k.Stopped && !k.IsLoading && !ended, "an end is kept for a video that is not at its end");
     // Paused or about to start, whoever plays on asks once more.
     Fail(6, now == EndNews.Held && ended && !booked && settle == 0 && k.SyncedState == PlayerState.Playing, "nothing will settle the end that is held");
     Fail(7, at > 0 && !Due("_PlaceWaitingVideo", at), "nothing will place the video that waits");
