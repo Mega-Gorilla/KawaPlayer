@@ -1040,7 +1040,7 @@ public partial class Case
       Go(.02);
       if (Math.Abs(P(a) - last) > .1 || a.vp[vi].stall > 0) jumped = r.w.now;
       last = P(a);
-      if ((how != 0 && !line.on) || Math.Abs(line.time - P(a)) > .31) off = r.w.now;
+      if ((how != 0 && !line.on) || Math.Abs(line.time - P(a)) > (how == 0 ? .02 : .31)) off = r.w.now;
     }
 
     Add(g + "the timeline follows late", off > jumped + 4.2, $"seed {seed} {off - jumped:0.00}");
