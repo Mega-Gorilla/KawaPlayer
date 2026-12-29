@@ -402,9 +402,10 @@ PlayTrack()
                                                │   Idle     → Handler.Stop()
                                                │
                                                ├── 新しい共有の時刻が届いた場合:
-                                               │   └── FollowSharedTime() (区間の
-                                               │       周の分を引いただけなら、動か
-                                               │       さない: IsRoundsTaken)
+                                               │   └── FollowSharedTime() (再生中
+                                               │       で、区間の周の分を引いただけ
+                                               │       なら、いるべき位置が変わる人だ
+                                               │       けが動く: IsRoundsTaken)
                                                │       PlaceVideo(0)。動かした
                                                │       直後で、次のシークが失われるかも
                                                │       しれないあいだ (MovesLostUntil)

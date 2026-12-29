@@ -1389,7 +1389,11 @@ public partial class Case
     Begin(local: true);
     Op(a, "loop", () => a.k.Loop = true);
     float s = rnd.Next(2) == 0 ? 49.6f : 48.5f;
-    if (rnd.Next(2) == 0) Op(a, "seek", () => a.k.SetTime(49f));
+    if (rnd.Next(2) == 0)
+    {
+      Op(a, "seek", () => a.k.SetTime(49f));
+      if (!Until(() => P(a) > 48, 2)) { Not(); return; }
+    }
     else
     {
       Op(a, "section", () => a.k.Repeat = Section(s, 50f));
@@ -1406,6 +1410,21 @@ public partial class Case
     Add(h + "not there soon", P(a) < 48.4, $"seed {seed} {s} {P(a):0.00}");
     Go(8);
     Add(h + "outside the section", P(a) < 48.4, $"seed {seed} {s} {P(a):0.00}");
+  }
+
+  // In local mode, paused right after the whole video looped, before the section took it back: the first pictures do not stay.
+  void SectionLoopPause()
+  {
+    Begin(local: true);
+    BaseVRCVideoPlayer.SeekF = rnd.Next(15);
+    Op(a, "loop", () => a.k.Loop = true);
+    Op(a, "section", () => a.k.Repeat = Section(49.5f - rnd.Next(1, 4), 50f));
+    Go(1);
+    if (!Until(() => P(a) > 45, 3) || !Until(() => P(a) < 40, 5)) { Not(); return; }
+    Go(.02 * rnd.Next(4));
+    Op(a, "pause", () => a.k.Pause());
+    Go(1);
+    Add(h + "outside the section", P(a) < 45, $"seed {seed} {P(a):0.00}");
   }
 
   // In local mode, a loop is told late: a place chosen meanwhile holds, and the section's start is not sought twice.
