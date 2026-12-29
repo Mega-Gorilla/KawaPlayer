@@ -399,6 +399,8 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       if (!Utilities.IsValid(_controller) || !Utilities.IsValid(CurrentTimeline)) return;
       if (!_running && _pausedAt < 0f) return;
       WaitForCheck();
+      // The word to leave the beginning came too soon, and no other is to come.
+      if (_standing && TimelinePlace >= 0f) PlaceTimeline(TimelinePlace);
       if (_running && !Mathf.Approximately(_controller.Speed, 1f) && !_controller.HasSharedLiveTime) return;
 
       CheckSharedPlace();
@@ -422,8 +424,8 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     }
 
     // Another listener may put the video elsewhere as it hears of a pause, before
-    // this one has heard of it. A video that gets ready before the beginning is
-    // put at 0, and the timeline that goes on without it still waits there.
+    // this one has heard of it. A video that gets ready, or starts, before the
+    // beginning is put at 0, and the timeline that waits there still does.
     public override void AfterTimeChanged(float time)
     {
       if (Utilities.IsValid(_controller) && _controller.SyncedState == PlayerState.Paused)
@@ -432,14 +434,15 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
         PauseTimeline(time);
         return;
       }
-      SetTimelineTime(_withoutVideo && _controller.TimeToBeginning > 0f ? SharedPlace : time);
+      SetTimelineTime((_standing || _withoutVideo) && _controller.TimeToBeginning > 0f ? SharedPlace : time);
     }
 
     // Without a video that is moved, nothing else tells of it before the next
-    // check, and the beginning may have gone by then.
+    // check, which lets a small one be, and the beginning may have gone by then.
     public override void AfterLocalDelayChanged(float localDelay)
     {
-      if (_running && Utilities.IsValid(_controller) && Utilities.IsValid(CurrentTimeline)) CheckSharedPlace();
+      if ((!_running && _pausedAt < 0f) || !Utilities.IsValid(_controller) || !Utilities.IsValid(CurrentTimeline)) return;
+      if (GoesBySharedTime && !_controller.HasSharedLiveTime) CheckPlace(SharedPlace, 0f);
     }
 
     // The one who changes the speed shares the place anew but stays in it, so no

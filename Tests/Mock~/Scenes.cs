@@ -899,7 +899,7 @@ public partial class Case
       Add(g + "elsewhere than its place, or standing", off, $"seed {seed} {delay:0.00} {load:0.00}");
     }
 
-    // Another is sent only for a sooner beginning.
+    // Another is sent only for a sooner beginning: once here, as the delay is cut.
     Add(g + "more than two events wait", waiting > 2, $"seed {seed} {delay:0.00} {waiting}");
   }
 
@@ -944,19 +944,29 @@ public partial class Case
     double starts = 1.5 + BaseVRCVideoPlayer.StartF * .02, load = rnd.Next(2) == 0 ? 900 : starts + .2 - rnd.NextDouble() * delay;
     b.c.LoadTime = _ => load;
     Op(b, $"delay {delay:0.00}", () => b.k.LocalDelay = delay);
-    var line = Timeline(b, "p0");
+    var line = Timeline(b, "p0", out var sync);
     Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
     if (!Until(() => b.k.SyncedState == PS.Playing, 9)) { Not(); return; }
     int how = rnd.Next(3);
     string g = h + new[] { "delay longer: ", "delay shorter: ", "seek: " }[how];
     Go(rnd.NextDouble() * -delay * .8);
+    bool early = false;
     for (int i = 1 + rnd.Next(3); i > 0 && how < 2; i--)
     {
-      float to = b.k.LocalDelay + (how == 0 ? -.1f : .1f) * (1 + rnd.Next(8));
+      float to = b.k.LocalDelay + (how == 0 ? -.05f : .05f) * (1 + rnd.Next(16));
       if (to < -5 || to > -.05f) break;
+      // One that has begun with its video goes with it.
+      bool stood = (bool)sync.Get("_standing");
       Op(b, $"delay {to:0.00}", () => b.k.LocalDelay = to);
-      Go(rnd.NextDouble() * .3);
+      for (double e = r.w.now + .02 + rnd.NextDouble() * .3; r.w.now < e;)
+      {
+        r.w.Step();
+        early |= stood && b.k.TimeToBeginning > .1 && line.time > .02;
+      }
     }
+
+    // By as much as is left until then, whether the video here has started or not.
+    Add(g + "it begins too soon", early && how == 0, $"seed {seed} {delay:0.00} {load:0.00}");
 
     if (how == 2) Op(a, "seek", () => a.k.SetTime((float)rnd.NextDouble() * 2));
     // What is shared takes some frames to come, and so does the timeline's word to begin.
@@ -978,6 +988,28 @@ public partial class Case
 
     Add(g + "the opening is shown again", back > 0 && worst > .3, $"seed {seed} {delay:0.00} {back}");
     Add(g + "elsewhere than its place", worst > .3 || !line.on, $"seed {seed} {delay:0.00} {load:0.00} {worst:0.00} {line.on}");
+  }
+
+  // Without a video, the smallest change of the delay that can be made on the screen moves the timeline as well, by as
+  // much, also in a pause.
+  void LineDelay()
+  {
+    Begin(play: false);
+    b.c.LoadTime = _ => 900;
+    var line = Timeline(b, "p0");
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => b.k.SyncedState == PS.Playing, 9)) { Not(); return; }
+    Go(2 + rnd.NextDouble() * 5);
+    bool paused = rnd.Next(2) == 0;
+    if (paused) { Op(a, "pause", () => a.k.Pause()); Go(.5); }
+    for (int i = rnd.Next(1, 4); i > 0; i--)
+    {
+      double before = line.time - b.k.SharedVideoTime;
+      Op(b, "delay", () => b.k.LocalDelay += rnd.Next(2) == 0 ? .05f : -.05f);
+      Go(.04);
+      Add(h + (paused ? "paused: " : "") + "off its place", Math.Abs(line.time - b.k.SharedVideoTime) > .03, $"seed {seed} {before:0.000} {line.time - b.k.SharedVideoTime:0.000}");
+      Go(rnd.NextDouble());
+    }
   }
 
   // Ready before everyone's start, its video starts later than theirs by less than is put right: the timeline runs from
