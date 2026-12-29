@@ -1343,6 +1343,63 @@ public partial class Case
     Add(h + "outside the section", P(a) < 19.9 || P(a) >= 26, $"seed {seed} {P(a):0.00}");
   }
 
+  // Paused, in local mode or not: a place within the section chosen just before it is turned on holds, although the seek is still under way.
+  void SectionWhile()
+  {
+    bool own = rnd.Next(2) == 0;
+    Begin(local: own);
+    Go(1 + rnd.NextDouble() * 5);
+    int f = BaseVRCVideoPlayer.SeekF = 5 + rnd.Next(70);
+    Op(a, "pause", () => a.k.Pause());
+    Go(3);
+    Op(a, "seek", () => a.k.SetTime(24f));
+    Go(.02 * rnd.Next(1, f));
+    Op(a, "section", () => a.k.Repeat = Section(20f, 26f));
+    Go(12);
+    Add(h + "not where it was put", Math.Abs(P(a) - 24) > .02 || Math.Abs(P(b) - 24) > .02, $"seed {seed} {(own ? "local" : "")} {P(a):0.00} {P(b):0.00}");
+  }
+
+  // Turned on, off or changed in a pause where it moves nobody: no video is sought.
+  void SectionSwitch()
+  {
+    Begin();
+    bool on = rnd.Next(2) == 0;
+    if (on) Op(a, "section", () => a.k.Repeat = Section(20f, 50f));
+    Go(1);
+    Op(a, "seek", () => a.k.SetTime(24f));
+    Go(rnd.NextDouble() * 3);
+    var by = rnd.Next(2) == 0 ? a : b;
+    Op(by, "pause", () => by.k.Pause());
+    Go(3);
+    float at = a.k.SharedVideoTime;
+    if (at < 21) { Not(); return; }
+    int k = a.vp[vi].asked.Count, kb = b.vp[vi].asked.Count;
+    Op(a, "switch", () => a.k.Repeat = on && rnd.Next(2) == 0 ? 0 : Section(21f, 49f));
+    Go(1);
+    Add(h + "sought", a.vp[vi].asked.Count > k || b.vp[vi].asked.Count > kb, $"seed {seed} {on} {a.vp[vi].asked.Count - k} {b.vp[vi].asked.Count - kb}");
+    Add(h + "not where it was", Math.Abs(P(a) - at) > .02 || Math.Abs(P(b) - at) > .02, $"seed {seed} {at:0.00} {P(a):0.00} {P(b):0.00}");
+  }
+
+  // In local mode, a section to the video's end whose end is told late: the video does not stand at its start for long.
+  void SectionTold()
+  {
+    Begin(local: true);
+    BaseVRCVideoPlayer.SeekF = 0;
+    BaseVRCVideoPlayer.NoticeF = rnd.Next(8);
+    int len = rnd.Next(1, 4);
+    Op(a, "section", () => a.k.Repeat = Section(50f - len, 50f));
+    double stood = 0, worst = 0;
+    for (int i = 0; i < 700; i++)
+    {
+      Go(.02);
+      stood = a.vp[vi].IsPlaying ? 0 : stood + .02;
+      worst = Math.Max(worst, stood);
+    }
+
+    Add(h + "stands", worst > .15 + BaseVRCVideoPlayer.NoticeF * .04 + .06, $"seed {seed} notice {BaseVRCVideoPlayer.NoticeF} {worst:0.00}");
+    Add(h + "outside the section", P(a) < 49.9 - len, $"seed {seed} {P(a):0.00}");
+  }
+
   // In local mode, whatever is done one after another: a video that plays is not outside the section for long, and one that is paused comes to be in it.
   void SectionOwn()
   {

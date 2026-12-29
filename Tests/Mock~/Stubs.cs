@@ -348,6 +348,7 @@ namespace UnityEngine
   public static class Mathf
   {
     public static float Floor(float a) => (float)System.Math.Floor(a);
+    public static bool Approximately(float a, float b) => Math.Abs(b - a) < Math.Max(1E-06f * Math.Max(Math.Abs(a), Math.Abs(b)), float.Epsilon * 8f);
     public static float Round(float a) => (float)Math.Round(a);
     public static float Max(float a, float b) => Math.Max(a, b);
     public static int Max(int a, int b) => Math.Max(a, b);

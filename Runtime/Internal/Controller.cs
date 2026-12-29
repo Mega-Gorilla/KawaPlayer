@@ -740,8 +740,9 @@ namespace Yamadev.YamaStream
       ulong repeat = _repeat;
       _toldRepeat = repeat;
       CheckRepeat();
+      int stops = _stopsTold;
       int len = _listeners.Length;
-      for (int i = 0; i < len && _repeat == repeat; i++)
+      for (int i = 0; i < len && _repeat == repeat && stops == _stopsTold; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterRepeatChanged(repeat);
@@ -789,10 +790,12 @@ namespace Yamadev.YamaStream
         {
           // Looked at often, as a seek may put the video anywhere once it is
           // done. Until then the place before may be given: one put within the
-          // section has some time before it is taken to be outside.
+          // section has some time before it is taken to be outside. An end that
+          // was told came after the move.
           float place = VideoTime;
-          if (!ActiveHandler.AtEnd && IsInSection(place)) wait = TimeToSectionEnd(place);
-          else if (!IsInSection(_movedTo) || Time.time - _lastMoveTime >= Mathf.Min(SECTION_CHECK_INTERVAL, TimeToSectionEnd(_movedTo))) SeekLocal(SectionStart);
+          bool atEnd = ActiveHandler.AtEnd;
+          if (!atEnd && IsInSection(place)) wait = TimeToSectionEnd(place);
+          else if (atEnd || !IsInSection(_movedTo) || Time.time - _lastMoveTime >= Mathf.Min(SECTION_CHECK_INTERVAL, TimeToSectionEnd(_movedTo))) SeekLocal(SectionStart);
           wait = Mathf.Min(wait, LOCAL_SECTION_CHECK_INTERVAL);
         }
       }
