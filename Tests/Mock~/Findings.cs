@@ -7,7 +7,7 @@ using VRC.SDK3.Components.Video;
 using VRC.SDK3.Video.Components.Base;
 using PS = Yamadev.YamaStream.PlayerState;
 
-// The findings F12 to F20 of the reviews of pull request #393, each as it was found.
+// The findings F12 to F22, F27 and F28 of the reviews of pull request #393, each as it was found.
 public partial class Case
 {
   // Unity Video Player at times stands still when a video that just got ready is moved twice within a moment:
@@ -91,8 +91,8 @@ public partial class Case
     }
 
     var o = Owner();
-    // With no answer and no earlier video left to open, the picked one goes on loading: that is known.
-    if (never) Add("no answer: not over after 110 s, with short earlier ones", over < 0 && da < 20 && db < 20 && !o.k.IsLoading, $"seed {seed}");
+    // With no answer, and no earlier video that ended after the pick, the picked one goes on loading: that is known.
+    if (never) Add("no answer: not over after 110 s, with short earlier ones", over < 0 && da < 20 && db < 20 && (!o.k.IsLoading || (bool)o.k.Get("_overUnlessReady")), $"seed {seed}");
     else Add("the picked one is over before it opened", lost && !r.w.errors.Contains("RATE LIMIT"), $"seed {seed}");
     // An earlier one that opens last stays on for everyone: that is known.
     if (!never && dc == 9 && (over >= 0 || o.vp[vi].url == "https://v/C"))
@@ -505,5 +505,83 @@ public partial class Case
     Until(() => { back |= Cur() == "p0" && a.vp[vi].IsPlaying; return false; }, 5);
     Add(h + "the other one goes on", back, $"seed {seed} delay {delay:0.0}");
     Add(h + "not over once", ends[1] != 1 || Cur() != "p1", $"seed {seed} delay {delay:0.0} {ends[1]} {Cur()}");
+  }
+  // Another track is picked about a minute into a load that then opens after all: its end is not the picked one's.
+  void F27()
+  {
+    Begin(play: false);
+    double slow = 63 + rnd.NextDouble() * 6, pick = 57 + rnd.NextDouble() * 5.5, load = 13 + rnd.NextDouble() * 4;
+    r.w.Dur = u => u.EndsWith("p0") ? 4 : 50;
+    foreach (var x in r.cl) x.c.LoadTime = u => u.EndsWith("p0") ? slow : load;
+    double t0 = r.w.now;
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(pick);
+    string g = h + (pick < 60 ? "within the minute: " : "after the minute: ");
+    Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
+    double opens = r.w.now + load;
+    if (!Until(() => a.vp[vi].ends > 0, t0 + slow + 6 - r.w.now) || r.w.now > opens - .2) { Not(); return; }
+    Go(opens - r.w.now - .1);
+    Add(g + "over with the earlier one", Cur() != "p1" || ends[0] > 0, $"seed {seed} {Cur()} {ends[0]}");
+    Go(3);
+    Add(g + "the chosen one does not play", Cur() != "p1" || !a.k.IsPlaying || a.vp[vi].url != "https://v/p1" || P(a) > 4, $"seed {seed} {Cur()} {a.vp[vi].url} {P(a):0.0}");
+  }
+
+  // The end of the earlier one is held, and the track is loaded again: with no answer it is over a minute after that load.
+  void F28()
+  {
+    Begin(play: false);
+    r.w.Dur = u => u.EndsWith("p0") ? 4 : 200;
+    foreach (var x in r.cl) x.c.LoadTime = u => u.EndsWith("p0") ? 7 : -1;
+    if (rnd.Next(3) == 0)
+    {
+      // A third load, before the two, that is never answered.
+      Op(a, "A", () => a.k.PlayTrack(T("A")));
+      Go(5.3);
+    }
+
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(5.3 + rnd.NextDouble());
+    Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
+    if (!Until(() => a.vp[vi].ends > 0, 12)) { Not(); return; }
+    Go(1 + rnd.NextDouble() * 40);
+    if (Cur() != "p1") { Not(); return; }
+
+    string[] ways = { "ReSync", "two ReSyncs", "an error", "ReSync, and the owner changes", "ReSync, and a pause", "ReSync, which opens" };
+    int way = rnd.Next(ways.Length);
+    string g = h + ways[way] + ": ";
+    if (way == 5) a.c.LoadTime = _ => 20;
+    if (way == 2) Op(a, "the other load fails", () => a.vp[vi].h.OnVideoError(VideoError.PlayerError));
+    else Op(a, "resync", () => a.k.Reload());
+    Go(6);
+    if (way == 1)
+    {
+      Go(12 + rnd.NextDouble() * 20);
+      Op(a, "resync", () => a.k.Reload());
+      Go(1);
+    }
+    var o = way == 3 ? b : a;
+    if (way == 3) Op(b, "own", () => b.k.TakeOwnership());
+    if (way == 4) Op(a, "pause", () => a.k.Pause());
+    float at = (float)o.k.Get("_lastLoadTime");
+    Go(at + 58 - r.w.now);
+    Add(g + "over within the minute", Cur() != "p1" || ends[0] > 0, $"seed {seed} {Cur()} {ends[0]}");
+    Go(way == 4 ? 8 : 6);
+    if (way == 5)
+    {
+      Add(g + "over though it opened", Cur() != "p1" || ends[0] > 0 || !a.k.IsPlaying, $"seed {seed} {Cur()} {ends[0]}");
+      return;
+    }
+
+    if (way == 4)
+    {
+      Add(g + "over in the pause", Cur() != "p1" || ends[0] > 0, $"seed {seed} {Cur()} {ends[0]}");
+      // Its own video still loads there, so that a cannot play on.
+      Op(b, "play", () => b.k.Play());
+      Go(5);
+      o = b;
+    }
+
+    Add(g + "not over after the minute", Cur() != "p2", $"seed {seed} {Cur()}");
+    Add(g + "the end told not once", ends[r.cl.IndexOf(o)] != 1, $"seed {seed} {ends[0]} {ends[1]}");
   }
 }

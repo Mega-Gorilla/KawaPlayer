@@ -110,6 +110,44 @@ public partial class Case
     }
   }
 
+  // The owner's first load fails while b is ready and waits: it is tried again, or the wait is over. Or b takes over.
+  void Starts()
+  {
+    Begin(play: false);
+    double load = 2 + rnd.NextDouble() * 3;
+    a.c.LoadTime = _ => -1;
+    b.c.LoadTime = _ => load;
+    int way = rnd.Next(3);
+    string g = h + (way == 0 ? "tried again: " : way == 1 ? "no retry: " : "b takes over: ");
+    if (way == 1) a.k.Set("_maxErrorRetry", 0);
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => ready[1] > 0, 7)) { Not(); return; }
+    Go(rnd.NextDouble() * 5);
+    Add(g + "b does not wait", b.k.SyncedState != PS.Starting || b.k.IsPlaying, $"seed {seed} {b.k.SyncedState}");
+    if (way == 2) Op(b, "own", () => b.k.TakeOwnership());
+    else
+    {
+      a.c.LoadTime = _ => load;
+      Op(a, "the load fails", () => a.vp[vi].h.OnVideoError(VideoError.PlayerError));
+    }
+
+    double t0 = r.w.now;
+    if (way == 1)
+    {
+      Go(1);
+      Add(g + "b waits on", b.k.SyncedState != PS.Idle || !b.k.Stopped, $"seed {seed} {b.k.SyncedState}");
+      Add(g + "the owner shows no error", !a.k.IsError, $"seed {seed}");
+      return;
+    }
+
+    if (!Until(() => b.k.IsPlaying, 12)) { Add(g + "b does not play", true, $"seed {seed} {b.k.SyncedState}"); return; }
+    double started = r.w.now;
+    Go(3);
+    Add(g + "b does not play from the beginning", !b.k.IsPlaying || Math.Abs(b.k.VideoTime - 3) > 1, $"seed {seed} {b.k.VideoTime:0.00}");
+    if (way == 2) Add(g + "b waits on", started - t0 > 1, $"seed {seed} {started - t0:0.00}");
+    else Add(g + "the owner does not play along", !a.k.IsPlaying || Math.Abs(a.k.VideoTime - b.k.VideoTime) > .9, $"seed {seed} {a.k.VideoTime:0.00} {b.k.VideoTime:0.00}");
+  }
+
   // An end that is held is dropped when the shared time goes back.
   void S04() => HeldEnd(false);
 
