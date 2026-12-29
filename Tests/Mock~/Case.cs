@@ -33,7 +33,7 @@ public partial class Case
   readonly int seed;
   readonly Random rnd;
   readonly List<string> tr = new();
-  readonly int[] ends = new int[8], ready = new int[8];
+  readonly int[] ends = new int[8], ready = new int[8], loads = new int[8], starts = new int[8];
   Run r;
   Cl a, b;
   bool av;
@@ -64,6 +64,8 @@ public partial class Case
     {
       if (ev == "Ended") ends[x.c.id]++;
       if (ev == "Ready") ready[x.c.id]++;
+      if (ev == "Loaded") loads[x.c.id]++;
+      if (ev == "Started") starts[x.c.id]++;
       if (ev is "Loaded" or "Ready" or "Started" or "Ended" or "Looped" or "Stopped" or "Paused" or "Played" or "Time" or "Owner" or "Error" or "Retry")
         tr.Add($"{r.w.now - 100:0.00} c{x.c.id} {ev} {x.k.SyncedState} at {P(x):0.00} {x.vp[vi].url}");
     };

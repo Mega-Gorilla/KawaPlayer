@@ -584,4 +584,59 @@ public partial class Case
     Add(g + "not over after the minute", Cur() != "p2", $"seed {seed} {Cur()}");
     Add(g + "the end told not once", ends[r.cl.IndexOf(o)] != 1, $"seed {seed} {ends[0]} {ends[1]}");
   }
+
+  // The same with the end told while the video waits to be placed, and the load anew before it was: b's video, near its
+  // end as it gets ready, is moved by a's pause and play.
+  void F28Booked()
+  {
+    Begin(play: false);
+    // Or the chosen one is unanswered for more than a minute by then.
+    bool old = rnd.Next(2) == 0;
+    double load = (old ? 59 : 1) + rnd.NextDouble(), late = 5.3 + load + 2.9 + rnd.NextDouble() * .8;
+    r.w.Dur = u => u.EndsWith("p0") ? 4 : 200;
+    a.c.LoadTime = u => u.EndsWith("p0") ? -1 : load;
+    b.c.LoadTime = u => u.EndsWith("p0") ? late : -1;
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(5.3);
+    Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
+    if (!Until(() => ready[1] > 0, 80)) { Not(); return; }
+    Go(rnd.NextDouble() * .1);
+    Op(a, "pause", () => a.k.Pause());
+    Go(.05 + rnd.NextDouble() * .1);
+    Op(a, "play", () => a.k.Play());
+    Go(.05);
+    Until(() => b.k.SyncedState == PS.Playing, 1);
+    Go(rnd.NextDouble() * .3);
+    Op(b, "own", () => b.k.TakeOwnership());
+    bool Booked() => (float)b.k.Get("_placeAt") > 0 && !(bool)b.k.Get("_placeHeld");
+    if (!Until(() => b.vp[vi].ends > 0, 3) || !Booked()) { Not(); return; }
+    Go(rnd.NextDouble() * .7);
+    // Told already where a's pause came after it.
+    if (!Booked() || Cur() != "p1" || ends[1] > 0) { Not(); return; }
+
+    string[] ways = { "ReSync", "an error", "ReSync, which opens", "moved back, and ReSync" };
+    int way = rnd.Next(ways.Length);
+    string g = h + (old ? "after the minute, " : "within the minute, ") + ways[way] + ": ";
+    if (way == 3)
+    {
+      Op(b, "seek 1", () => b.k.SetTime(1f));
+      Go(1.5);
+      if (!b.vp[vi].IsPlaying || b.vp[vi].url != "https://v/p0") { Not(); return; }
+    }
+
+    if (way == 2) b.c.LoadTime = _ => 20;
+    if (way == 1) Op(b, "the other load fails", () => b.vp[vi].h.OnVideoError(VideoError.PlayerError));
+    else Op(b, "resync", () => b.k.Reload());
+    Go(7);
+    float at = (float)b.k.Get("_lastLoadTime");
+    Go(at + 58 - r.w.now);
+    Add(g + "over within the minute", Cur() != "p1" || ends[1] > 0, $"seed {seed} {Cur()} {ends[1]}");
+    Go(6);
+    if (way >= 2) Add(g + "over though it opened or went on", Cur() != "p1" || ends[1] > 0, $"seed {seed} {Cur()} {ends[1]}");
+    else
+    {
+      Add(g + "not over after the minute", Cur() != "p2", $"seed {seed} {Cur()}");
+      Add(g + "the end told not once", ends[1] != 1, $"seed {seed} {ends[1]}");
+    }
+  }
 }

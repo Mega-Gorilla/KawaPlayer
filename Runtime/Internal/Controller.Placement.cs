@@ -353,9 +353,10 @@ namespace Yamadev.YamaStream
       if (!unanswered && (PlaceBooked || ActiveHandler.MayGiveWay))
       {
         if (first) _endNews = EndNews.Held;
-        if (PlaceBooked) return;
-        _overUnlessReady = true;
-        if (_settleAt == 0f) WaitToSettle(SYNC_INTERVAL);
+        // Kept also while it waits to be placed: loaded again before that, it
+        // would not come here any more.
+        if (ActiveHandler.OtherUnanswered) _overUnlessReady = true;
+        if (!PlaceBooked && _settleAt == 0f) WaitToSettle(SYNC_INTERVAL);
         return;
       }
       // Paused meanwhile, it waits for the next play.

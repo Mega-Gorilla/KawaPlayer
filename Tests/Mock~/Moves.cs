@@ -24,6 +24,7 @@ public partial class Case
     ["f22"] = x => x.F22(),
     ["f27"] = x => x.F27(),
     ["f28"] = x => x.F28(),
+    ["f28-booked"] = x => x.F28Booked(),
     ["s01"] = x => x.S01(),
     ["s02"] = x => x.S02(),
     ["s03"] = x => x.S03(),
