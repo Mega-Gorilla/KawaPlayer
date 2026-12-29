@@ -58,6 +58,7 @@ public partial class Case
     ["section-ahead"] = x => x.SectionAhead(),
     ["section-notice"] = x => x.SectionNotice(),
     ["section-held"] = x => x.SectionHeld(),
+    ["section-off"] = x => x.SectionOff(),
     ["section-picked"] = x => x.SectionPicked(),
     ["section-local"] = x => x.SectionLocal(),
     ["held-then"] = x => x.HeldThen(),

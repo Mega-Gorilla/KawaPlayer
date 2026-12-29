@@ -668,9 +668,8 @@ namespace Yamadev.YamaStream
       get => _speed;
       set
       {
-        // Faster, its end comes sooner than was worked out as it moved.
-        float wait = _noEndUntil - Time.time;
-        if (wait > 0f && value > _speed) _noEndUntil = Time.time + wait * _speed / value;
+        // Its end comes sooner, or later, than was worked out as it moved.
+        _endDue = Time.time + (_endDue - Time.time) * Mathf.Max(_speed, 0.1f) / Mathf.Max(value, 0.1f);
         _speed = value;
         UpdateSpeed();
         CheckRepeat();
@@ -788,6 +787,11 @@ namespace Yamadev.YamaStream
           else wait = Mathf.Min(wait, (SectionEnd - place) / Mathf.Max(_speed, 0.1f) + 0.01f);
         }
       }
+      // A seek that was under way as the section was turned on may have taken
+      // it out of there (FollowSection). Its start is not sought twice, as the
+      // video may come out a little before it.
+      else if (_isLocal && SyncedState == PlayerState.Paused && !IsLoading && _movedTo != SectionStart
+        && Time.time - _lastMoveTime >= AFTER_MOVE_WAIT && !IsInSection(VideoTime)) SeekLocal(SectionStart);
 
       _sectionCheckAt = Time.time + wait;
       SendCustomEventDelayedSeconds(nameof(_CheckRepeat), wait);

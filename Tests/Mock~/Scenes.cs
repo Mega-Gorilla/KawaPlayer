@@ -991,11 +991,14 @@ public partial class Case
     BaseVRCVideoPlayer.SeekF = 0;
     BaseVRCVideoPlayer.NoticeF = 1 + rnd.Next(8);
     if (rnd.Next(2) == 0) Op(a, "loop", () => a.k.Loop = true);
+    // Slowed, the video ends more than a second after the round, and sooner once it is faster again.
+    float slow = new[] { 1f, 1f, .25f, .5f }[rnd.Next(4)];
+    if (slow != 1) Op(a, $"speed {slow}", () => a.k.Speed = slow);
     Op(a, "section", () => a.k.Repeat = Section(42f, 50f));
-    Op(a, "seek 47", () => a.k.SetTime(47f));
+    Op(a, "seek 47", () => a.k.SetTime(slow == 1 ? 47f : 49f));
     Go(1);
     var o = rnd.Next(2) == 0 ? a : b;
-    if (rnd.Next(3) == 0)
+    if (slow == 1 && rnd.Next(3) == 0)
     {
       // Just as its video ended, or began again.
       if (!Until(() => P(o) < 1 || ((BaseVideoPlayerHandler)o.k.Handler).AtEnd || P(o) >= 49.99, 4)) { Not(); return; }
@@ -1003,7 +1006,7 @@ public partial class Case
     }
     else
     {
-      if (!Until(() => P(o) > 49.5, 4) || !Until(() => P(o) < 44 && P(o) > 41, 2)) { Not(); return; }
+      if (!Until(() => P(o) > 49.5, 4) || !Until(() => P(o) < 44 && P(o) > 41, 3)) { Not(); return; }
       Go(rnd.Next(4) * .02);
       float speed = new[] { .5f, .75f, 1.5f, 2f }[rnd.Next(4)];
       Op(o, $"speed {speed}", () => o.k.Speed = speed);
@@ -1037,6 +1040,34 @@ public partial class Case
     if (!Until(() => P(a) < 1, 3)) { Not(); return; }
     Go(.06);
     Add(h + "the shared place does not loop", a.k.SharedVideoTime > 1, $"seed {seed} {P(a):0.00} {a.k.SharedVideoTime:0.00}");
+  }
+
+  // Turned on and off again before the first round is over, the section moves nobody's video a second time, neither one
+  // whose seek takes long, nor, on Unity Video Player, one that has just got ready.
+  void SectionOff()
+  {
+    Begin();
+    var o = rnd.Next(2) == 0 ? a : b;
+    bool ready = rnd.Next(2) == 0;
+    if (ready)
+    {
+      int k = this.ready[1];
+      Op(b, "resync", () => b.k.Reload());
+      if (!Until(() => this.ready[1] > k, 9)) { Not(); return; }
+      Go(rnd.NextDouble() * .3);
+    }
+    else BaseVRCVideoPlayer.SeekF = 75;
+    double wait = b.k.ActiveHandler.MovesLostUntil;
+    Op(o, "section", () => o.k.Repeat = Section(20f, 26f));
+    Go(ready ? .1 + rnd.NextDouble() * .5 : 1.2);
+    int n = b.vp[vi].asked.Count;
+    Op(o, "off", () => o.k.Repeat = 0);
+    Go(.02);
+    bool again = b.vp[vi].asked.Count > n;
+    if (ready) Add(h + "moved right after it got ready", again && r.w.now < wait - .02, $"seed {seed}");
+    else Add(h + "moved again", again, $"seed {seed}");
+    Go(3);
+    Add(h + "not where the others are", ready && Math.Abs(P(b) - b.k.SharedVideoTime) > .95, $"seed {seed} {P(b):0.00} {b.k.SharedVideoTime:0.00}");
   }
 
   // A listener told of the section picks another track: those after it hear of no section that is over.
@@ -1117,11 +1148,25 @@ public partial class Case
   {
     Begin(local: true);
     Go(1 + rnd.NextDouble() * 3);
+    bool slow = rnd.Next(2) == 0, playing = rnd.Next(2) == 0;
+    if (slow)
+    {
+      // A seek is under way as the section is turned on, from within it to elsewhere.
+      Op(a, "seek 22", () => a.k.SetTime(22f));
+      Go(1);
+      BaseVRCVideoPlayer.SeekF = 75;
+      if (playing) Op(a, "seek 33", () => a.k.SetTime(33f));
+      Go(.2);
+    }
+
     Op(a, "pause", () => a.k.Pause());
+    if (slow && !playing) Op(a, "seek 33", () => a.k.SetTime(33f));
     Go(.3);
     Op(a, "section", () => a.k.Repeat = Section(20f, 26f));
-    Go(1);
+    Go(slow ? 7 : 1);
     Add(h + "outside the section", P(a) < 19.99 || P(a) > 26, $"seed {seed} {P(a):0.00}");
+    int asked = a.vp[vi].asked.Count;
+    if (slow) { Go(6); Add(h + "moved again and again", a.vp[vi].asked.Count > asked, $"seed {seed}"); }
     if (rnd.Next(2) == 0)
     {
       Op(a, "resync", () => a.k.Reload());

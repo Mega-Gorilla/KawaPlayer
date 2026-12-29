@@ -252,10 +252,15 @@ namespace Yamadev.YamaStream
       DropHeldMove();
       // The owner had moved it already, and it waits here to be placed.
       if (PlaceBooked) return;
-      // A section that repeats up to the video's end goes back to its own
-      // start with its next round (_CheckRepeat). Nor is one told late, from
-      // before the last round, where the video is now.
-      if (RepeatsSection || NoticeIsLate) return;
+      // Nor is one told late, from before the last round, where the video is
+      // now. A section that repeats up to the video's end goes back to its own
+      // start with its next round (_CheckRepeat).
+      if (NoticeIsLate) return;
+      if (RepeatsSection)
+      {
+        _loopedInSection = true;
+        return;
+      }
       if (SharesPlayback && !IsLive)
       {
         ShareVideoTime(0f);

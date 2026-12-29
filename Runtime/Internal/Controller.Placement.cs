@@ -53,8 +53,12 @@ namespace Yamadev.YamaStream
     // before the beginning or after the end, where nothing is shared.
     private float _placeChosen = -1f;
 
-    // The video plays on from where it was put, and ends no sooner than this.
+    // When the video, played on from where it was last put, comes to its end.
+    private float _endDue;
+    // Until then, an end or a loop that is told may be from before the move.
     private float _noEndUntil;
+    // It looped by itself in a section that repeats, and has not been put back.
+    private bool _loopedInSection;
     // How exact that is, as the length of a video is not.
     private const float END_ROUNDING = 0.1f;
     // Before a video that ended while it was taken back is put there again:
@@ -82,6 +86,7 @@ namespace Yamadev.YamaStream
       _moveHeld = false;
       _beforeBeginning = false;
       _noEndUntil = 0f;
+      _loopedInSection = false;
     }
 
     #region The place chosen in a pause
@@ -243,6 +248,7 @@ namespace Yamadev.YamaStream
       else
       {
         ExpectNoEnd(time);
+        _loopedInSection = false;
         ActiveHandler.Time = time;
       }
       // The one that waits is made all the same when this one may be lost or
@@ -329,7 +335,7 @@ namespace Yamadev.YamaStream
       // The owner had moved it already, and it waits here to be placed. Not
       // placed right now: Unity Video Player, moved and played from within
       // this notice, often tells of its end again.
-      if (NoticeIsLate) PlaceVideo(Mathf.Min(Time.time + LATE_NOTICE_WAIT, _noEndUntil));
+      if (NoticeIsLate) PlaceVideo(Mathf.Min(Time.time + LATE_NOTICE_WAIT, _endDue - END_ROUNDING));
       else if (PlaceBooked) PlaceVideo(Time.time + PLACE_WAIT);
       SettleEnd(true);
     }
@@ -340,12 +346,12 @@ namespace Yamadev.YamaStream
     // from where it was put.
     private void ExpectNoEnd(float time)
     {
-      float until = Time.time + Mathf.Min((Duration - time) / Mathf.Max(_speed, 0.1f) - END_ROUNDING, PLACE_WAIT);
-      bool inSection = RepeatUtils.IsOn(_repeat) || RepeatUtils.IsOn(_toldRepeat);
-      _noEndUntil = inSection ? until : Mathf.Min(_noEndUntil, until);
+      _endDue = Time.time + (Duration - time) / Mathf.Max(_speed, 0.1f);
+      if (RepeatUtils.IsOn(_repeat) || RepeatUtils.IsOn(_toldRepeat)) _noEndUntil = Time.time + PLACE_WAIT;
     }
 
-    private bool NoticeIsLate => HasSharedVideoTime && !HasSharedLiveTime && Time.time < _noEndUntil;
+    private bool NoticeIsLate => HasSharedVideoTime && !HasSharedLiveTime
+      && Time.time < Mathf.Min(_noEndUntil, _endDue - END_ROUNDING);
 
     public void _SettleWaitingEnd()
     {
