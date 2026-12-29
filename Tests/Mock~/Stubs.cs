@@ -787,6 +787,9 @@ namespace VRC.SDK3.Video.Components.Base
 
     // Frames a seek takes, and frames the video stands still after it.
     public static int SeekF, StallF;
+    // For one player alone, in place of SeekF.
+    public int ownSeekF;
+    int SeekFrames => ownSeekF > 0 ? ownSeekF : SeekF;
     // Frames until the end, or the loop, is told.
     public static int NoticeF;
     void Tell(Action notice)
@@ -812,10 +815,10 @@ namespace VRC.SDK3.Video.Components.Base
       movedAt = World.W.now;
       asked.Add(t);
       stands = Stands && Uni && IsPlaying && pos >= dur - 0.034 && t >= dur - 0.034;
-      if (SeekF > 0 || todo.Count > 0)
+      if (SeekFrames > 0 || todo.Count > 0)
       {
         if (todo.Count == 0)
-          seekLeft = SeekF;
+          seekLeft = SeekFrames;
         // While one seek is made, only the last of those asked for waits, as in both of VRChat's video players.
         if (todo.Count > 1)
         {
@@ -953,7 +956,7 @@ namespace VRC.SDK3.Video.Components.Base
         {
           pos = todo.Dequeue();
           ended = false;
-          seekLeft = SeekF;
+          seekLeft = SeekFrames;
           if (todo.Count == 0)
             stall = StallF;
         }

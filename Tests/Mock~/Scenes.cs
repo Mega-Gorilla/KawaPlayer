@@ -1237,28 +1237,75 @@ public partial class Case
     Add(h + "not where it belongs", slow <= 25 && (Math.Abs(P(a) - a.k.SharedVideoTime) > .95 * Math.Max(a.k.Speed, 1) || Math.Abs(P(b) - b.k.SharedVideoTime) > .95 * Math.Max(b.k.Speed, 1)), $"seed {seed} {P(a):0.00} {a.k.SharedVideoTime:0.00} {P(b):0.00} {b.k.SharedVideoTime:0.00}");
   }
 
-  // A short section repeated where a seek takes longer than a round: once it is off, a video is behind by no more than one seek.
+  // A short section repeated where one player's seeks take longer than a round. Once it is off, that player is no worse off
+  // than after a seek without a section: as far behind (or by less than is put right), and its picture stands no longer. The other one is where it belongs.
   void SectionSlow()
   {
     Begin();
     float slow = .5f + (float)rnd.NextDouble() * 1.5f;
-    BaseVRCVideoPlayer.SeekF = (int)(slow / .02f);
-    if (rnd.Next(3) == 0) Op(a, "speed", () => a.k.Speed = 2f);
+    // About as long as what is put right, it may be put right or not.
+    if (Math.Abs(slow - .9f) < .1f) slow += .2f;
+    if (rnd.Next(3) == 0) Op(a, "speed", () => a.k.Speed = 1.5f);
+    // AVPro loads the video again for that.
+    Go(4);
+    foreach (var v in b.vp) v.ownSeekF = (int)(slow / .02f);
     int len = rnd.Next(1, 4);
-    Op(a, "section", () => a.k.Repeat = Section(20f, 20f + len));
-    Go(20 + rnd.NextDouble() * 40);
-    Op(a, "off", () => a.k.Repeat = 0);
-    Go(8);
-    // While it is put right again, the video stands: the least of what is seen for longer than that takes counts.
-    double fa = 999, fb = 999;
-    for (int i = 0; i < 120; i++)
+    Op(a, "section", () => a.k.Repeat = Section(5f, 5f + len));
+    double worst = 0;
+    double to = r.w.now + 10 + rnd.NextDouble() * 20;
+    while (r.w.now < to)
     {
-      Go(.05);
-      fa = Math.Min(fa, Math.Abs(P(a) - a.k.SharedVideoTime));
-      fb = Math.Min(fb, Math.Abs(P(b) - b.k.SharedVideoTime));
+      Go(.1);
+      // At the end of a round, the two may be on either side of it.
+      double far = Math.Abs(P(a) - a.k.SharedVideoTime);
+      worst = Math.Max(worst, Math.Min(far, Math.Abs(len - far)));
     }
 
-    Add(h + "not where it belongs", Math.Max(fa, fb) > (slow + .2f) * a.k.Speed, $"seed {seed} slow {slow:0.00} speed {a.k.Speed} {fa:0.00} {fb:0.00}");
+    Op(a, "off", () => a.k.Repeat = 0);
+    double off = r.w.now;
+    if (!Until(() => b.vp[vi].todo.Count == 0, 9)) { Not(); return; }
+    double back = r.w.now - off;
+    (double behind, double stood) = SlowFor(8 - back);
+    Op(a, "seek", () => a.k.SetTime(5f));
+    (double plain, double plainStood) = SlowFor(8);
+    string s = $"seed {seed} slow {slow:0.00} speed {a.k.Speed} len {len} other {worst:0.00} back {back:0.00} behind {behind:0.00} {plain:0.00} stood {stood:0.00} {plainStood:0.00}";
+    Add(h + "the other one is moved", worst > .3 * a.k.Speed, s);
+    Add(h + "stands long after it is off", back > slow * 2 + .3, s);
+    Add(h + "further behind than after a seek", behind > Math.Max(plain + .1 * a.k.Speed, .9 * a.k.Speed), s);
+    // Within the 12 s, one more correction may fall in the one than in the other.
+    Add(h + "stands longer than after a seek", stood > plainStood + slow + .4, s);
+  }
+
+  // After that wait: how far the other one is behind as it plays, and how long its picture stands within 12 s.
+  (double, double) SlowFor(double wait)
+  {
+    Go(wait);
+    double behind = 999, stood = 0;
+    for (int i = 0; i < 120; i++)
+    {
+      Go(.1);
+      if (b.vp[vi].todo.Count > 0) stood += .1;
+      else behind = Math.Min(behind, Math.Abs(P(b) - b.k.SharedVideoTime));
+    }
+
+    return (behind, stood);
+  }
+
+  // In local mode, paused just after the video has gone past the section's end.
+  void SectionPast()
+  {
+    Begin(local: true);
+    Op(a, "section", () => a.k.Repeat = Section(20f, 26f));
+    if (rnd.Next(2) == 0) { if (!Until(() => P(a) > 25, 9)) { Not(); return; } Until(() => P(a) < 24, 9); }
+    if (!Until(() => P(a) >= 25.9, 9)) { Not(); return; }
+    Go(6.01 / 50 * rnd.NextDouble());
+    if (P(a) < 25.9) { Not(); return; }
+    // The next check comes with the end of the round: a player that jumps ahead passes it before that.
+    a.vp[vi].Shift(.15);
+    if (P(a) < 26) { Not(); return; }
+    Op(a, "pause", () => a.k.Pause());
+    Go(12);
+    Add(h + "outside the section", P(a) < 19.9 || P(a) >= 26, $"seed {seed} {P(a):0.00}");
   }
 
   // Paused for as long as whole rounds take, played on and turned off at once: the time that stood still made no rounds.
