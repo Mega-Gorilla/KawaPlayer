@@ -24,6 +24,8 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     // give the place it was at before. A place taken too early is put right by
     // the next check.
     private const float AFTER_PLACE_WAIT = 3f;
+    // An event may come a little before it is due.
+    private const float LEAVE_MARGIN = 0.02f;
     [SerializeField] private string[] _urls;
     [SerializeField] private PlayableDirector[] _timelines;
     [SerializeField] private bool[] _hideOnStop;
@@ -40,12 +42,14 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     private float _placedTime;
     private float _placedAt;
     private bool _standing;
-    private bool _leaveWaiting;
+    // When _LeaveBeginning is due, or 0 for never.
+    private float _leaveAt;
     // The timeline goes on for everyone without a video here, until one starts.
     private bool _withoutVideo;
     // When the speed changed while a seek may have been under way, or the video
-    // started after the timeline did, or 0: the timeline is checked against the
-    // video once that is over, also when the video is moved again before.
+    // started after a timeline that went on without it, or 0: the timeline is
+    // checked against the video once that is over, also when the video is moved
+    // again before.
     private float _videoCheckSince;
     private bool _checkWaiting;
     private float _checkedVideoTime;
@@ -133,27 +137,34 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       if (_running || _pausedAt >= 0f) WaitForCheck();
       bool stood = _standing;
       _standing = _running && time < 0f;
-      if (!_standing) return;
+      if (!_standing)
+      {
+        if (stood && _running) CurrentTimeline.Play();
+        return;
+      }
       WaitToLeaveBeginning();
       if (stood) return;
       CurrentTimeline.Pause();
       CurrentTimeline.Evaluate();
     }
 
-    // One event at a time, however often the timeline is put back there.
+    // Another event is sent only where the beginning is to be left sooner than
+    // the one that waits comes: one that comes too soon waits again.
     private void WaitToLeaveBeginning()
     {
-      if (_leaveWaiting) return;
-      _leaveWaiting = true;
-      SendCustomEventDelayedSeconds(nameof(_LeaveBeginning), -TimelinePlace);
+      float wait = -TimelinePlace;
+      if (_leaveAt > 0f && _leaveAt <= Time.time + wait) return;
+      _leaveAt = Time.time + wait;
+      SendCustomEventDelayedSeconds(nameof(_LeaveBeginning), wait);
     }
 
     public void _LeaveBeginning()
     {
-      _leaveWaiting = false;
+      if (Time.time < _leaveAt - LEAVE_MARGIN) return;
+      _leaveAt = 0f;
       if (!_standing) return;
-      if (TimelinePlace < 0f) WaitToLeaveBeginning();
-      else SetTimelineTime(TimelinePlace);
+      if (TimelinePlace < -LEAVE_MARGIN) WaitToLeaveBeginning();
+      else PlaceTimeline(Mathf.Max(TimelinePlace, 0f));
     }
 
     private void WaitForCheck()
@@ -251,9 +262,12 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       if (!_startDue || !Utilities.IsValid(_controller)) return;
       _startDue = false;
       if (_controller.SyncedState != PlayerState.Playing) return;
-      if (ranWithout) PlaceTimeline(TimelinePlace);
-      else PlayTimeline(VideoPlace);
-      if (!_controller.HasSharedLiveTime && (ranWithout || _controller.IsMoveDue(-MOVE_ROUNDING))) _videoCheckSince = Time.time;
+      if (!ranWithout) PlayTimeline(VideoPlace);
+      else if (!_controller.HasSharedLiveTime)
+      {
+        PlaceTimeline(TimelinePlace);
+        _videoCheckSince = Time.time;
+      }
     }
 
     // After a pause, where the timeline waits, which is where the video was
@@ -351,7 +365,9 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     // is put while all stands, and nothing more until it starts.
     private bool HasVideo => !_controller.Stopped && !_controller.IsLoading && (!_withoutVideo || _pausedAt >= 0f);
 
-    private bool GoesBySharedTime => _controller.HasSharedVideoTime && (_controller.HasSharedLiveTime || !HasVideo);
+    // Nor is a video asked that is yet to start, though it tells of its moves,
+    // and may have been put elsewhere than everyone is.
+    private bool GoesBySharedTime => _controller.HasSharedVideoTime && (_controller.HasSharedLiveTime || (!HasVideo && !_startDue));
 
     // Where everyone's playback has the timeline of this player, with its
     // delay: before the beginning while it has yet to begin here.
@@ -383,8 +399,6 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       if (!Utilities.IsValid(_controller) || !Utilities.IsValid(CurrentTimeline)) return;
       if (!_running && _pausedAt < 0f) return;
       WaitForCheck();
-      // Its delay was cut short while it stood.
-      if (_standing && TimelinePlace >= 0f) SetTimelineTime(TimelinePlace);
       if (_running && !Mathf.Approximately(_controller.Speed, 1f) && !_controller.HasSharedLiveTime) return;
 
       CheckSharedPlace();
@@ -401,7 +415,8 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       // it: following the video before would have the timeline jump twice.
       bool decided = Time.time - Mathf.Max(_placedAt, _videoCheckSince) >= MOVE_DECIDED_WAIT;
       if (due && _controller.IsMoveDue(decided ? MOVE_ROUNDING : -MOVE_ROUNDING)) return;
-      _videoCheckSince = 0f;
+      // Left where it is, so close to that, it may be moved all the same later.
+      _videoCheckSince = due && _controller.IsMoveDue(-MOVE_ROUNDING) ? Time.time : 0f;
       // No clock runs in a pause here either.
       CheckPlace(videoTime, _pausedAt >= 0f ? 0f : due ? SHARED_MARGIN : VIDEO_MARGIN);
     }
@@ -417,7 +432,14 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
         PauseTimeline(time);
         return;
       }
-      SetTimelineTime(time > 0f || HasVideo ? time : SharedPlace);
+      SetTimelineTime(_withoutVideo && _controller.TimeToBeginning > 0f ? SharedPlace : time);
+    }
+
+    // Without a video that is moved, nothing else tells of it before the next
+    // check, and the beginning may have gone by then.
+    public override void AfterLocalDelayChanged(float localDelay)
+    {
+      if (_running && Utilities.IsValid(_controller) && Utilities.IsValid(CurrentTimeline)) CheckSharedPlace();
     }
 
     // The one who changes the speed shares the place anew but stays in it, so no

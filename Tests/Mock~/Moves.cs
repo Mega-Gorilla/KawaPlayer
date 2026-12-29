@@ -48,6 +48,8 @@ public partial class Case
     ["line-late-video"] = x => x.LineLateVideo(),
     ["line-beginning"] = x => x.LineBeginning(),
     ["line-picked"] = x => x.LinePicked(),
+    ["line-stand"] = x => x.LineStand(),
+    ["line-prepared"] = x => x.LinePrepared(),
     ["held-then"] = x => x.HeldThen(),
     ["fallback"] = x => x.Fallback(),
     ["moves"] = x => x.Moves(),
