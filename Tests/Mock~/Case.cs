@@ -54,7 +54,7 @@ public partial class Case
     vi = av ? 0 : 1;
     h = av ? "AVPro " : "Unity ";
     BaseVRCVideoPlayer.SeekF = rnd.Next(2) * 4;
-    BaseVRCVideoPlayer.StallF = 0;
+    BaseVRCVideoPlayer.StallF = BaseVRCVideoPlayer.NoticeF = 0;
     BaseVRCVideoPlayer.StartF = rnd.Next(2) * 3;
     BaseVRCVideoPlayer.StartEach = !av;
     r = new Run(new Sc { people = local ? 1 : people, local = local, fwd = fwd });

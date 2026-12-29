@@ -172,13 +172,15 @@ namespace Yamadev.YamaStream
     // Turned on, off or changed, by whoever it was, the section can put this
     // player's video, which has a delay of its own, elsewhere: in a pause, where
     // a place chosen does not hold in a section, exactly. One at its end waited
-    // there for a round that may not come now. Before TellRepeat.
+    // there for a round that may not come now. One that looped by itself, a
+    // little ahead of everyone, is checked at once. Before TellRepeat.
     private void FollowSection()
     {
       if (HasSharedVideoTime)
       {
         if (SyncedState == PlayerState.Paused || _placeChosen >= 0f || BelongsElsewhere
           || (RepeatUtils.IsOn(_toldRepeat) && ActiveHandler.AtEnd)) FollowSharedTime();
+        else if (RepeatUtils.IsOn(_toldRepeat) && !NoticeIsLate) EnsureVideoTime(false);
       }
       // While it plays, _CheckRepeat does.
       else if (_isLocal && SyncedState == PlayerState.Paused && RepeatsSection && !IsInSection(VideoTime)) SeekLocal(SectionStart);

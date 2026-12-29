@@ -668,9 +668,10 @@ namespace Yamadev.YamaStream
       get => _speed;
       set
       {
+        // Faster, its end comes sooner than was worked out as it moved.
+        float wait = _noEndUntil - Time.time;
+        if (wait > 0f && value > _speed) _noEndUntil = Time.time + wait * _speed / value;
         _speed = value;
-        // Its end may come sooner than was worked out as it moved.
-        _noEndUntil = 0f;
         UpdateSpeed();
         CheckRepeat();
         int len = _listeners.Length;
@@ -717,7 +718,7 @@ namespace Yamadev.YamaStream
       if (SharesPlayback && HasSyncedVideoTime && RepeatsSection && !IsInSection(SharedVideoPlace()))
       {
         ShareVideoTime(SectionStart);
-        if (placed) PlaceVideo(0f);
+        if (placed) FollowSharedTime();
       }
       else if (placed) FollowSection();
       // Whoever heard of that move may have chosen another track or section,

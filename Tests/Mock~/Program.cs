@@ -73,7 +73,7 @@ class Program
   {
     BaseVRCVideoPlayer.Overlap = BaseVRCVideoPlayer.DropEnd = false;
     BaseVRCVideoPlayer.Stands = stands;
-    BaseVRCVideoPlayer.Again = BaseVRCVideoPlayer.SeekF = BaseVRCVideoPlayer.StallF = BaseVRCVideoPlayer.StartF = 0;
+    BaseVRCVideoPlayer.Again = BaseVRCVideoPlayer.SeekF = BaseVRCVideoPlayer.StallF = BaseVRCVideoPlayer.StartF = BaseVRCVideoPlayer.NoticeF = 0;
     BaseVRCVideoPlayer.StartEach = false;
     var bad = new ConcurrentBag<(int seed, string what)>();
     var lines = new ConcurrentDictionary<int, string>();

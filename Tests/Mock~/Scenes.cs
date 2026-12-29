@@ -688,6 +688,7 @@ public partial class Case
       // A loop turned on meanwhile: the video goes round by itself.
       Go(.06);
       Op(o, "loop", () => o.k.Loop = true);
+      if (speed == 1 && rnd.Next(2) == 0) Op(o, "speed 2", () => o.k.Speed = 2f);
       Go(4);
       Add(g + "does not loop", Cur() != "p0" || r.cl.Any(x => P(x) > 12 || !x.k.IsPlaying || Math.Abs(P(x) - x.k.SharedVideoTime) > .95), $"seed {seed} {Cur()} {P(a):0.00} {P(b):0.00}");
       return;
@@ -894,18 +895,36 @@ public partial class Case
       return;
     }
 
-    Op(b, "delay 2", () => b.k.LocalDelay = 2f);
+    // By the one who has just got ready, from a place outside the section.
+    bool own = rnd.Next(2) == 0;
+    if (!own) Op(b, "delay 2", () => b.k.LocalDelay = 2f);
     Op(b, "pause", () => b.k.Pause());
     Go(.5);
-    Op(b, "seek", () => b.k.SetTime((float)rnd.NextDouble() * 4));
+    Op(b, "seek", () => b.k.SetTime((own ? 10 : 0) + (float)rnd.NextDouble() * 4));
     Go(1);
     int k = ready[1];
     Op(b, "resync", () => b.k.Reload());
     double load = 1.5, before = rnd.NextDouble() * .2;
-    if (Until(() => ready[1] > k, load - before)) { Not(); return; }
-    Op(a, "section", () => a.k.Repeat = Section(0f, 6f));
-    if (!Until(() => ready[1] > k, 9)) { Not(); return; }
+    if (own)
+    {
+      if (!Until(() => ready[1] > k, 9)) { Not(); return; }
+      Go(rnd.Next(4) * .02);
+    }
+    else
+    {
+      if (Until(() => ready[1] > k, load - before)) { Not(); return; }
+      Op(a, "section", () => a.k.Repeat = Section(0f, 6f));
+      if (!Until(() => ready[1] > k, 9)) { Not(); return; }
+    }
+
     double at = r.w.now;
+    // Ready, it has been put at its place once already.
+    int first = b.vp[vi].asked.Count;
+    if (own)
+    {
+      Op(b, "section", () => b.k.Repeat = Section(0f, 6f));
+      if (!av && r.w.now < b.k.ActiveHandler.MovesLostUntil) Add(h + "moved right after it got ready", b.vp[vi].asked.Count > first, $"seed {seed}");
+    }
     var moved = new List<double>();
     int n = 0;
     while (r.w.now < at + 1.5)
@@ -940,6 +959,84 @@ public partial class Case
     Add(h + "ends the track early", Cur() != "p0" && P(a) < 49.9, $"seed {seed} {P(a):0.00} {Cur()}");
     Go(6);
     Add(h + "not one track on", Cur() != "p1", $"seed {seed} {Cur()}");
+  }
+
+  // One ahead of the others loops by itself at the section's end, and the section is turned off then: it goes back to
+  // the others at once, however short the section, and also from the video's very beginning.
+  void SectionAhead()
+  {
+    Begin();
+    Op(a, "loop", () => a.k.Loop = true);
+    float start = new[] { 0f, 42f, 47f }[rnd.Next(3)];
+    Op(a, "section", () => a.k.Repeat = Section(start, 50f));
+    Op(a, "seek 48", () => a.k.SetTime(48f));
+    Go(.3);
+    var o = rnd.Next(2) == 0 ? a : b;
+    o.vp[vi].Shift(.3 + rnd.NextDouble() * .5);
+    if (!Until(() => P(o) < 1, 3)) { Not(); return; }
+    Go(rnd.NextDouble() * .25);
+    if (o.k.SharedVideoTime > 49.75 || o.k.SharedVideoTime < 48) { Not(); return; }
+    Op(o, "off", () => o.k.Repeat = 0);
+    Go(.1);
+    Add(h + "stays at the beginning", P(o) < 40 && o.k.SharedVideoTime > 40, $"seed {seed} {start} {P(o):0.00} {o.k.SharedVideoTime:0.00}");
+    Go(3);
+    Add(h + "does not loop with the others", r.cl.Any(x => P(x) > 5 || Math.Abs(P(x) - x.k.SharedVideoTime) > .95), $"seed {seed} {start} {P(a):0.00} {P(b):0.00} {a.k.SharedVideoTime:0.00}");
+  }
+
+  // The end, or the loop, is told some frames late each time, while someone changes the speed, turns the section off or
+  // picks its end: the track goes on in the section, or from it.
+  void SectionNotice()
+  {
+    Begin();
+    BaseVRCVideoPlayer.SeekF = 0;
+    BaseVRCVideoPlayer.NoticeF = 1 + rnd.Next(8);
+    if (rnd.Next(2) == 0) Op(a, "loop", () => a.k.Loop = true);
+    Op(a, "section", () => a.k.Repeat = Section(42f, 50f));
+    Op(a, "seek 47", () => a.k.SetTime(47f));
+    Go(1);
+    var o = rnd.Next(2) == 0 ? a : b;
+    if (rnd.Next(3) == 0)
+    {
+      // Just as its video ended, or began again.
+      if (!Until(() => P(o) < 1 || ((BaseVideoPlayerHandler)o.k.Handler).AtEnd || P(o) >= 49.99, 4)) { Not(); return; }
+      Op(o, "seek 50", () => o.k.SetTime(50f));
+    }
+    else
+    {
+      if (!Until(() => P(o) > 49.5, 4) || !Until(() => P(o) < 44 && P(o) > 41, 2)) { Not(); return; }
+      Go(rnd.Next(4) * .02);
+      float speed = new[] { .5f, .75f, 1.5f, 2f }[rnd.Next(4)];
+      Op(o, $"speed {speed}", () => o.k.Speed = speed);
+    }
+
+    if (rnd.Next(3) > 0)
+    {
+      Go(rnd.Next(4) * .02);
+      Op(o, "off", () => o.k.Repeat = 0);
+    }
+
+    Go(2);
+    Add(h + "the track is over", Cur() != "p0" || ends.Any(x => x > 0), $"seed {seed} {Cur()} {string.Join(",", ends)}");
+    Add(h + "not where the section put it", r.cl.Any(x => P(x) < 42 || P(x) > 47.5 || Math.Abs(P(x) - x.k.SharedVideoTime) > .95), $"seed {seed} {P(a):0.00} {P(b):0.00} {a.k.SharedVideoTime:0.00}");
+  }
+
+  // A seek among the last pictures is held, not made, and the section is turned off: the video's own loop counts.
+  void SectionHeld()
+  {
+    Begin(avpro: false);
+    Op(a, "slow", () => a.k.Speed = .05f);
+    Op(a, "loop", () => a.k.Loop = true);
+    Op(a, "section", () => a.k.Repeat = Section(42f, 50f));
+    Op(a, "seek", () => a.k.SetTime(49.85f));
+    if (!Until(() => P(a) >= 49.97, 6)) { Not(); return; }
+    int asked = a.vp[vi].asked.Count;
+    Op(a, "seek among the last pictures", () => a.k.SetTime(49.9f + (float)rnd.NextDouble() * .06f));
+    if (a.vp[vi].asked.Count > asked) { Not(); return; }
+    Go(rnd.NextDouble() * .25);
+    Op(a, "off", () => a.k.Repeat = 0);
+    if (!Until(() => P(a) < 1, 3)) { Not(); return; }
+    Go(.06);
+    Add(h + "the shared place does not loop", a.k.SharedVideoTime > 1, $"seed {seed} {P(a):0.00} {a.k.SharedVideoTime:0.00}");
   }
 
   // A listener told of the section picks another track: those after it hear of no section that is over.

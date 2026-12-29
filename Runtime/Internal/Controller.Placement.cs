@@ -57,8 +57,9 @@ namespace Yamadev.YamaStream
     private float _noEndUntil;
     // How exact that is, as the length of a video is not.
     private const float END_ROUNDING = 0.1f;
-    // Before a video that ended while it was taken back is put there again.
-    private const float LATE_NOTICE_WAIT = 0.25f;
+    // Before a video that ended while it was taken back is put there again:
+    // some frames, and less than what is left to a real end (END_ROUNDING).
+    private const float LATE_NOTICE_WAIT = 0.1f;
 
     private EndNews _endNews;
     // Whether this player was the owner as its video ended.
@@ -236,11 +237,14 @@ namespace Yamadev.YamaStream
       bool sure = Time.time >= ActiveHandler.MovesLostUntil;
       DropHeldMove();
       _movedTo = time;
-      ExpectNoEnd(time);
       _ownOffset = time - SharedVideoPlace();
       _lastMoveTime = Time.time;
       if (ShowsLastPictures && time >= Duration - ActiveHandler.LastPictures) HoldMove();
-      else ActiveHandler.Time = time;
+      else
+      {
+        ExpectNoEnd(time);
+        ActiveHandler.Time = time;
+      }
       // The one that waits is made all the same when this one may be lost or
       // is held, or an end is still to be told with it (_PlaceWaitingVideo).
       if (sure && !_moveHeld && !ActiveHandler.AtEnd) _placeAt = 0f;
@@ -332,15 +336,13 @@ namespace Yamadev.YamaStream
 
     // A section that repeats up to the video's end takes the video back as it
     // ends, and that end, or the loop, may be told only after the move, also
-    // once the section is off. It is told apart by when the next one can come.
+    // once the section is off. A real one comes only once the video has played
+    // from where it was put.
     private void ExpectNoEnd(float time)
     {
-      float speed = Mathf.Max(_speed, 0.1f);
-      float until = Time.time + Mathf.Min((Duration - time) / speed - END_ROUNDING, PLACE_WAIT);
-      // One that looped by itself is at its beginning already.
-      float before = Mathf.Max(VideoTime, SharedVideoPlace() + _ownOffset);
-      bool wasNearEnd = (RepeatUtils.IsOn(_repeat) || RepeatUtils.IsOn(_toldRepeat)) && (Duration - before) / speed < PLACE_WAIT;
-      _noEndUntil = wasNearEnd ? until : Mathf.Min(_noEndUntil, until);
+      float until = Time.time + Mathf.Min((Duration - time) / Mathf.Max(_speed, 0.1f) - END_ROUNDING, PLACE_WAIT);
+      bool inSection = RepeatUtils.IsOn(_repeat) || RepeatUtils.IsOn(_toldRepeat);
+      _noEndUntil = inSection ? until : Mathf.Min(_noEndUntil, until);
     }
 
     private bool NoticeIsLate => HasSharedVideoTime && !HasSharedLiveTime && Time.time < _noEndUntil;

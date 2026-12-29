@@ -786,6 +786,13 @@ namespace VRC.SDK3.Video.Components.Base
 
     // Frames a seek takes, and frames the video stands still after it.
     public static int SeekF, StallF;
+    // Frames until the end, or the loop, is told.
+    public static int NoticeF;
+    void Tell(Action notice)
+    {
+      if (NoticeF == 0) notice();
+      else client.w.At(client.w.now + NoticeF * .02, () => client.In(notice));
+    }
 
     public Queue<double> todo = new();
     int seekLeft;
@@ -964,7 +971,7 @@ namespace VRC.SDK3.Video.Components.Base
       if (Loop)
       {
         pos = 0;
-        h.OnVideoLoop();
+        Tell(h.OnVideoLoop);
         return;
       }
 
@@ -975,7 +982,7 @@ namespace VRC.SDK3.Video.Components.Base
       {
         ended = true;
         ends++;
-        h.OnVideoEnd();
+        Tell(h.OnVideoEnd);
       }
     }
   }
