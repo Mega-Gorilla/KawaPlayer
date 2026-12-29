@@ -160,7 +160,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
 
     public void _LeaveBeginning()
     {
-      if (Time.time < _leaveAt - LEAVE_MARGIN) return;
+      if (Time.time < _leaveAt - Controller.DELAYED_EVENT_MARGIN) return;
       _leaveAt = 0f;
       if (!_standing) return;
       if (TimelinePlace < -LEAVE_MARGIN) WaitToLeaveBeginning();
@@ -255,14 +255,15 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     // timeline that went on without the video is ahead of it by the time the
     // video took to start, and is checked against it a little later: a seek may
     // be under way. So is one whose video another took the place of, as where a
-    // ReSync and the load before it both came.
+    // ReSync and the load before it both came. Without a shared time, the new
+    // video alone tells where to go on from.
     public override void AfterVideoStarted()
     {
       _withoutVideo = false;
       if (!_startDue || !Utilities.IsValid(_controller)) return;
       _startDue = false;
       if (_controller.SyncedState != PlayerState.Playing) return;
-      if (!_running) PlayTimeline(VideoPlace);
+      if (!_running || !_controller.HasSharedVideoTime) PlayTimeline(VideoPlace);
       else if (!_controller.HasSharedLiveTime)
       {
         PlaceTimeline(TimelinePlace);

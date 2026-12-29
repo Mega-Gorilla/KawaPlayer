@@ -1034,8 +1034,36 @@ public partial class Case
     if (how == 1) Op(a, "play", () => a.k.Play());
     if (how == 2) a.vp[vi].stall = 50 + rnd.Next(250);
     // Seeks asked for one after another take their time one after another as well.
-    Go(12);
+    double jumped = r.w.now, off = r.w.now, last = P(a);
+    for (double end = r.w.now + 12; r.w.now < end;)
+    {
+      Go(.02);
+      if (Math.Abs(P(a) - last) > .1 || a.vp[vi].stall > 0) jumped = r.w.now;
+      last = P(a);
+      if ((how != 0 && !line.on) || Math.Abs(line.time - P(a)) > .31) off = r.w.now;
+    }
+
+    Add(g + "the timeline follows late", off > jumped + 4.2, $"seed {seed} {off - jumped:0.00}");
     Add(g + "the timeline is off the video", (how != 0 && !line.on) || Math.Abs(line.time - P(a)) > (how == 0 ? .02 : .31), $"seed {seed} {line.time:0.00} {P(a):0.00}");
+  }
+
+  // In local mode, another video opens in place of the one that plays: a track picked while another loads, or a ReSync while
+  // the first load is slow. The timeline goes on from where the new one is.
+  void LineSwap()
+  {
+    Begin(local: true, play: false);
+    var line = Timeline(a, "p1");
+    bool again = rnd.Next(2) == 0;
+    double first = again ? 16.5 + rnd.NextDouble() * 3 : 3 + rnd.NextDouble() * 3, second = 0;
+    a.c.LoadTime = _ => first;
+    int k = ready[0];
+    Op(a, "first", () => a.k.PlayTrack(a.pl, again ? 1 : 0));
+    Go(again ? 15.5 : .5 + rnd.NextDouble() * 2);
+    second = first + 1 + rnd.NextDouble() * 6;
+    a.c.LoadTime = _ => second;
+    Op(a, "second", () => { if (again) a.k.Reload(); else a.k.PlayTrack(a.pl, 1); });
+    if (!Until(() => ready[0] > k + 1, 30) || !Until(() => P(a) > .1, 2)) { Not(); return; }
+    Add(h + (again ? "resync: " : "picked: ") + "the timeline is off the new video", !line.on || Math.Abs(line.time - P(a)) > .1, $"seed {seed} {line.time:0.00} {P(a):0.00}");
   }
 
   // Without a video, the smallest change of the delay that can be made on the screen moves the timeline as well, by as
