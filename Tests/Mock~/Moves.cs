@@ -69,6 +69,7 @@ public partial class Case
     ["section-past"] = x => x.SectionPast(),
     ["section-again"] = x => x.SectionAgain(),
     ["section-near"] = x => x.SectionNear(),
+    ["section-own"] = x => x.SectionOwn(),
     ["section-stood"] = x => x.SectionStood(),
     ["section-unanswered"] = x => x.SectionUnanswered(),
     ["section-picked"] = x => x.SectionPicked(),

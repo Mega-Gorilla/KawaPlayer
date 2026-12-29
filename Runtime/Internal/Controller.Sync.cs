@@ -130,6 +130,8 @@ namespace Yamadev.YamaStream
     // is and where in it the video belongs. So the owner sends no time each
     // round, and a player whose seek takes long moves nobody else.
     private const float SECTION_CHECK_INTERVAL = 0.5f;
+    // In local mode, by the video itself.
+    private const float LOCAL_SECTION_CHECK_INTERVAL = 0.1f;
     // One shorter would seek all the time (FitSection).
     private const float SHORTEST_SECTION = 1f;
     // The start may come out a little before itself, once a delay was taken

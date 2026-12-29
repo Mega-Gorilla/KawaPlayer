@@ -1260,9 +1260,8 @@ public partial class Case
     }
 
     Op(a, "off", () => a.k.Repeat = 0);
-    double off = r.w.now;
     if (!Until(() => b.k.Repeat == 0, 1)) { Not(); return; }
-    off = r.w.now;
+    double off = r.w.now;
     Until(() => b.vp[vi].todo.Count == 0, 9);
     double back = r.w.now - off;
     (double behind, double stood, double longest) = SlowFor(8 - back);
@@ -1344,11 +1343,52 @@ public partial class Case
     Add(h + "outside the section", P(a) < 19.9 || P(a) >= 26, $"seed {seed} {P(a):0.00}");
   }
 
+  // In local mode, whatever is done one after another: a video that plays is not outside the section for long, and one that is paused comes to be in it.
+  void SectionOwn()
+  {
+    Begin(local: true);
+    int seekF = BaseVRCVideoPlayer.SeekF = rnd.Next(16);
+    float s = 20, e = 26;
+    double outside = 0, worst = 0;
+    string at = "";
+    void Pass(double t)
+    {
+      for (double to = r.w.now + t; r.w.now < to;)
+      {
+        Go(.02);
+        bool ok = a.k.IsLoading || !a.k.IsPlaying || (P(a) > s - .1 && P(a) < e + .05 * a.k.Speed);
+        outside = ok ? 0 : outside + .02;
+        if (outside > worst) { worst = outside; at = $"{r.w.now:0.00} at {P(a):0.00}"; }
+      }
+    }
+
+    Op(a, "section", () => a.k.Repeat = Section(s, e));
+    Pass(1);
+    for (int i = rnd.Next(3, 9); i > 0; i--)
+    {
+      int what = rnd.Next(8);
+      float to = (float)rnd.NextDouble() * 50;
+      if (what < 2) Op(a, "seek", () => a.k.SetTime(to));
+      else if (what == 2) Op(a, "seek near the end", () => a.k.SetTime(e - .05f - to / 100));
+      else if (what == 3) Op(a, "speed", () => a.k.Speed = new[] { .5f, 1f, 1.5f, 2f }[rnd.Next(4)]);
+      else if (what == 4) Op(a, "resync", () => a.k.Reload());
+      else if (what == 5) Op(a, "another section", () => { s = 1 + (int)(to * .9f); e = Math.Min(50, s + rnd.Next(1, 8)); a.k.Repeat = Section(s, e); });
+      else if (a.k.Paused) Op(a, "play", () => a.k.Play());
+      else Op(a, "pause", () => a.k.Pause());
+      Pass(rnd.Next(3) == 0 ? .02 * rnd.Next(1, 20) : rnd.NextDouble() * 6);
+    }
+
+    Pass(12);
+    // A seek is taken to be under way for 0.5 s, and the one that brings the video back takes its time.
+    Add(h + "plays outside the section", worst > .5 + .1 + seekF * .02 * 2 + .06, $"seed {seed} {worst:0.00} s, until {at}, seek {seekF * .02:0.00}");
+    Add(h + "outside the section", P(a) < s - .1 || P(a) > e + .3, $"seed {seed} {s}-{e} {P(a):0.00} {(a.k.Paused ? "paused" : "")}");
+  }
+
   // In local mode, a place just before the section's end is chosen: the video goes back from the end at once.
   void SectionNear()
   {
     Begin(local: true);
-    BaseVRCVideoPlayer.SeekF = 0;
+    BaseVRCVideoPlayer.SeekF = rnd.Next(16);
     float speed = new[] { 1f, 1.5f, 2f }[rnd.Next(3)];
     Op(a, "speed", () => a.k.Speed = speed);
     // AVPro loads the video again for that.
@@ -1358,8 +1398,8 @@ public partial class Case
     float to = 26 - .05f - (float)rnd.NextDouble() * .4f;
     Op(a, "seek", () => a.k.SetTime(to));
     double far = 0;
-    for (int i = 0; i < 50; i++) { Go(.02); far = Math.Max(far, P(a)); }
-    Add(h + "past the section's end", far > 26 + .08 * speed, $"seed {seed} speed {speed} to {to:0.00} {far:0.00}");
+    for (int i = 0; i < 80; i++) { Go(.02); far = Math.Max(far, P(a)); }
+    Add(h + "past the section's end", far > 26 + .14 * speed, $"seed {seed} speed {speed} to {to:0.00} {far:0.00}");
     Add(h + "outside the section", P(a) < 19.9 || P(a) >= 26, $"seed {seed} {P(a):0.00}");
   }
 

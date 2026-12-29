@@ -270,10 +270,8 @@ namespace Yamadev.YamaStream
       // The one that waits is made all the same when this one may be lost or
       // is held, or an end is still to be told with it (_PlaceWaitingVideo).
       if (sure && !_moveHeld && !ActiveHandler.AtEnd) _placeAt = 0f;
-      // Without a shared place, the video would be asked before the seek is
-      // done: it is looked at once it may have come to the section's end.
+      // Without a shared place, the video would be asked before the seek is done.
       if (HasSharedVideoTime) CheckRepeat();
-      else if (RepeatsSection && IsInSection(time)) CheckRepeatIn(TimeToSectionEnd(time));
 
       _moveUntold = true;
       if (_tellingMove) return;

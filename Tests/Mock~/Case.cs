@@ -57,6 +57,8 @@ public partial class Case
     BaseVRCVideoPlayer.StallF = BaseVRCVideoPlayer.NoticeF = 0;
     BaseVRCVideoPlayer.StartF = rnd.Next(2) * 3;
     BaseVRCVideoPlayer.StartEach = !av;
+    // A scene may begin again: what went wrong before counts.
+    if (r != null) wrong ??= r.w.errors.FirstOrDefault();
     r = new Run(new Sc { people = local ? 1 : people, local = local, fwd = fwd });
     a = r.cl[0];
     b = r.cl[^1];
@@ -82,10 +84,12 @@ public partial class Case
     Go(4);
   }
 
+  string wrong;
+
   public void End(bool show)
   {
     if (r == null) return;
-    var error = r.w.errors.FirstOrDefault();
+    var error = wrong ?? r.w.errors.FirstOrDefault();
     Add("exceptions", error != null, $"seed {seed} {error}");
     if (show)
       foreach (var t in tr)
