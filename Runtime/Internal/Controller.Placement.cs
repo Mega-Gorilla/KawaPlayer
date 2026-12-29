@@ -369,7 +369,7 @@ namespace Yamadev.YamaStream
     // from where it was put.
     private void ExpectNoEnd(float time)
     {
-      _endDue = Time.time + (Duration - time) / Mathf.Max(_speed, 0.1f);
+      _endDue = Time.time + (Duration - time) / Mathf.Max(_speed, 0.01f);
       if (RepeatUtils.IsOn(_repeat) || RepeatUtils.IsOn(_toldRepeat)) _noEndUntil = Time.time + PLACE_WAIT;
     }
 

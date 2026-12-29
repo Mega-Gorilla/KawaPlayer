@@ -38,6 +38,8 @@ namespace Yamadev.YamaStream
     // The shared time last placed by: a new one is the owner's seek, pause or
     // play, and is followed exactly, while other synced changes are not.
     private int _appliedSyncedServerTimeMs = 0;
+    // What was shared with it.
+    private float _appliedSyncedVideoTime = 0f;
     private float _localDelay = 0;
 
     // A load can finish before or after the owner's state arrives. Both
@@ -185,6 +187,21 @@ namespace Yamadev.YamaStream
       else if (_isLocal && SyncedState == PlayerState.Paused && RepeatsSection && !IsInSection(VideoTime)) SeekLocal(SectionStart);
     }
 
+    // Whether the new shared time is the one gone by until now, only without
+    // the rounds of the section that was on until now (ChangeSection). No video
+    // has to move for that: each goes on in the round it was last put in.
+    private bool OnlyRoundsTaken()
+    {
+      if (_repeat == _toldRepeat || !RepeatUtils.IsOn(_toldRepeat) || _syncedLive) return false;
+      if (SyncedState != PlayerState.Playing || _appliedSyncedServerTimeMs == 0 || !HasSyncedVideoTime) return false;
+      float since = (float)Networking.CalculateServerDeltaTime(_syncedServerTimeMs * 0.001, _appliedSyncedServerTimeMs * 0.001);
+      float taken = _appliedSyncedVideoTime + since * _speed - _syncedVideoTime;
+      float length = RepeatUtils.GetEndTime(_toldRepeat) - RepeatUtils.GetStartTime(_toldRepeat);
+      if (Mathf.Abs(taken - Mathf.Round(taken / length) * length) > SECTION_ROUNDING * 2f) return false;
+      _ownOffset += taken;
+      return true;
+    }
+
     // What is shared is the section that repeats, so that everyone sees the
     // one that does: long enough, and within the video.
     // One turned on before the length was known is mended once it is
@@ -268,6 +285,7 @@ namespace Yamadev.YamaStream
     {
       _syncedServerTimeMs = serverTimeMs;
       _appliedSyncedServerTimeMs = serverTimeMs;
+      _appliedSyncedVideoTime = _syncedVideoTime;
       _ownOffset = OwnOffset(SharedVideoPlace());
     }
 
@@ -394,11 +412,10 @@ namespace Yamadev.YamaStream
       if (newTrack) LoadTrackLocal(track, false);
 
       ApplySyncedState();
-      if (_syncedServerTimeMs != _appliedSyncedServerTimeMs)
-      {
-        _appliedSyncedServerTimeMs = _syncedServerTimeMs;
-        FollowSharedTime();
-      }
+      bool moved = _syncedServerTimeMs != _appliedSyncedServerTimeMs && !OnlyRoundsTaken();
+      _appliedSyncedServerTimeMs = _syncedServerTimeMs;
+      _appliedSyncedVideoTime = _syncedVideoTime;
+      if (moved) FollowSharedTime();
       else if (_repeat != _toldRepeat) FollowSection();
       if (_repeat != _toldRepeat) TellRepeat();
       if (SyncedState == PlayerState.Playing) SettleEnd(false);
