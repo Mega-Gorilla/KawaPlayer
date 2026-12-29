@@ -149,11 +149,11 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     }
 
     // Another event is sent only where the beginning is to be left sooner than
-    // the one that waits comes: one that comes too soon waits again.
+    // the one that waits comes, or where that one came too soon.
     private void WaitToLeaveBeginning()
     {
       float wait = -TimelinePlace;
-      if (_leaveAt > 0f && _leaveAt <= Time.time + wait) return;
+      if (_leaveAt > Time.time && _leaveAt <= Time.time + wait) return;
       _leaveAt = Time.time + wait;
       SendCustomEventDelayedSeconds(nameof(_LeaveBeginning), wait);
     }
@@ -254,15 +254,15 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
     // Someone may have paused it since, as slide mode does as it starts. A
     // timeline that went on without the video is ahead of it by the time the
     // video took to start, and is checked against it a little later: a seek may
-    // be under way.
+    // be under way. So is one whose video another took the place of, as where a
+    // ReSync and the load before it both came.
     public override void AfterVideoStarted()
     {
-      bool ranWithout = _withoutVideo && _running;
       _withoutVideo = false;
       if (!_startDue || !Utilities.IsValid(_controller)) return;
       _startDue = false;
       if (_controller.SyncedState != PlayerState.Playing) return;
-      if (!ranWithout) PlayTimeline(VideoPlace);
+      if (!_running) PlayTimeline(VideoPlace);
       else if (!_controller.HasSharedLiveTime)
       {
         PlaceTimeline(TimelinePlace);

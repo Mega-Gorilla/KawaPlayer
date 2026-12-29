@@ -50,6 +50,8 @@ public partial class Case
     ["line-picked"] = x => x.LinePicked(),
     ["line-stand"] = x => x.LineStand(),
     ["line-delay"] = x => x.LineDelay(),
+    ["line-twice"] = x => x.LineTwice(),
+    ["line-local"] = x => x.LineLocal(),
     ["line-prepared"] = x => x.LinePrepared(),
     ["held-then"] = x => x.HeldThen(),
     ["fallback"] = x => x.Fallback(),

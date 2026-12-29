@@ -990,6 +990,54 @@ public partial class Case
     Add(g + "elsewhere than its place", worst > .3 || !line.on, $"seed {seed} {delay:0.00} {load:0.00} {worst:0.00} {line.on}");
   }
 
+  // A ReSync while the first load is slow, and both get ready: the timeline is compared with the later video as well.
+  void LineTwice()
+  {
+    Begin(play: false);
+    BaseVRCVideoPlayer.StartF = 5 + rnd.Next(15);
+    BaseVRCVideoPlayer.SeekF = 5 + rnd.Next(20);
+    double first = 16.5 + rnd.NextDouble() * 4;
+    b.c.LoadTime = _ => first;
+    var line = Timeline(b, "p0");
+    int k = ready[1];
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(15.5);
+    double second = first - 15.5 + .5 + rnd.NextDouble() * 12;
+    b.c.LoadTime = _ => second;
+    Op(b, "resync", () => b.k.Reload());
+    if (!Until(() => ready[1] > k + 1, 25)) { Not(); return; }
+    Go(17);
+    Add(h + "the timeline is off the video", !line.on || Math.Abs(line.time - P(b)) > .15, $"seed {seed} {line.time:0.00} {P(b):0.00}");
+  }
+
+  // Issue #399, in local mode: paused in the middle of seeks, played on in the middle of one, or stood still to load, the
+  // video and the timeline are together again some seconds later.
+  void LineLocal()
+  {
+    Begin(local: true);
+    var line = Timeline(a, "p0");
+    Op(a, "stop", () => a.k.Stop());
+    Go(6);
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => line.on && P(a) > 1, 12)) { Not(); return; }
+    BaseVRCVideoPlayer.SeekF = 20 + rnd.Next(60);
+    int how = rnd.Next(3);
+    string g = h + new[] { "paused in seeks: ", "played on in a seek: ", "stood still: " }[how];
+    if (how == 1) { Op(a, "pause", () => a.k.Pause()); Go(.5); }
+    for (int i = how == 2 ? 0 : 1 + rnd.Next(4); i > 0; i--)
+    {
+      Op(a, "seek", () => a.k.SetTime(5 + (float)rnd.NextDouble() * 30));
+      Go(rnd.NextDouble() * .4);
+    }
+
+    if (how == 0) Op(a, "pause", () => a.k.Pause());
+    if (how == 1) Op(a, "play", () => a.k.Play());
+    if (how == 2) a.vp[vi].stall = 50 + rnd.Next(250);
+    // Seeks asked for one after another take their time one after another as well.
+    Go(12);
+    Add(g + "the timeline is off the video", (how != 0 && !line.on) || Math.Abs(line.time - P(a)) > (how == 0 ? .02 : .31), $"seed {seed} {line.time:0.00} {P(a):0.00}");
+  }
+
   // Without a video, the smallest change of the delay that can be made on the screen moves the timeline as well, by as
   // much, also in a pause.
   void LineDelay()
