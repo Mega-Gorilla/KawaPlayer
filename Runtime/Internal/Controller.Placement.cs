@@ -70,6 +70,10 @@ namespace Yamadev.YamaStream
     private bool _endedAsOwner;
     // When _SettleWaitingEnd is due, or 0 for never.
     private float _settleAt;
+    // It ended while another load was unanswered: the track is over unless a
+    // video gets ready. A ReSync or a retry stops the one that ended, and
+    // nothing tells of an end any more when that load is not answered either.
+    private bool _overUnlessReady;
 
     // While its video waits to be placed it is not where it belongs, so that
     // its end, its loop or a repeated section's end is not gone by.
@@ -79,7 +83,7 @@ namespace Yamadev.YamaStream
     // it tells anything of the video that comes next.
     private void ForgetVideoPlace()
     {
-      _endNews = EndNews.None;
+      if (!_overUnlessReady) _endNews = EndNews.None;
       _settleAt = 0f;
       _placeAt = 0f;
       _placeHeld = false;
@@ -273,6 +277,7 @@ namespace Yamadev.YamaStream
       }
       _tellingMove = false;
       if (!ActiveHandler.MovedFromEnd) return;
+      _overUnlessReady = false;
       // One that plays already was told late of an end from before, and has its
       // own still to come. One that has ended plays on from there.
       if (IsPlaying)
@@ -316,10 +321,18 @@ namespace Yamadev.YamaStream
     #endregion
 
     #region The end
+    // Another track, a video that got ready or plays on, or an error that no
+    // retry is to come for.
+    private void ForgetEnd()
+    {
+      _overUnlessReady = false;
+      _endNews = EndNews.None;
+    }
+
     // It plays, also from where it was moved back to from its end.
     private void PlayOn()
     {
-      _endNews = EndNews.None;
+      ForgetEnd();
       if (ActiveHandler.PlaceAgainAt > 0f) PlaceVideo(ActiveHandler.PlaceAgainAt);
       ForgetPlaceChosenOncePlaced();
     }
@@ -353,6 +366,12 @@ namespace Yamadev.YamaStream
     private bool NoticeIsLate => HasSharedVideoTime && !HasSharedLiveTime
       && Time.time < Mathf.Min(_noEndUntil, _endDue - END_ROUNDING);
 
+    private void WaitToSettle(float wait)
+    {
+      _settleAt = Time.time + wait;
+      SendCustomEventDelayedSeconds(nameof(_SettleWaitingEnd), wait);
+    }
+
     public void _SettleWaitingEnd()
     {
       if (_settleAt == 0f || Time.time < _settleAt - DELAYED_EVENT_MARGIN) return;
@@ -365,18 +384,21 @@ namespace Yamadev.YamaStream
     // plays on or takes the owner's place.
     private void SettleEnd(bool notice)
     {
-      if (Stopped || IsLoading || IsStarting || !ActiveHandler.AtEnd) return;
+      // Loaded again since, there is no video to be at its end.
+      bool unanswered = _overUnlessReady && IsLoading && Time.time - _lastLoadTime >= ANSWER_LIMIT - DELAYED_EVENT_MARGIN;
+      if (IsStarting || (!unanswered && (Stopped || IsLoading || !ActiveHandler.AtEnd))) return;
       bool first = notice && _endNews == EndNews.None;
       if (first) _endedAsOwner = OwnsPlayback;
 
       // It may have to be elsewhere, or the track goes on with the video that
       // is still to come.
-      if (PlaceBooked || ActiveHandler.MayGiveWay)
+      if (!unanswered && (PlaceBooked || ActiveHandler.MayGiveWay))
       {
         if (first) _endNews = EndNews.Held;
-        if (PlaceBooked || _settleAt > 0f) return;
-        _settleAt = Time.time + SYNC_INTERVAL;
-        SendCustomEventDelayedSeconds(nameof(_SettleWaitingEnd), SYNC_INTERVAL);
+        if (PlaceBooked) return;
+        // With a section that repeats, the next round takes it back.
+        _overUnlessReady = !RepeatsSection;
+        if (_settleAt == 0f) WaitToSettle(SYNC_INTERVAL);
         return;
       }
       // It waits there for the next round of the section that repeats

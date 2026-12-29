@@ -111,6 +111,44 @@ public partial class Case
     }
   }
 
+  // The owner's first load fails while b is ready and waits: it is tried again, or the wait is over. Or b takes over.
+  void Starts()
+  {
+    Begin(play: false);
+    double load = 2 + rnd.NextDouble() * 3;
+    a.c.LoadTime = _ => -1;
+    b.c.LoadTime = _ => load;
+    int way = rnd.Next(3);
+    string g = h + (way == 0 ? "tried again: " : way == 1 ? "no retry: " : "b takes over: ");
+    if (way == 1) a.k.Set("_maxErrorRetry", 0);
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => ready[1] > 0, 7)) { Not(); return; }
+    Go(rnd.NextDouble() * 5);
+    Add(g + "b does not wait", b.k.SyncedState != PS.Starting || b.k.IsPlaying, $"seed {seed} {b.k.SyncedState}");
+    if (way == 2) Op(b, "own", () => b.k.TakeOwnership());
+    else
+    {
+      a.c.LoadTime = _ => load;
+      Op(a, "the load fails", () => a.vp[vi].h.OnVideoError(VideoError.PlayerError));
+    }
+
+    double t0 = r.w.now;
+    if (way == 1)
+    {
+      Go(1);
+      Add(g + "b waits on", b.k.SyncedState != PS.Idle || !b.k.Stopped, $"seed {seed} {b.k.SyncedState}");
+      Add(g + "the owner shows no error", !a.k.IsError, $"seed {seed}");
+      return;
+    }
+
+    if (!Until(() => b.k.IsPlaying, 12)) { Add(g + "b does not play", true, $"seed {seed} {b.k.SyncedState}"); return; }
+    double started = r.w.now;
+    Go(3);
+    Add(g + "b does not play from the beginning", !b.k.IsPlaying || Math.Abs(b.k.VideoTime - 3) > 1, $"seed {seed} {b.k.VideoTime:0.00}");
+    if (way == 2) Add(g + "b waits on", started - t0 > 1, $"seed {seed} {started - t0:0.00}");
+    else Add(g + "the owner does not play along", !a.k.IsPlaying || Math.Abs(a.k.VideoTime - b.k.VideoTime) > .9, $"seed {seed} {a.k.VideoTime:0.00} {b.k.VideoTime:0.00}");
+  }
+
   // An end that is held is dropped when the shared time goes back.
   void S04() => HeldEnd(false);
 
@@ -1040,6 +1078,30 @@ public partial class Case
     if (!Until(() => P(a) < 1, 3)) { Not(); return; }
     Go(.06);
     Add(h + "the shared place does not loop", a.k.SharedVideoTime > 1, $"seed {seed} {P(a):0.00} {a.k.SharedVideoTime:0.00}");
+  }
+
+  // A section repeats up to the end of a video that opened before the picked one, whose load is not answered: its end is
+  // no end of the track, also a minute after a ReSync with no answer.
+  void SectionUnanswered()
+  {
+    Begin(play: false);
+    r.w.Dur = u => u.EndsWith("p0") ? 4 : 200;
+    foreach (var x in r.cl) x.c.LoadTime = u => u.EndsWith("p0") ? 7 : -1;
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(5.3 + rnd.NextDouble());
+    Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
+    if (!Until(() => a.k.IsPlaying && P(a) > .5, 9)) { Not(); return; }
+    Op(a, "section", () => a.k.Repeat = Section(1f, 4f));
+    Go(2 + rnd.NextDouble() * 9);
+    Add(h + "over while the section repeats", Cur() != "p1" || ends[0] > 0 || !Until(() => a.k.IsPlaying, .3), $"seed {seed} {Cur()} {ends[0]}");
+    Op(a, "resync", () => a.k.Reload());
+    bool off = rnd.Next(2) == 0;
+    Go(75);
+    Add(h + "over after a ReSync", Cur() != "p1" || ends[0] > 0, $"seed {seed} {Cur()} {ends[0]}");
+    if (!off) return;
+    Op(a, "off", () => a.k.Repeat = 0);
+    Go(3);
+    Add(h + "over as the section is turned off", Cur() != "p1" || ends[0] > 0, $"seed {seed} {Cur()} {ends[0]}");
   }
 
   // Turned on and off again before the first round is over, the section moves nobody's video a second time, neither one

@@ -41,9 +41,9 @@ namespace Yamadev.YamaStream
     // How many loads VRChat has yet to answer. Some are never answered, so the
     // count alone does not tell whose video gets ready.
     private int _unanswered;
-    // The latest answer seen in VRChat came 47 s after its load began.
-    private const float ANSWER_LIMIT = 60f;
-    private bool AnswersLost => UnityEngine.Time.time - _loadStartedAt >= ANSWER_LIMIT;
+    private bool AnswersLost => UnityEngine.Time.time - _loadStartedAt >= Controller.ANSWER_LIMIT;
+    // Whether an answer has come since the last load.
+    private bool _answered;
     // The URL asked for last, and whether it was the one before as well, as
     // for a ReSync.
     private string _askedUrl = string.Empty;
@@ -377,7 +377,10 @@ namespace Yamadev.YamaStream
 
     private void CountAsked(string url)
     {
-      if (AnswersLost) _unanswered = 0;
+      // Those left once one was answered are taken for lost, or each later track
+      // would wait for them. With none answered yet they may all just be slow.
+      if (AnswersLost && _answered) _unanswered = 0;
+      _answered = false;
       _askedAgain = url == _askedUrl;
       if (!_askedAgain)
       {
@@ -395,6 +398,7 @@ namespace Yamadev.YamaStream
     private bool CountAnswer()
     {
       if (_unanswered == 0) return false;
+      _answered = true;
       _unanswered--;
       return true;
     }

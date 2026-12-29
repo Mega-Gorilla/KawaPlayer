@@ -82,6 +82,9 @@ namespace Yamadev.YamaStream
     private string _uiLanguage = string.Empty;
 
     public const float SAFETY_RETRY_INTERVAL = 5.1f;
+    // How long after the last load an answer is still waited for, where one is
+    // (MayGiveWay). The latest seen in VRChat came 47 s after its load began.
+    public const float ANSWER_LIMIT = 60f;
     // A delayed event may come a little before the time it was asked for.
     public const float DELAYED_EVENT_MARGIN = 0.05f;
     // A reload while loading waits this long, so a load that is only slow is
@@ -929,7 +932,11 @@ namespace Yamadev.YamaStream
 
     private void LoadTrackLocal(object[] track, bool isReload)
     {
-      if (!isReload) ForgetPlaceChosen();
+      if (!isReload)
+      {
+        ForgetPlaceChosen();
+        ForgetEnd();
+      }
       _reloading = isReload;
       _replacing = true;
       if (!Stopped) ActiveHandler.Stop();
