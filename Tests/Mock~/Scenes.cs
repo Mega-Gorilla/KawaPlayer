@@ -1237,6 +1237,48 @@ public partial class Case
     Add(h + "not where it belongs", slow <= 25 && (Math.Abs(P(a) - a.k.SharedVideoTime) > .95 * Math.Max(a.k.Speed, 1) || Math.Abs(P(b) - b.k.SharedVideoTime) > .95 * Math.Max(b.k.Speed, 1)), $"seed {seed} {P(a):0.00} {a.k.SharedVideoTime:0.00} {P(b):0.00} {b.k.SharedVideoTime:0.00}");
   }
 
+  // A short section repeated where a seek takes longer than a round: once it is off, a video is behind by no more than one seek.
+  void SectionSlow()
+  {
+    Begin();
+    float slow = .5f + (float)rnd.NextDouble() * 1.5f;
+    BaseVRCVideoPlayer.SeekF = (int)(slow / .02f);
+    if (rnd.Next(3) == 0) Op(a, "speed", () => a.k.Speed = 2f);
+    int len = rnd.Next(1, 4);
+    Op(a, "section", () => a.k.Repeat = Section(20f, 20f + len));
+    Go(20 + rnd.NextDouble() * 40);
+    Op(a, "off", () => a.k.Repeat = 0);
+    Go(8);
+    // While it is put right again, the video stands: the least of what is seen for longer than that takes counts.
+    double fa = 999, fb = 999;
+    for (int i = 0; i < 120; i++)
+    {
+      Go(.05);
+      fa = Math.Min(fa, Math.Abs(P(a) - a.k.SharedVideoTime));
+      fb = Math.Min(fb, Math.Abs(P(b) - b.k.SharedVideoTime));
+    }
+
+    Add(h + "not where it belongs", Math.Max(fa, fb) > (slow + .2f) * a.k.Speed, $"seed {seed} slow {slow:0.00} speed {a.k.Speed} {fa:0.00} {fb:0.00}");
+  }
+
+  // Paused for as long as whole rounds take, played on and turned off at once: the time that stood still made no rounds.
+  void SectionStood()
+  {
+    Begin();
+    Op(a, "speed", () => a.k.Speed = new[] { .5f, 1f, 2f }[rnd.Next(3)]);
+    Op(b, "delay", () => b.k.LocalDelay = (float)(rnd.NextDouble() * 1.8 - .9));
+    Op(a, "section", () => a.k.Repeat = Section(20f, 22f));
+    Go(2 + rnd.NextDouble() * 6);
+    Op(a, "pause", () => a.k.Pause());
+    double at = r.w.now;
+    Go(1);
+    while (r.w.now - at < 2.0 / a.k.Speed - .025) Go(.02);
+    Op(a, "play and off", () => { a.k.Play(); a.k.Repeat = 0; });
+    if (!Until(() => b.k.Repeat == 0, 1)) { Not(); return; }
+    Go(1.5);
+    Add(h + "not where it belongs", Math.Abs(P(b) - b.k.SharedVideoTime) > .4 * a.k.Speed, $"seed {seed} {P(b):0.00} {b.k.SharedVideoTime:0.00}");
+  }
+
   // In local mode, paused where a video that ended has begun again, before the seek to the section's start has worked.
   void SectionEnd()
   {
@@ -1245,16 +1287,24 @@ public partial class Case
     bool loop = rnd.Next(2) == 0;
     if (loop) Op(a, "loop", () => a.k.Loop = true);
     else BaseVRCVideoPlayer.DropEnd = true;
-    Op(a, "section", () => a.k.Repeat = Section(len - 8f, len));
+    // Its start may be close to the video's own.
+    float from = rnd.Next(2) == 0 ? len - 8f : .3f + (float)rnd.NextDouble() * 2;
+    Op(a, "section", () => a.k.Repeat = Section(from, len));
     Go(1);
-    Op(a, "seek", () => a.k.SetTime(len - 2f));
-    if (!Until(() => P(a) < len - 9f, 6)) { Not(); return; }
-    Go(rnd.NextDouble() * .3);
-    Op(a, "pause", () => a.k.Pause());
-    Go(.1);
-    if (P(a) >= len - 8.1f) { Not(); return; }
-    Go(8);
-    Add(h + "outside the section", P(a) < len - 8.01f || P(a) > len, $"seed {seed} {P(a):0.00}");
+    // One round before, so that its start is what was asked for last already.
+    for (int i = rnd.Next(1, 3); i > 0; i--)
+    {
+      Op(a, "seek", () => a.k.SetTime(len - 2f));
+      if (!Until(() => P(a) > len - 1, 6) || !Until(() => P(a) < from + 1f, 6)) { Not(); return; }
+      Go(i > 1 ? 7 : rnd.NextDouble() * .3);
+    }
+
+    bool off = !loop && rnd.Next(3) == 0;
+    if (off) Op(a, "off", () => a.k.Repeat = 0);
+    else Op(a, "pause", () => a.k.Pause());
+    Go(off ? 3 : 8);
+    Add(h + (loop ? "looped: " : "") + "outside the section" + (off ? " after it is off" : ""), P(a) < from - .01f || P(a) > len, $"seed {seed} {P(a):0.00} {from:0.00}");
+    if (off) return;
     int asked = a.vp[vi].asked.Count;
     Go(8);
     Add(h + "moved again and again", a.vp[vi].asked.Count > asked, $"seed {seed}");

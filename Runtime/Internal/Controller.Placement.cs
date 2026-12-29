@@ -165,7 +165,15 @@ namespace Yamadev.YamaStream
     private void PlacePaused()
     {
       if (_moveHeld) MakeHeldMove();
+      else if (_isLocal && PlaceBooked) PutBack();
       else PlaceVideo(0f);
+    }
+
+    // On one's own there is no shared place to go by. A video that ended and
+    // was played on from where it was put may have begun again from its start.
+    private void PutBack()
+    {
+      if (VideoTime < _movedTo - END_ROUNDING) SeekLocal(_movedTo);
     }
 
     // In a section that repeats, the next round may have begun since.
@@ -193,6 +201,7 @@ namespace Yamadev.YamaStream
         }
         MakeHeldMove();
       }
+      else if (_isLocal) PutBack();
       else PlaceVideo(lost ? at : 0f);
       ForgetPlaceChosenOncePlaced();
       // It came to its end meanwhile, and that is where it has to be.

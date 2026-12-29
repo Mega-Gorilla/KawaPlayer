@@ -816,6 +816,14 @@ namespace VRC.SDK3.Video.Components.Base
       {
         if (todo.Count == 0)
           seekLeft = SeekF;
+        // While one seek is made, only the last of those asked for waits, as in both of VRChat's video players.
+        if (todo.Count > 1)
+        {
+          double first = todo.Dequeue();
+          todo.Clear();
+          todo.Enqueue(first);
+        }
+
         todo.Enqueue(Math.Min(Math.Max(0, t), dur));
         return;
       }

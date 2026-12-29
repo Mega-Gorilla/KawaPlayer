@@ -28,7 +28,10 @@ namespace Yamadev.YamaStream.Modules.SlideShower
         if (!_slideMode || _controller.Stopped || _controller.IsLoading || _slideSeconds < 1) return -1;
         // The shared place is the last page asked for at once, while the video
         // player may give the page before until its seek is done (issue #398).
-        return Mathf.FloorToInt(_controller.SharedVideoTime) / _slideSeconds + 1;
+        // With a delay of one's own, that may be at the very end.
+        int page = Mathf.FloorToInt(_controller.SharedVideoTime) / _slideSeconds + 1;
+        int count = SlidePageCount;
+        return count > 0 ? Mathf.Min(page, count) : page;
       }
     }
     public int SlidePageCount
