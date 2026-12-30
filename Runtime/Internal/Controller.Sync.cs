@@ -67,6 +67,17 @@ namespace Yamadev.YamaStream
             break;
           }
           if (_startRequested) break;
+          // Seen already, it is not played again in place of the track chosen.
+          if (ActiveHandler.AtEnd)
+          {
+            SettleEnd(false);
+            break;
+          }
+          if (AwaitsChosen)
+          {
+            WaitForChosen();
+            break;
+          }
           _startRequested = true;
           ActiveHandler.Play();
           if (!_startRequested || !ActiveHandler.HasStarted) break;
@@ -108,6 +119,7 @@ namespace Yamadev.YamaStream
     private void ShareVideoTime(float time)
     {
       ForgetPlaceChosen();
+      _clockFromHere = true;
       _syncedVideoTime = Mathf.Clamp(time, 0f, Duration);
       MarkSharedTime(SharedClockNow());
     }

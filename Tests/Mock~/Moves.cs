@@ -20,6 +20,20 @@ public partial class Case
     ["f18-held"] = x => x.F18Held(),
     ["f19"] = x => x.F19(),
     ["f20"] = x => x.F20(),
+    ["f21"] = x => x.F21(),
+    ["f22"] = x => x.F22(),
+    ["f27"] = x => x.F27(),
+    ["f29"] = x => x.F29(),
+    ["f29-first"] = x => x.F29First(),
+    ["f33"] = x => x.F33(),
+    ["f34"] = x => x.F34(),
+    ["f35"] = x => x.F35(),
+    ["order"] = x => x.Order(),
+    ["moved"] = x => x.Moved(),
+    ["waits"] = x => x.Waits(),
+    ["limit"] = x => x.Limit(),
+    ["limit-edge"] = x => x.LimitEdge(),
+    ["known"] = x => x.Known(),
     ["s01"] = x => x.S01(),
     ["s02"] = x => x.S02(),
     ["s03"] = x => x.S03(),
@@ -55,8 +69,10 @@ public partial class Case
     ["line-swap"] = x => x.LineSwap(),
     ["line-prepared"] = x => x.LinePrepared(),
     ["held-then"] = x => x.HeldThen(),
+    ["starts"] = x => x.Starts(),
     ["fallback"] = x => x.Fallback(),
     ["moves"] = x => x.Moves(),
+    ["picks"] = x => x.Picks(),
   };
 
   public string Recorded() => r?.Recorded() ?? "";
@@ -118,6 +134,50 @@ public partial class Case
       double want = x == by && !playing ? to : Math.Clamp(shared + gone + (local ? 0 : x.k.LocalDelay), 0, dur);
       Add(g + (x == by ? "the one who chose is elsewhere" : "the other one is elsewhere"), Math.Abs(P(x) - want) > off, $"seed {seed} {P(x):0.00} want {want:0.00}");
       Add(g + "plays or stands otherwise", x.vp[vi].IsPlaying != playing, $"seed {seed} c{x.c.id}");
+    }
+  }
+
+  // Tracks for either player, one that fails, reloads and stops one after the other: the last pick plays for everyone.
+  void Picks()
+  {
+    Begin(local: rnd.Next(4) == 0, dur: 300, play: false);
+    int retries = rnd.Next(3) == 0 ? 0 : 5;
+    double load = .5 + rnd.NextDouble() * 2.5;
+    foreach (var x in r.cl)
+    {
+      x.k.Set("_maxErrorRetry", retries);
+      x.c.LoadTime = _ => load;
+      x.c.Fails = u => u.EndsWith("bad");
+    }
+
+    Cl last = null;
+    for (int i = rnd.Next(2, 7); i > 0; i--)
+    {
+      var x = r.cl[rnd.Next(r.cl.Count)];
+      if (last != null && last != x) Go(.5);
+      last = x;
+      string name = rnd.Next(4) == 0 ? "bad" : "X" + i;
+      bool on = rnd.Next(2) == 0;
+      switch (rnd.Next(6))
+      {
+        case 0: Op(x, "resync", () => x.k.Reload()); break;
+        case 1: Op(x, "stop", () => x.k.Stop()); break;
+        default: Op(x, $"{name} on {(on ? "AVPro" : "Unity")}", () => x.k.PlayTrack(T(name, on))); break;
+      }
+
+      Go(rnd.Next(3) == 0 ? .02 : rnd.NextDouble() * 8);
+    }
+
+    var by = r.cl[rnd.Next(r.cl.Count)];
+    if (last != by) Go(.5);
+    bool av1 = rnd.Next(2) == 0;
+    int to = av1 ? 0 : 1;
+    Op(by, "last on " + (av1 ? "AVPro" : "Unity"), () => by.k.PlayTrack(T("last", av1)));
+    Go(12);
+    foreach (var x in r.cl)
+    {
+      Add("the last pick does not play", !x.vp[to].IsPlaying || x.vp[to].url != "https://v/last", $"seed {seed} c{x.c.id}");
+      Add("the other player plays too", x.vp[1 - to].IsPlaying, $"seed {seed} c{x.c.id}");
     }
   }
 

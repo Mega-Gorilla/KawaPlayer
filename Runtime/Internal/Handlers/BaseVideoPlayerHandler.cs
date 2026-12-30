@@ -37,13 +37,14 @@ namespace Yamadev.YamaStream
     // they are for, so the video of the track chosen before may come first,
     // and that of this one takes its place as it gets ready (#391).
     private bool _waiting;
-    private float _loadStartedAt = -Controller.SAFETY_RETRY_INTERVAL;
+    private float _loadStartedAt;
     // How many loads VRChat has yet to answer. Some are never answered, so the
     // count alone does not tell whose video gets ready.
     private int _unanswered;
-    // The latest answer seen in VRChat came 47 s after its load began.
+    // An answer not there this long after the last load began is taken for
+    // lost. The latest seen in VRChat came after 47 s.
     private const float ANSWER_LIMIT = 60f;
-    private bool AnswersLost => UnityEngine.Time.time - _loadStartedAt >= ANSWER_LIMIT;
+    private float AnswersUntil => _loadStartedAt + ANSWER_LIMIT;
     // The URL asked for last, and whether it was the one before as well, as
     // for a ReSync.
     private string _askedUrl = string.Empty;
@@ -164,7 +165,7 @@ namespace Yamadev.YamaStream
 
     public override bool TookPlace => _tookPlace;
 
-    public override bool MayGiveWay => _otherUnanswered && _unanswered > 0 && !AnswersLost;
+    public override float GivesWayUntil => _otherUnanswered && _unanswered > 0 ? AnswersUntil : 0f;
 
     public override bool AtEnd => _atEnd;
 
@@ -292,7 +293,7 @@ namespace Yamadev.YamaStream
       _baseVideoPlayer.PlayURL(url);
       _waiting = false;
       _refused = false;
-      _loadStartedAt = UnityEngine.Time.time;
+      MarkLoadStarted();
       _loadedUrl = url;
       _stopped = false;
       _loading = true;
@@ -310,7 +311,7 @@ namespace Yamadev.YamaStream
       _hasStarted = false;
       _refused = false;
       _waiting = true;
-      float wait = _loadStartedAt + Controller.SAFETY_RETRY_INTERVAL - UnityEngine.Time.time;
+      float wait = LoadsFrom - UnityEngine.Time.time;
       // No player can play an embed code, so VRChat is not asked (#361).
       if (wait <= 0f || UrlUtils.IsVimeoEmbedCode(url.Get())) BeginLoad();
       else SendCustomEventDelayedSeconds(nameof(_BeginWaitingLoad), wait);
@@ -320,7 +321,7 @@ namespace Yamadev.YamaStream
     // still ahead.
     public void _BeginWaitingLoad()
     {
-      if (!_waiting || UnityEngine.Time.time < _loadStartedAt + Controller.SAFETY_RETRY_INTERVAL - Controller.DELAYED_EVENT_MARGIN) return;
+      if (!_waiting || UnityEngine.Time.time < LoadsFrom - Controller.DELAYED_EVENT_MARGIN) return;
       BeginLoad();
     }
 
@@ -335,10 +336,16 @@ namespace Yamadev.YamaStream
         return;
       }
       CountAsked(_loadedUrl.Get());
-      _loadStartedAt = UnityEngine.Time.time;
+      MarkLoadStarted();
       _asking = true;
       _baseVideoPlayer.LoadURL(_loadedUrl);
       _asking = false;
+    }
+
+    private void MarkLoadStarted()
+    {
+      _loadStartedAt = UnityEngine.Time.time;
+      LoadsFrom = _loadStartedAt + Controller.SAFETY_RETRY_INTERVAL;
     }
 
     private void Refuse(VideoError videoError)
@@ -371,7 +378,7 @@ namespace Yamadev.YamaStream
 
     private void CountAsked(string url)
     {
-      if (AnswersLost) _unanswered = 0;
+      if (UnityEngine.Time.time >= AnswersUntil) _unanswered = 0;
       _askedAgain = url == _askedUrl;
       if (!_askedAgain)
       {

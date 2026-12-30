@@ -348,7 +348,13 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       switch (_controller.SyncedState)
       {
         case PlayerState.Playing:
-          if (!_running && _withoutVideo) PlayTimeline(SharedPlace);
+          // Nobody else goes on where nothing is shared.
+          if (_running && !shared && _controller.IsEndHeld)
+          {
+            PauseTimeline(_controller.VideoTime);
+            break;
+          }
+          if (!_running && (_withoutVideo || (shared && _controller.IsEndHeld))) PlayTimeline(SharedPlace);
           if (_running) CheckSharedPlace();
           break;
         case PlayerState.Paused:

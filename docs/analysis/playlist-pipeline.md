@@ -424,13 +424,15 @@ OnVideoEnd() → AfterVideoEnded()
     │                     (EndNews.Held)、1 秒待ってから合わせる。そこも終わり
     │                     なら、SettleEnd() が続きを決める。return
     │
-    ├── 別の URL の答えが残っているとき (MayGiveWay) → 知らせずに 1 秒ごとに
-    │                     確かめ直す (EndNews.Held)。return
+    ├── 別の URL の答えが残っているとき (GivesWayUntil) → 知らせずに待つ
+    │                     (EndNews.Held)。最後の読み込みから 60 秒の時刻に
+    │                     確かめ直す。全員を開始待ちに戻す
+    │                     (OnEarlierVideoOver)。return
     │
     ├── オーナーでない → 知らせるだけ (動画は終わりにいるまま。そのあとオーナーになったら、
     │                     そこで FinishTrack() を呼ぶ。共有の状態が Playing で
-    │                     ないときと、終わった生配信を録画として読み込んだとき
-    │                     (RecordingEnded) は、呼ばない)
+    │                     ないときと、終わった生配信を録画として読み込んで、
+    │                     オーナーでないあいだに終わったとき (_endedAsOwner) は、呼ばない)
     │
     └── オーナー、ローカルモード → FinishTrack()
 
