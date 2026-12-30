@@ -565,7 +565,6 @@ namespace Yamadev.YamaStream
     // while it waits make one reload, of the track there is when it runs.
     private void RequestReload()
     {
-      _tookOverLoading = false;
       _reloadRequestedAt = Time.time;
       RunRequestedReload();
     }

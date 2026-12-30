@@ -364,6 +364,99 @@ public partial class Case
     Add(g + "still taken for a live stream", live && Cur() == "p1" && b.k.HasSharedLiveTime, $"seed {seed}");
   }
 
+  // The same, where b's video of the chosen track is loaded anew and comes out a little longer, or fails at first and is
+  // tried again, also on the other video player, or where the one before was a live stream that b had open first.
+  void Anew()
+  {
+    int way = rnd.Next(5);
+    bool live = way > 2;
+    string g = h + new[] { "a little longer: ", "a retry waits: ", "a retry on the other player: ", "a live stream first: ", "a live stream loaded anew: " }[way];
+    Begin(play: false);
+    double len = live ? 90 : rnd.Next(2) == 0 ? 6 : 90, more = 0;
+    bool fails = way == 1 || way == 2;
+    if (way == 1) b.k.Set("_useFallbackAfterErrors", 99);
+    bool Waits() => !fails && !b.k.IsLoading && !b.k.ActiveHandler.IsReady;
+    b.c.Fails = u => u.EndsWith("p1") && fails && !(fails = false);
+    double first = live ? double.PositiveInfinity : 32;
+    Two(first, len, (7, 45), (3, way == 4 ? 12 : way == 1 ? 2.2 : 6));
+    r.w.Dur = u => u.EndsWith("p0") ? first : u.EndsWith("p1") ? len + more : 200;
+    if (way == 1 || way == 2)
+    {
+      if (!Until(() => a.k.IsPlaying && (way == 1 ? Waits() : !fails && b.k.IsLoading), 14)) { Not(); return; }
+      Go(rnd.NextDouble() * (way == 1 ? 1 : 3));
+      if (way == 1 ? !Waits() : !b.k.IsLoading) { Not(); return; }
+    }
+    else
+    {
+      if (!Until(() => b.vp[vi].url == "https://v/p1" && !b.k.IsLoading && b.k.ActiveHandler.IsReady, 20)) { Not(); return; }
+      Go(rnd.NextDouble() * 4);
+    }
+    if (way == 0)
+    {
+      more = .02 + rnd.NextDouble() * .1;
+      b.c.LoadTime = _ => 1.5;
+      int k = ready[1];
+      if (rnd.Next(2) == 0) Op(b, "resync", () => b.k.Reload()); else Op(b, "resolution", () => b.k.MaxResolution = 720);
+      if (!Until(() => ready[1] > k, 8)) { Not(); return; }
+      Go(rnd.NextDouble() * 2);
+    }
+    if (a.vp[vi].url != "https://v/p0" || !a.k.IsPlaying) { Not(); return; }
+    if (rnd.Next(2) == 0) Op(b, "add", () => b.q.AddTrack(T("add"))); else Leave(a);
+    bool Shows() => b.vp.Any(v => v.url == "https://v/p1" && v.IsPlaying) && b.k.IsPlaying;
+    Add(g + "does not play from its beginning", !Until(() => Shows() && b.k.VideoTime < 1, 16), $"seed {seed} {Cur()} {b.k.VideoTime:0.0}");
+    double at = r.w.now;
+    Until(() => Cur() != "p1", 8);
+    Add(g + "over before its end", r.w.now - at < Math.Min(len, 8) - 1, $"seed {seed} {len} {r.w.now - at:0.0}");
+    Add(g + "still taken for a live stream", live && Cur() == "p1" && b.k.HasSharedLiveTime, $"seed {seed}");
+  }
+
+  // Tracks as long as one another with no loads that overlap, each a little longer for b: a new owner takes nobody back.
+  void Row()
+  {
+    Begin(play: false);
+    double more = rnd.NextDouble() * 1.5;
+    foreach (var x in r.cl) x.c.LoadTime = _ => 2;
+    r.w.Dur = _ => 14;
+    if (rnd.Next(2) == 0) b.c.Dur = u => u.EndsWith("p0") ? 14 : 14 + more;
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => r.cl.All(x => Plays(x, "p0")), 8)) { Not(); return; }
+    int way = rnd.Next(4);
+    string g = h + new[] { "picked: ", "stopped and picked: ", "over: ", "loaded anew: " }[way];
+    Go(way == 2 ? 0 : 5.5);
+    if (way == 1) { Op(a, "stop", () => a.k.Stop()); Go(1); }
+    if (way != 2) Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
+    if (!Until(() => r.cl.All(x => Plays(x, "p1")), 30)) { Not(); return; }
+    Go(4);
+    Op(a, "section", () => a.k.Repeat = RepeatUtils.GetPackedData(RepeatUtils.NewRepeatStatus(true, 1, 12)));
+    if (way == 3) { Op(b, "resync", () => b.k.Reload()); if (!Until(() => b.k.IsLoading, 6) || !Until(() => Plays(b, "p1"), 6)) { Not(); return; } }
+    Go(1);
+    if (rnd.Next(2) == 0) Op(b, "add", () => b.q.AddTrack(T("add"))); else Op(b, "own", () => b.k.TakeOwnership());
+    int was = r.cl.Sum(x => starts[x.c.id]);
+    Go(1);
+    Add(g + "taken back to the beginning", r.cl.Any(x => !Plays(x, "p1")) || r.cl.Sum(x => starts[x.c.id]) != was, $"seed {seed} {more:0.0}");
+    Add(g + "the section is gone", !RepeatUtils.IsOn(b.k.Repeat), $"seed {seed} {more:0.0}");
+  }
+
+  // The earlier one is paused as b, whose chosen one still loads, takes over: b's is moved to its beginning once.
+  void PausedOver()
+  {
+    Begin(play: false);
+    float delay = new[] { 0f, 2, -2 }[rnd.Next(3)];
+    if (delay != 0) Op(b, $"delay {delay}", () => b.k.LocalDelay = delay);
+    Two(32, 90, (7, 45), (3, 12));
+    if (!Until(() => a.k.IsPlaying, 8)) { Not(); return; }
+    Go(1);
+    Op(a, "pause", () => a.k.Pause());
+    Go(.5);
+    if (!b.k.IsLoading) { Not(); return; }
+    Op(b, "own", () => b.k.TakeOwnership());
+    int was = b.vp[vi].asked.Count;
+    if (!Until(() => b.vp[vi].url == "https://v/p1" && !b.k.IsLoading, 16)) { Not(); return; }
+    Go(.2);
+    Add(h + "moved more than once", b.vp[vi].asked.Count - was > 1, $"seed {seed} {delay} {b.vp[vi].asked.Count - was}");
+    Add(h + "not at its beginning", b.k.SyncedState != PS.Paused || (float)b.k.Get("_syncedVideoTime") > .1f, $"seed {seed} {delay}");
+  }
+
   // The earlier one opens for b once it is over for a, and the chosen one never does: nobody sees the earlier one again,
   // whoever takes over, before the minute or after it (F38).
   void LateOpen()

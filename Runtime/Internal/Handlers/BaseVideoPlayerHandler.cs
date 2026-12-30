@@ -61,7 +61,7 @@ namespace Yamadev.YamaStream
     private int _opened;
     private float _readyLength;
     private bool _tookPlace;
-    private float _replacedLength;
+    private bool _mayBeAnother;
     // VRChat turns some loads away within the call that asks for them
     // (RateLimited). That error is told a frame later, as every other answer
     // comes, once those who asked have heard that the load began (#361).
@@ -166,7 +166,7 @@ namespace Yamadev.YamaStream
     public override bool HasStarted => _hasStarted;
 
     public override bool TookPlace => _tookPlace;
-    public override float ReplacedLength => _replacedLength;
+    public override bool MayBeAnother => _mayBeAnother;
     public override bool OpenedFirst => _opened == 1;
 
     public override float GivesWayUntil => _otherUnanswered && _unanswered > 0 ? AnswersUntil : 0f;
@@ -488,13 +488,10 @@ namespace Yamadev.YamaStream
       }
       // Asked for twice, one just as long as the last is the same video again.
       float length = Duration;
-      bool wasLive = float.IsInfinity(_readyLength);
-      bool another = answers && (_urlChanged || _otherUnanswered && !wasLive) && !(_askedAgain && length == _readyLength);
-      _tookPlace = another && !_loading && _urlChanged;
+      _tookPlace = answers && !_loading && _urlChanged && !(_askedAgain && length == _readyLength);
       // Loaded anew once a live stream is over, its URL may give a recording,
       // which is no other video.
-      if (_opened > 0 ? another : !wasLive) _replacedLength = _readyLength;
-      else if (length != _readyLength) _replacedLength = 0f;
+      _mayBeAnother = _opened == 0 || _tookPlace || answers && _otherUnanswered && !float.IsInfinity(_readyLength);
       _opened++;
       _readyLength = length;
       _loading = false;

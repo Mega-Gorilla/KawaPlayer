@@ -78,6 +78,8 @@ public class Client
   public Func<string, double> LoadTime = s => 2;
   public double Early;
   public Func<string, bool> Fails = s => false;
+  // How long a video is for this client, where that differs from World.Dur.
+  public Func<string, double> Dur;
   public void In(Action a)
   {
     var p = World.Cur;
@@ -853,7 +855,7 @@ namespace VRC.SDK3.Video.Components.Base
         pos = 0;
         atEnd = false;
         todo.Clear();
-        dur = client.w.Dur(s);
+        dur = (client.Dur ?? client.w.Dur)(s);
         started = ended = startSoon = false;
         h.OnVideoReady();
       }));

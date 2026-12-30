@@ -21,8 +21,8 @@ namespace Yamadev.YamaStream
     // the track may choose another meanwhile, whose load is then told of first.
     private bool _loadUntold;
 
-    // The owner's place came while the video was loading: whose time is shared
-    // is known once it is ready.
+    // The owner's place came while no video was ready here: whose time is shared
+    // is known once one is.
     private bool _tookOverLoading;
 
     public override void AfterVideoPlayed()
@@ -135,6 +135,7 @@ namespace Yamadev.YamaStream
       // played until now (BaseVideoPlayerHandler): what it left is over.
       _startRequested = false;
       ForgetVideoPlace();
+      RememberLength();
       if (ActiveHandler.TookPlace) ForgetPlaceChosen();
       if (ActiveHandler.TookPlace && OwnsPlayback)
       {
@@ -413,8 +414,8 @@ namespace Yamadev.YamaStream
       if (_autoForward && SharesPlayback) WaitForAutoForward();
       // Before the operation that takes the ownership goes on, and before the
       // video here ends.
-      _tookOverLoading = SharesPlayback && IsLoading;
-      TakeSharedTime(true);
+      _tookOverLoading = SharesPlayback && !ActiveHandler.IsReady;
+      if (TakeSharedTime(true)) PlaceVideo(0f);
       SendCustomEventDelayedFrames(nameof(_AfterOwnerChanged), 1);
     }
 
@@ -431,31 +432,29 @@ namespace Yamadev.YamaStream
       }
     }
 
-    // The owner's video may not be the one that the shared time was taken from.
+    // The shared time may be that of the earlier video, and the owner's another.
     // When this player had that one before, and takes the owner's place (taken),
     // its video begins for everyone: the time tells nothing of it. Otherwise,
-    // also after the owner's own ReSync, the time goes on as its own, or as
-    // nobody's while it may still give way, and the others are told: the next
-    // owner would take it for the earlier one's.
-    private void TakeSharedTime(bool taken)
+    // also after the owner's own ReSync, the time goes on for it as it is, and
+    // the others are told: the next owner would still take it for the earlier
+    // one's. Whether a pause has to be placed at the beginning.
+    private bool TakeSharedTime(bool taken)
     {
-      if (!SharesPlayback || !ActiveHandler.IsReady || Duration <= 0f || HasSharedVideo) return;
-      if (taken && IsSameLength(_syncedLength, ActiveHandler.ReplacedLength))
+      if (!SharesPlayback || _syncedLength == 0f || !ActiveHandler.IsReady || Duration <= 0f || HasSharedVideo) return false;
+      if (taken && IsSameLength(_syncedLength, _lengthBefore))
       {
         StartAgain();
         ForgetSection();
-        if (SyncedState == PlayerState.Paused) PlaceVideo(0f);
+        return SyncedState == PlayerState.Paused;
       }
-      else if (HasSyncedVideoTime && !_syncedLive)
+      if (HasSyncedVideoTime && !_syncedLive)
       {
-        float length = ActiveHandler.GivesWayUntil == 0f ? Duration : 0f;
-        if (_syncedLength == length) return;
-        bool earlier = _syncedLength > 0f;
-        _syncedLength = length;
+        _syncedLength = 0f;
         RequestSerialization();
         // The same video may be a little longer elsewhere, which tells nothing.
-        if (earlier && (ActiveHandler.TookPlace || ActiveHandler.GivesWayUntil > 0f)) ForgetSection();
+        if (MayBeEarlier) ForgetSection();
       }
+      return false;
     }
 
     // What the owner before left for the new one: a track that ended here

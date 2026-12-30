@@ -63,9 +63,20 @@ namespace Yamadev.YamaStream
     // its end, its loop or a repeated section's end is not gone by.
     private bool PlaceBooked => _placeAt > 0f && !_placeHeld;
 
-    // The video here is the one that the shared time was taken from, and not
-    // another that a load under way at the same time opened: told by its length,
-    // as nothing else tells which load a video player answers.
+    // The length of the last video that got ready here, on whichever video
+    // player, and that of another here before it, also of the track before. The
+    // same video loaded anew leaves the latter as it is, however its length
+    // comes out this time.
+    private float _readyLength;
+    private float _lengthBefore;
+
+    // The video here may be the one of the track chosen before: loads for both
+    // were under way at the same time, and nothing tells which of them a video
+    // player answers.
+    private bool MayBeEarlier => ActiveHandler.TookPlace || ActiveHandler.GivesWayUntil > 0f;
+
+    // The video here is the one that the shared time was taken from, where that
+    // one may be the earlier one, and not the other: told by its length.
     private bool HasSharedVideo => IsSameLength(Duration, _syncedLength);
 
     // 0 is no length. Two live streams are as long.
@@ -86,11 +97,18 @@ namespace Yamadev.YamaStream
       get
       {
         if (!HasSharedVideo) return false;
-        if (ActiveHandler.TookPlace && !IsSameLength(Duration, ActiveHandler.ReplacedLength)) return true;
+        if (ActiveHandler.TookPlace && !IsSameLength(Duration, _lengthBefore)) return true;
         if (ActiveHandler.GivesWayUntil > 0f)
           return ActiveHandler.HasStarted || ActiveHandler.OpenedFirst && Mathf.Abs(Duration - _syncedLength) < 0.05f;
         return ActiveHandler.HasStarted && !ActiveHandler.TookPlace;
       }
+    }
+
+    private void RememberLength()
+    {
+      float length = Duration;
+      if (ActiveHandler.TookPlace || ActiveHandler.MayBeAnother && !IsSameLength(length, _readyLength)) _lengthBefore = _readyLength;
+      _readyLength = length;
     }
 
     // Stopped, failed, or replaced: neither its end nor a move that waited for
