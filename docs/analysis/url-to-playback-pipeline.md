@@ -517,8 +517,9 @@ Controller.AfterVideoEnded()                 (Controller.Placement.cs)
     │   └── 知らせずに (EndNews.Held)、1 秒 (後のほうは最大 0.1 秒) 待ってから合わせる。そこも終わりなら、
     │       SettleEnd() が続きを決める → return
     │
-    ├── 別の URL の答えが残っているとき (MayGiveWay):
-    │   └── 知らせずに待つ (EndNews.Held)。1 秒ごとに確かめ直す → return
+    ├── 別の URL の答えが残っているとき (GivesWayUntil):
+    │   └── 知らせずに待つ (EndNews.Held)。最後の読み込みから 60 秒の時刻に
+    │       確かめ直す → return
     │
     ├── 区間リピート中 (RepeatsSection):
     │   └── 知らせずに (EndNews.Held) 終わりで待ち、次の周で戻る (_CheckRepeat) → return

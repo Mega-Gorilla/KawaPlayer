@@ -123,7 +123,7 @@ public partial class Case
     if (way == 1) a.k.Set("_maxErrorRetry", 0);
     Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
     if (!Until(() => ready[1] > 0, 7)) { Not(); return; }
-    int before = loads[1];
+    int before = loads[1], urls = b.vp.Sum(x => x.urlsAsked);
     Go(rnd.NextDouble() * 5);
     Add(g + "b does not wait", b.k.SyncedState != PS.Starting || b.k.IsPlaying, $"seed {seed} {b.k.SyncedState}");
     if (way == 2) Op(b, "own", () => b.k.TakeOwnership());
@@ -145,7 +145,7 @@ public partial class Case
     if (!Until(() => b.k.IsPlaying, 12)) { Add(g + "b does not play", true, $"seed {seed} {b.k.SyncedState}"); return; }
     double started = r.w.now;
     Go(3);
-    Add(g + "b loads again", loads[1] != before, $"seed {seed} {before} {loads[1]}");
+    Add(g + "b loads again", loads[1] != before || b.vp.Sum(x => x.urlsAsked) != urls, $"seed {seed} {before} {loads[1]}");
     Add(g + "the start told not once", starts[1] != 1 || way == 0 && starts[0] != 1, $"seed {seed} {starts[0]} {starts[1]}");
     Add(g + "b does not play from the beginning", !b.k.IsPlaying || Math.Abs(b.k.VideoTime - 3) > 1, $"seed {seed} {b.k.VideoTime:0.00}");
     if (way == 2) Add(g + "b waits on", started - t0 > 1, $"seed {seed} {started - t0:0.00}");
@@ -1470,10 +1470,15 @@ public partial class Case
     if (!Until(() => P(b) >= at && P(b) > 48, 5)) { Not(); return; }
     Op(b, "pause", () => b.k.Pause());
     if (!Until(() => a.k.SyncedState == PlayerState.Paused, 1)) { Not(); return; }
+    int told = ends[0] + ends[1] + loops[0] + loops[1];
     Go(.02 * rnd.Next(6));
-    Op(a, "off", () => a.k.Repeat = 0);
     double place = a.k.SharedVideoTime;
+    // As the screen does, which keeps where the section starts and ends.
+    Op(a, "off", () => a.k.Repeat = RepeatUtils.GetPackedData(RepeatUtils.NewRepeatStatus(false, 43f, 50f)));
     Go(3);
+    Add(h + "an end or a loop told in the pause", ends[0] + ends[1] + loops[0] + loops[1] != told, $"seed {seed} notice {BaseVRCVideoPlayer.NoticeF} {ends[0]} {ends[1]} {loops[0]} {loops[1]} before {told}");
+    Add(h + "the pause is not shared any more", a.k.SyncedState != PlayerState.Paused || b.k.SyncedState != PlayerState.Paused, $"seed {seed} {a.k.SyncedState} {b.k.SyncedState}");
+    Add(h + "the shared place changed", Math.Abs(a.k.SharedVideoTime - place) > .01 || Math.Abs(b.k.SharedVideoTime - place) > .01, $"seed {seed} {place:0.000} {a.k.SharedVideoTime:0.000} {b.k.SharedVideoTime:0.000}");
     Add(h + "not paused where it was", !a.k.Paused || !b.k.Paused || Math.Abs(P(a) - place) > .05 || Math.Abs(P(b) - place) > .05, $"seed {seed} notice {BaseVRCVideoPlayer.NoticeF} {place:0.00} {a.k.SyncedState} {P(a):0.00} {P(b):0.00}");
   }
 

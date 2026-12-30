@@ -425,8 +425,9 @@ OnVideoEnd() → AfterVideoEnded()
     │                     (EndNews.Held)、1 秒か、最大 0.1 秒待ってから合わせる。そこも終わり
     │                     なら、SettleEnd() が続きを決める。return
     │
-    ├── 別の URL の答えが残っているとき (MayGiveWay) → 知らせずに 1 秒ごとに
-    │                     確かめ直す (EndNews.Held)。return
+    ├── 別の URL の答えが残っているとき (GivesWayUntil) → 知らせずに待つ
+    │                     (EndNews.Held)。最後の読み込みから 60 秒の時刻に
+    │                     確かめ直す。return
     │
     ├── 区間リピート中 (RepeatsSection) → 終わりで待ち、次の周で戻る。return
     │
