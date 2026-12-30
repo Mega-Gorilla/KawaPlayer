@@ -406,20 +406,14 @@ namespace Yamadev.YamaStream
     // The owner's video may not be the one that the shared time was taken from.
     // The time goes on as its own then, unless it may still give way. One that
     // took the place of the other before this player became the owner has yet to
-    // begin for everyone when it is over by that time, or when the other one is
-    // and it was not placed yet: the news of that end did not get here.
+    // begin for everyone when it was not placed yet, or is over by that time:
+    // the other one may be over, and the news of it not here.
     private void TakeSharedTime()
     {
       if (!SharesPlayback || _syncedLive || !HasSyncedVideoTime || !ActiveHandler.IsReady || Duration <= 0f || HasSharedVideo) return;
-      float place = SharedVideoPlace();
-      if (place >= Duration || ActiveHandler.AtEnd || (PlaceBooked && place >= _syncedLength))
-      {
-        if (ActiveHandler.TookPlace) StartAgain();
-      }
-      else if (ActiveHandler.GivesWayUntil == 0f)
-      {
-        _syncedLength = Duration;
-      }
+      bool over = ActiveHandler.AtEnd || SharedVideoPlace() >= Duration;
+      if (ActiveHandler.TookPlace && (over || PlaceBooked)) StartAgain();
+      else if (!over && ActiveHandler.GivesWayUntil == 0f) _syncedLength = Duration;
     }
 
     // What the owner before left for the new one: a track that ended here
