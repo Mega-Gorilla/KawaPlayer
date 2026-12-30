@@ -575,7 +575,10 @@ public partial class Case
     {
       Op(b, "pause", () => b.k.Pause());
       Go(1 + rnd.NextDouble() * 3);
+      Add(h + "the timeline goes on in the pause", t.on, $"seed {seed}");
       Op(b, "play", () => b.k.Play());
+      Go(1.5);
+      Add(h + "the timeline does not go on with the others", !t.on, $"seed {seed}");
     }
 
     Go(t0 + 66 - r.w.now);
@@ -1081,6 +1084,75 @@ public partial class Case
     if (!Until(() => P(a) < 1, 3)) { Not(); return; }
     Go(.06);
     Add(h + "the shared place does not loop", a.k.SharedVideoTime > 1, $"seed {seed} {P(a):0.00} {a.k.SharedVideoTime:0.00}");
+  }
+
+  // The minute that the picked one is waited for is over while a section repeats up to the end of the video before (F103):
+  // that ends no track until the section is off. Off before, the wait goes on from there. One turned on only as all wait
+  // for the start has no round to go back for.
+  void SectionLimit()
+  {
+    int how = rnd.Next(3);
+    string g = h + new[] { "on through the limit: ", "off before: ", "on as all wait: " }[how];
+    if (how == 2)
+    {
+      if (!Held(2, -1)) { Not(); return; }
+      if (!Until(() => a.k.IsStarting && b.k.IsStarting, 2)) { Not(); return; }
+      Go(rnd.NextDouble() * 20);
+      if (rnd.Next(2) == 0) Op(a, "section", () => a.k.Repeat = Section(1f, 4f));
+      else Op(b, "section", () => b.k.Repeat = Section(1f, 4f));
+      if (rnd.Next(2) == 0)
+      {
+        Go(1 + rnd.NextDouble() * 5);
+        if (!Press(a, true)) return;
+        Go(rnd.NextDouble() * 5);
+        if (!Press(a, false)) return;
+      }
+    }
+    else
+    {
+      Begin(play: false);
+      r.w.Dur = u => u.EndsWith("p0") ? 4 : 200;
+      foreach (var x in r.cl) x.c.LoadTime = u => u.EndsWith("p0") ? 7 : -1;
+      Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+      Go(5.3 + rnd.NextDouble());
+      Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
+      if (!Until(() => a.k.IsPlaying && b.k.IsPlaying && P(a) > .5, 9)) { Not(); return; }
+      Op(a, "section", () => a.k.Repeat = Section(1f, 4f));
+    }
+
+    double limit = (float)a.k.Get("_lastLoadTime") + 60;
+    if (how == 1)
+    {
+      Go(5 + rnd.NextDouble() * 40);
+      Op(b, "off", () => b.k.Repeat = 0);
+    }
+
+    bool stood = false;
+    while (r.w.now < limit - .5)
+    {
+      Go(.1);
+      if (Cur() != "p1") break;
+    }
+    Add(g + "over within the minute", Cur() != "p1", $"seed {seed} {Cur()} {r.w.now - limit:0.00}");
+    if (how == 0)
+    {
+      double to = limit + 5 + rnd.NextDouble() * 5;
+      double last = r.w.now;
+      while (r.w.now < to)
+      {
+        Go(.1);
+        if (a.k.IsPlaying && b.k.IsPlaying) last = r.w.now;
+        stood |= r.w.now - last > 2.5;
+      }
+      Add(g + "over while the section repeats", Cur() != "p1" || ends[0] + ends[1] > 0, $"seed {seed} {Cur()} {ends[0]} {ends[1]}");
+      Add(g + "does not go round any more", stood, $"seed {seed} {P(a):0.00} {P(b):0.00}");
+      Add(g + "the screen does not offer to pause", !a.k.OffersPause || !b.k.OffersPause, $"seed {seed}");
+      Op(a, "off", () => a.k.Repeat = 0);
+      if (!Until(() => Cur() != "p1", 6)) Add(g + "not over once it is off", true, $"seed {seed} {P(a):0.00}");
+      else Go(3);
+    }
+    else Go(3);
+    Add(g + "not over once", Cur() != "p2" || ends[0] > 1 || ends[1] > 1, $"seed {seed} {Cur()} {ends[0]} {ends[1]} {a.k.SyncedState}");
   }
 
   // A section repeats up to the end of a video that opened before the picked one, whose load is not answered: its end is

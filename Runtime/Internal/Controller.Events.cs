@@ -191,10 +191,15 @@ namespace Yamadev.YamaStream
       }
       else
       {
-        _syncedState = (byte)PlayerState.Starting;
-        ResetSyncedVideoTime();
+        WaitForStart();
       }
       RequestSerialization();
+    }
+
+    private void WaitForStart()
+    {
+      _syncedState = (byte)PlayerState.Starting;
+      ResetSyncedVideoTime();
     }
 
     public override void AfterVideoStarted() => StartAt(VideoTime);

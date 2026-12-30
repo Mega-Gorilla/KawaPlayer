@@ -1,5 +1,6 @@
 using UnityEngine;
 using VRC.SDKBase;
+using VRC.Udon.Common.Interfaces;
 
 namespace Yamadev.YamaStream
 {
@@ -71,10 +72,18 @@ namespace Yamadev.YamaStream
     private bool _endedAsOwner;
     // When _SettleWaitingEnd is due, or 0 for never.
     private float _settleAt;
+    // The shared time was taken from the video that is open here.
+    private bool _clockFromHere;
 
     // While its video waits to be placed it is not where it belongs, so that
     // its end, its loop or a repeated section's end is not gone by.
     private bool PlaceBooked => _placeAt > 0f && !_placeHeld;
+
+    // The video here has played, and that of the track chosen may still come.
+    private bool AwaitsChosen => ActiveHandler.HasStarted && Time.time < ActiveHandler.GivesWayUntil;
+
+    // The video here stands at its end, while the track goes on.
+    public bool IsEndHeld => SyncedState == PlayerState.Playing && _endNews == EndNews.Held;
 
     // Stopped, failed, or replaced: neither its end nor a move that waited for
     // it tells anything of the video that comes next.
@@ -82,6 +91,7 @@ namespace Yamadev.YamaStream
     {
       _endNews = EndNews.None;
       _settleAt = 0f;
+      _clockFromHere = false;
       _placeAt = 0f;
       _placeHeld = false;
       _moveHeld = false;
@@ -370,7 +380,37 @@ namespace Yamadev.YamaStream
     {
       if (_settleAt == 0f || Time.time < _settleAt - DELAYED_EVENT_MARGIN) return;
       _settleAt = 0f;
-      SettleEnd(false);
+      // Paused as the owner's was over, it may stand short of its end here.
+      if (IsStarting && OwnsPlayback && !ActiveHandler.AtEnd) FinishTrack();
+      else SettleEnd(false);
+    }
+
+    // Looks once more when no other video can come any more.
+    private bool WaitForChosen()
+    {
+      float until = ActiveHandler.GivesWayUntil;
+      if (_settleAt == until) return false;
+      _settleAt = until;
+      SendCustomEventDelayedSeconds(nameof(_SettleWaitingEnd), until - Time.time);
+      return true;
+    }
+
+    // The video that the shared time was taken from is over, while that of the
+    // track chosen may still come: everyone waits for its start, which no time
+    // is shared for. Only the one who shared the time can tell, as another may
+    // have the chosen one already. The owner's own is over a moment later.
+    public void OnEarlierVideoOver()
+    {
+      if (!SharesPlayback || SyncedState != PlayerState.Playing || HasSharedLiveTime || Time.time >= ActiveHandler.GivesWayUntil) return;
+      if (ActiveHandler.HasStarted && _endNews != EndNews.Held)
+      {
+        SendCustomEventDelayedSeconds(nameof(OnEarlierVideoOver), 0.5f);
+        return;
+      }
+      WaitForStart();
+      RequestSerialization();
+      ApplySyncedState();
+      NotifyTrackSynced();
     }
 
     // Asked whenever the answer may have changed: as the video ends (notice),
@@ -378,30 +418,37 @@ namespace Yamadev.YamaStream
     // plays on or takes the owner's place.
     private void SettleEnd(bool notice)
     {
-      if (Stopped || IsLoading || IsStarting || !ActiveHandler.AtEnd) return;
+      if (Stopped || IsLoading || !ActiveHandler.AtEnd) return;
       bool first = notice && _endNews == EndNews.None;
       if (first) _endedAsOwner = OwnsPlayback;
 
       // It may have to be elsewhere, or the track goes on with the video that
       // is still to come.
-      float until = ActiveHandler.GivesWayUntil;
-      if (PlaceBooked || Time.time < until)
+      if (PlaceBooked)
       {
         if (first) _endNews = EndNews.Held;
-        if (PlaceBooked || _settleAt == until) return;
-        _settleAt = until;
-        SendCustomEventDelayedSeconds(nameof(_SettleWaitingEnd), until - Time.time);
         return;
       }
       // It waits there for the next round of the section that repeats
-      // (_CheckRepeat), and is asked again if that is turned off before.
-      if (RepeatsSection)
+      // (_CheckRepeat), and is asked again if that is turned off before. There
+      // is no round while all wait for the start.
+      if (RepeatsSection && !IsStarting)
       {
         if (first) _endNews = EndNews.Held;
+        return;
+      }
+      if (Time.time < ActiveHandler.GivesWayUntil)
+      {
+        if (first) _endNews = EndNews.Held;
+        if (!WaitForChosen() && !first) return;
+        if (_clockFromHere) SendCustomNetworkEvent(NetworkEventTarget.Owner, nameof(OnEarlierVideoOver));
+        NotifyTrackSynced();
         return;
       }
       // Paused meanwhile, it waits for the next play.
       if (SyncedState == PlayerState.Paused && !first) return;
+      // The start is the owner's to give, and so is what comes in its place.
+      if (IsStarting && !OwnsPlayback) return;
 
       // A live stream loaded again after it was over, as a recording, may have
       // ended here while it went on for the others: that ends no track, whoever
