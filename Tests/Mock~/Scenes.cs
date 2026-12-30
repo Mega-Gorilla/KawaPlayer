@@ -1418,13 +1418,16 @@ public partial class Case
     Begin(local: true);
     BaseVRCVideoPlayer.SeekF = rnd.Next(15);
     Op(a, "loop", () => a.k.Loop = true);
-    Op(a, "section", () => a.k.Repeat = Section(49.5f - rnd.Next(1, 4), 50f));
+    float s = 49.5f - rnd.Next(1, 4);
+    Op(a, "section", () => a.k.Repeat = Section(s, 50f));
     Go(1);
     if (!Until(() => P(a) > 45, 3) || !Until(() => P(a) < 40, 5)) { Not(); return; }
     Go(.02 * rnd.Next(4));
     Op(a, "pause", () => a.k.Pause());
+    int k = a.vp[vi].asked.Count;
     Go(1);
-    Add(h + "outside the section", P(a) < 45, $"seed {seed} {P(a):0.00}");
+    Add(h + "outside the section", P(a) < s - .02, $"seed {seed} {s} {P(a):0.00}");
+    Add(h + "plays or is sought twice", a.vp[vi].IsPlaying || a.vp[vi].asked.Count > k + 1, $"seed {seed} {a.vp[vi].asked.Count - k}");
   }
 
   // In local mode, a loop is told late: a place chosen meanwhile holds, and the section's start is not sought twice.
