@@ -91,7 +91,6 @@ namespace Yamadev.YamaStream
 
     private void EndTrack()
     {
-      ForgetEnd();
       SetUseFallback(false);
       // The track's own player still holds the error that the fallback took
       // over from.
@@ -120,7 +119,6 @@ namespace Yamadev.YamaStream
       _lastLoadTime = Time.time;
       _reloadAfterLoad = false;
       ForgetVideoPlace();
-      if (_overUnlessReady) WaitToSettle(ANSWER_LIMIT);
     }
 
     public override void AfterVideoReady()
@@ -132,7 +130,6 @@ namespace Yamadev.YamaStream
       // The video of the track chosen before may have got ready first and
       // played until now (BaseVideoPlayerHandler): what it left is over.
       _startRequested = false;
-      ForgetEnd();
       ForgetVideoPlace();
       if (ActiveHandler.TookPlace) ForgetPlaceChosen();
       if (ActiveHandler.TookPlace && OwnsPlayback)
@@ -284,8 +281,6 @@ namespace Yamadev.YamaStream
       RecordError(videoError);
 
       HandleErrorRetry(videoError);
-      // The error stays, as that of any track does.
-      if (!RetryWaiting) ForgetEnd();
       RecordErrorRetry();
       TellError(videoError);
     }

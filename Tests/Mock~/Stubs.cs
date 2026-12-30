@@ -76,6 +76,7 @@ public class Client
   public Action<string> log;
   public double lastLoad = -99;
   public Func<string, double> LoadTime = s => 2;
+  public double Early;
   public Func<string, bool> Fails = s => false;
   public void In(Action a)
   {
@@ -530,7 +531,7 @@ namespace UdonSharp
     public void SendCustomEventDelayedSeconds(string n, float s, VRC.Udon.Common.Enums.EventTiming t = 0)
     {
       client.booked[n] = client.booked.GetValueOrDefault(n) + 1;
-      client.delayed.Add((World.W.now + s, World.W.frame + 1, this, n));
+      client.delayed.Add((World.W.now + Math.Max(0, s - client.Early), World.W.frame + 1, this, n));
     }
 
     public void SendCustomEventDelayedFrames(string n, int f, VRC.Udon.Common.Enums.EventTiming t = 0) => client.delayed.Add((0, World.W.frame + Math.Max(1, f), this, n));
@@ -791,6 +792,7 @@ namespace VRC.SDK3.Video.Components.Base
     public int stall;
     public void Shift(double d) => pos += d;
     public List<float> asked = new();
+    public int urlsAsked;
     public float GetTime() => (float)pos;
     public float GetDuration() => IsReady ? (float)dur : 0;
     // Unity Video Player, moved among its last pictures while it shows them, stands there and tells no end.
@@ -818,6 +820,7 @@ namespace VRC.SDK3.Video.Components.Base
     public void PlayURL(VRC.SDKBase.VRCUrl u) => LoadURL(u);
     public void LoadURL(VRC.SDKBase.VRCUrl u)
     {
+      urlsAsked++;
       var w = World.W;
       if (w.now - client.lastLoad < 5.0)
       {

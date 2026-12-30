@@ -39,6 +39,9 @@ public partial class Case
   bool av;
   int vi;
   string h;
+  // The play and pause button of each one's screen, as last drawn (Redraws).
+  readonly (bool pause, bool can)[] button = new (bool, bool)[8];
+  readonly bool[] redraw = new bool[8];
 
   public Case(Tally tally, int seed, int salt)
   {
@@ -62,6 +65,7 @@ public partial class Case
     b = r.cl[^1];
     r.sample = (x, ev) =>
     {
+      if (Redraws(ev)) redraw[x.c.id] = true;
       if (ev == "Ended") ends[x.c.id]++;
       if (ev == "Ready") ready[x.c.id]++;
       if (ev == "Loaded") loads[x.c.id]++;
@@ -75,6 +79,17 @@ public partial class Case
       x.c.LoadTime = _ => 1.5;
     }
 
+    var look = r.w.stepped;
+    r.w.stepped = () =>
+    {
+      look();
+      foreach (var x in r.cl)
+      {
+        if (!redraw[x.c.id]) continue;
+        redraw[x.c.id] = false;
+        x.c.In(() => button[x.c.id] = (x.k.OffersPause, x.k.CanControl));
+      }
+    };
     r.w.Dur = _ => dur;
     Go(.5);
     if (!play) return;
@@ -117,6 +132,18 @@ public partial class Case
   {
     tr.Add($"{r.w.now - 100:0.00} c{x.c.id} OP {name} at {P(x):0.00}");
     x.c.In(f);
+  }
+
+  // What has UIController draw the button anew.
+  static bool Redraws(string ev) => ev is "Ready" or "Started" or "Ended" or "Played" or "Paused" or "Stopped" or "Loaded" or "Handler" or "Loop" or "Retry" or "Error" or "Queue" or "Synced";
+
+  // Presses the button as x's screen shows it: false when it is the other one, or takes no press.
+  bool Press(Cl x, bool pause)
+  {
+    var shown = button[x.c.id];
+    if (shown.pause != pause || !shown.can) return false;
+    Op(x, pause ? "press pause" : "press play", () => { if (pause) x.k.Pause(); else x.k.Play(); });
+    return true;
   }
 
   double P(Cl x) => x.vp[vi].At;

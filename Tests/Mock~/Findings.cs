@@ -7,7 +7,7 @@ using VRC.SDK3.Components.Video;
 using VRC.SDK3.Video.Components.Base;
 using PS = Yamadev.YamaStream.PlayerState;
 
-// The findings F12 to F22, F27 and F28 of the reviews of pull request #393, each as it was found.
+// The findings F12 to F22, F27 and F29 of the reviews of pull request #393, each as it was found.
 public partial class Case
 {
   // Unity Video Player at times stands still when a video that just got ready is moved twice within a moment:
@@ -91,8 +91,8 @@ public partial class Case
     }
 
     var o = Owner();
-    // With no answer, and no earlier video that ended after the pick, the picked one goes on loading: that is known.
-    if (never) Add("no answer: not over after 110 s, with short earlier ones", over < 0 && da < 20 && db < 20 && (!o.k.IsLoading || (bool)o.k.Get("_overUnlessReady")), $"seed {seed}");
+    // With no answer, one that was loaded again meanwhile, or had no earlier video that ended, goes on loading: that is known.
+    if (never) Add("no answer: not over after 110 s, with short earlier ones", over < 0 && da < 20 && db < 20 && !o.k.IsLoading, $"seed {seed}");
     else Add("the picked one is over before it opened", lost && !r.w.errors.Contains("RATE LIMIT"), $"seed {seed}");
     // An earlier one that opens last stays on for everyone: that is known.
     if (!never && dc == 9 && (over >= 0 || o.vp[vi].url == "https://v/C"))
@@ -506,175 +506,244 @@ public partial class Case
     Add(h + "the other one goes on", back, $"seed {seed} delay {delay:0.0}");
     Add(h + "not over once", ends[1] != 1 || Cur() != "p1", $"seed {seed} delay {delay:0.0} {ends[1]} {Cur()}");
   }
-  // Another track is picked about a minute into a load that then opens after all: its end is not the picked one's.
+
+  // Another track is picked up to a minute into a load that then opens after all: its end is not the picked one's.
   void F27()
   {
     Begin(play: false);
-    double slow = 63 + rnd.NextDouble() * 6, pick = 57 + rnd.NextDouble() * 5.5, load = 13 + rnd.NextDouble() * 4;
+    double slow = 63 + rnd.NextDouble() * 6, pick = 57 + rnd.NextDouble() * 2.9, load = 13 + rnd.NextDouble() * 4;
     r.w.Dur = u => u.EndsWith("p0") ? 4 : 50;
     foreach (var x in r.cl) x.c.LoadTime = u => u.EndsWith("p0") ? slow : load;
     double t0 = r.w.now;
     Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
     Go(pick);
-    string g = h + (pick < 60 ? "within the minute: " : "after the minute: ");
     Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
     double opens = r.w.now + load;
     if (!Until(() => a.vp[vi].ends > 0, t0 + slow + 6 - r.w.now) || r.w.now > opens - .2) { Not(); return; }
     Go(opens - r.w.now - .1);
-    Add(g + "over with the earlier one", Cur() != "p1" || ends[0] > 0, $"seed {seed} {Cur()} {ends[0]}");
+    Add(h + "over with the earlier one", Cur() != "p1" || ends[0] > 0, $"seed {seed} {Cur()} {ends[0]}");
     Go(3);
-    Add(g + "the chosen one does not play", Cur() != "p1" || !a.k.IsPlaying || a.vp[vi].url != "https://v/p1" || P(a) > 4, $"seed {seed} {Cur()} {a.vp[vi].url} {P(a):0.0}");
+    Add(h + "the chosen one does not play", Cur() != "p1" || !a.k.IsPlaying || a.vp[vi].url != "https://v/p1" || P(a) > 4, $"seed {seed} {Cur()} {a.vp[vi].url} {P(a):0.0}");
   }
 
-  // The end of the earlier one is held, and the track is loaded again: with no answer it is over a minute after that load.
-  void F28()
+  // Everyone's p0, 4 s long, is over before p1, picked meanwhile, opens: load is how long that takes, -1 for never,
+  // and others the same for all but a. alone: p0 opens for a only. False when it did not come to that.
+  bool Held(int people, double load, double length = 200, double? others = null, bool alone = false, double? ends = null)
   {
-    Begin(play: false);
-    r.w.Dur = u => u.EndsWith("p0") ? 4 : 200;
-    foreach (var x in r.cl) x.c.LoadTime = u => u.EndsWith("p0") ? 7 : -1;
-    if (rnd.Next(3) == 0)
-    {
-      // A third load, before the two, that is never answered.
-      Op(a, "A", () => a.k.PlayTrack(T("A")));
-      Go(5.3);
-    }
-
-    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
-    Go(5.3 + rnd.NextDouble());
-    Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
-    if (!Until(() => a.vp[vi].ends > 0, 12)) { Not(); return; }
-    Go(1 + rnd.NextDouble() * 40);
-    if (Cur() != "p1") { Not(); return; }
-
-    string[] ways = { "ReSync", "two ReSyncs", "an error", "ReSync, and the owner changes", "ReSync, and a pause", "ReSync, which opens" };
-    int way = rnd.Next(ways.Length);
-    string g = h + ways[way] + ": ";
-    if (way == 5) a.c.LoadTime = _ => 20;
-    if (way == 2) Op(a, "the other load fails", () => a.vp[vi].h.OnVideoError(VideoError.PlayerError));
-    else Op(a, "resync", () => a.k.Reload());
-    Go(6);
-    if (way == 1)
-    {
-      Go(12 + rnd.NextDouble() * 20);
-      Op(a, "resync", () => a.k.Reload());
-      Go(1);
-    }
-    var o = way == 3 ? b : a;
-    if (way == 3) Op(b, "own", () => b.k.TakeOwnership());
-    if (way == 4) Op(a, "pause", () => a.k.Pause());
-    float at = (float)o.k.Get("_lastLoadTime");
-    Go(at + 58 - r.w.now);
-    Add(g + "over within the minute", Cur() != "p1" || ends[0] > 0, $"seed {seed} {Cur()} {ends[0]}");
-    Go(way == 4 ? 8 : 6);
-    if (way == 5)
-    {
-      Add(g + "over though it opened", Cur() != "p1" || ends[0] > 0 || !a.k.IsPlaying, $"seed {seed} {Cur()} {ends[0]}");
-      return;
-    }
-
-    if (way == 4)
-    {
-      Add(g + "over in the pause", Cur() != "p1" || ends[0] > 0, $"seed {seed} {Cur()} {ends[0]}");
-      // Its own video still loads there, so that a cannot play on.
-      Op(b, "play", () => b.k.Play());
-      Go(5);
-      o = b;
-    }
-
-    Add(g + "not over after the minute", Cur() != "p2", $"seed {seed} {Cur()}");
-    Add(g + "the end told not once", ends[r.cl.IndexOf(o)] != 1, $"seed {seed} {ends[0]} {ends[1]}");
-  }
-
-  // The same with the end told while the video waits to be placed, and the load anew before it was: b's video, near its
-  // end as it gets ready, is moved by a's pause and play.
-  void F28Booked()
-  {
-    Begin(play: false);
-    // Or the chosen one is unanswered for more than a minute by then.
-    bool old = rnd.Next(2) == 0;
-    double load = (old ? 59 : 1) + rnd.NextDouble(), late = 5.3 + load + 2.9 + rnd.NextDouble() * .8;
-    r.w.Dur = u => u.EndsWith("p0") ? 4 : 200;
-    a.c.LoadTime = u => u.EndsWith("p0") ? -1 : load;
-    b.c.LoadTime = u => u.EndsWith("p0") ? late : -1;
+    Begin(people: people, play: false);
+    double first = ends ?? 4 + rnd.NextDouble();
+    r.w.Dur = u => u.EndsWith("p0") ? first : u.EndsWith("p1") ? length : 200;
+    foreach (var x in r.cl) x.c.LoadTime = u => u.EndsWith("p0") ? alone && x != a ? -1 : 7 : u.EndsWith("p1") ? x == a ? load : others ?? load : 3;
     Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
     Go(5.3);
     Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
-    if (!Until(() => ready[1] > 0, 80)) { Not(); return; }
-    Go(rnd.NextDouble() * .1);
-    Op(a, "pause", () => a.k.Pause());
-    Go(.05 + rnd.NextDouble() * .1);
-    Op(a, "play", () => a.k.Play());
-    Go(.05);
-    Until(() => b.k.SyncedState == PS.Playing, 1);
-    Go(rnd.NextDouble() * .3);
-    Op(b, "own", () => b.k.TakeOwnership());
-    bool Booked() => (float)b.k.Get("_placeAt") > 0 && !(bool)b.k.Get("_placeHeld");
-    if (!Until(() => b.vp[vi].ends > 0, 3) || !Booked()) { Not(); return; }
-    Go(rnd.NextDouble() * .7);
-    // Told already where a's pause came after it.
-    if (!Booked() || Cur() != "p1" || ends[1] > 0) { Not(); return; }
+    return Until(() => r.cl.All(x => x.vp[vi].ends > 0 || (alone || ends != null) && x != a), first + 8) && Cur() == "p1";
+  }
 
-    string[] ways = { "ReSync", "an error", "ReSync, which opens", "moved back, and ReSync" };
-    int way = rnd.Next(ways.Length);
-    string g = h + (old ? "after the minute, " : "within the minute, ") + ways[way] + ": ";
-    if (way == 3)
+  // The one who pauses while the end is held plays on from the same screen, though no video tells of either.
+  void F29()
+  {
+    int people = 1 + rnd.Next(3), times = 1 + rnd.Next(2);
+    double load = rnd.Next(2) == 0 ? -1 : 25 + rnd.NextDouble() * 10;
+    if (!Held(people, load)) { Not(); return; }
+    Go(rnd.NextDouble() * 4);
+    var by = r.cl[rnd.Next(people)];
+    double began = (float)by.k.Get("_lastLoadTime");
+    string g = h + (load < 0 ? "never answered: " : "opens later: ");
+    for (int i = 0; i < times; i++)
     {
-      Op(b, "seek 1", () => b.k.SetTime(1f));
-      Go(1.5);
-      if (!b.vp[vi].IsPlaying || b.vp[vi].url != "https://v/p0") { Not(); return; }
+      foreach (var x in r.cl) Add(g + "the screen does not offer to pause", button[x.c.id] != (true, true), $"seed {seed} c{x.c.id}");
+      if (!Press(by, true)) return;
+      Go(.5 + rnd.NextDouble() * 2);
+      foreach (var x in r.cl) Add(g + "the screen offers no play in the pause", button[x.c.id] != (false, true), $"seed {seed} c{x.c.id}");
+      if (!Press(by, false)) return;
+      Go(.5);
     }
 
-    if (way == 2) b.c.LoadTime = _ => 20;
-    if (way == 1) Op(b, "the other load fails", () => b.vp[vi].h.OnVideoError(VideoError.PlayerError));
-    else Op(b, "resync", () => b.k.Reload());
-    Go(7);
-    float at = (float)b.k.Get("_lastLoadTime");
-    Go(at + 58 - r.w.now);
-    Add(g + "over within the minute", Cur() != "p1" || ends[1] > 0, $"seed {seed} {Cur()} {ends[1]}");
+    foreach (var x in r.cl) Add(g + "the screen does not offer to pause again", button[x.c.id] != (true, true), $"seed {seed} c{x.c.id}");
+    if (load < 0)
+    {
+      Go(began + 59.5 - r.w.now);
+      Add(g + "over within the minute", Cur() != "p1", $"seed {seed} {Cur()}");
+      Go(3);
+      Add(g + "not over once after the minute", Cur() != "p2" || ends.Any(n => n > 1), $"seed {seed} {Cur()}");
+      return;
+    }
+
+    Go(began + load + 3 - r.w.now);
+    foreach (var x in r.cl) Add(g + "the picked one does not play from its beginning", !x.k.IsPlaying || x.vp[vi].url != "https://v/p1" || P(x) > 4, $"seed {seed} c{x.c.id} {x.vp[vi].url} {P(x):0.0}");
+  }
+
+  // One who is through before the owner, with no other load unanswered: the screen offers to play, as nothing is held.
+  void F29First()
+  {
+    Begin();
+    Op(b, "delay 3", () => b.k.LocalDelay = 3f);
+    Until(() => ends[1] > 0, 60);
+    Go(.3 + rnd.NextDouble() * 2);
+    if (ends[1] != 1 || Cur() != "p0" || !a.k.IsPlaying) { Not(); return; }
+    Add(h + "the screen of the one who is through changed", button[1] != (false, true), $"seed {seed}");
+    Add(h + "the screen of the owner does not offer to pause", button[0] != (true, true), $"seed {seed}");
     Go(6);
-    if (way >= 2) Add(g + "over though it opened or went on", Cur() != "p1" || ends[1] > 0, $"seed {seed} {Cur()} {ends[1]}");
+    Add(h + "not over", Cur() != "p1", $"seed {seed} {Cur()}");
+  }
+
+  // A minute, counted from the last load, and no more: what opens before it plays, and nothing after it does. In a
+  // pause it is not over, but as someone plays on.
+  void Limit()
+  {
+    bool pause = rnd.Next(3) == 0;
+    double load = pause ? -1 : 58.5 + rnd.NextDouble() * 3;
+    if (!Held(2, load)) { Not(); return; }
+    float began = (float)a.k.Get("_lastLoadTime");
+    if (pause)
+    {
+      Go(rnd.NextDouble() * 30);
+      Press(a, true);
+      Go(began + 61 + rnd.NextDouble() * 20 - r.w.now);
+      Add(h + "over in the pause", Cur() != "p1", $"seed {seed} {Cur()}");
+      Press(rnd.Next(2) == 0 ? a : b, false);
+      Go(2.5);
+      Add(h + "not over as it plays on", Cur() != "p2", $"seed {seed} {Cur()}");
+      return;
+    }
+
+    Until(() => Cur() != "p1", began + 63 - r.w.now);
+    double over = r.w.now - began;
+    Go(2);
+    // Within the same frame, the answer and the end of the wait may come either way.
+    if (Math.Abs(load - 60) < .03) { Not(); return; }
+    if (load < 60) Add(h + "opened within the minute: does not play", Cur() != "p1" || a.vp[vi].url != "https://v/p1" || !a.k.IsPlaying, $"seed {seed} {load:0.00} {Cur()}");
+    else Add(h + "not over at the minute", Cur() != "p2" || Math.Abs(over - 60) > .1, $"seed {seed} {load:0.00} {over:0.00} {Cur()}");
+  }
+
+  // The earlier one is over, or someone plays on after a pause, only moments before the minute is up: what opens in the
+  // time left plays all the same (F32). A delayed event may come a little early.
+  void LimitEdge()
+  {
+    bool pause = rnd.Next(2) == 0;
+    double at = 59.94 + rnd.NextDouble() * .03, load = rnd.Next(2) == 0 ? 59.965 + rnd.NextDouble() * .014 : 60.02 + rnd.NextDouble() * .1;
+    string g = h + (pause ? "played on: " : "over: ");
+    bool held = Held(2, load, ends: pause ? null : at - 1.76);
+    float began = (float)a.k.Get("_lastLoadTime");
+    // The chosen one opened first, or the earlier one was over only after the minute: not this.
+    if (!held && (pause || a.vp[vi].ends == 0 || r.w.now - began >= 59.99)) { Not(); return; }
+    foreach (var x in r.cl) x.c.Early = rnd.NextDouble() * .045;
+    if (pause)
+    {
+      Go(rnd.NextDouble() * 30);
+      Press(a, true);
+      Go(began + at - .02 - r.w.now);
+      if (a.vp[vi].url == "https://v/p1") { Not(); return; }
+      Press(rnd.Next(2) == 0 ? a : b, false);
+    }
+
+    // Pressed by the other one, the owner is told a moment later.
+    Until(() => Cur() != "p1" || a.vp[vi].url == "https://v/p1", 3);
+    double over = r.w.now - began;
+    Go(2);
+    if (load < 60) Add(g + "opened within the minute: does not play from its beginning", Cur() != "p1" || r.cl.Any(x => x.vp[vi].url != "https://v/p1" || !x.k.IsPlaying || P(x) > 2.5), $"seed {seed} {at:0.00} {load:0.00} {Cur()}");
+    else Add(g + "not over at the minute", Cur() != "p2" || over < 59.99 || over > (pause ? 60.35 : 60.1), $"seed {seed} {at:0.00} {load:0.00} {over:0.00} {Cur()}");
+  }
+
+  // What may go wrong where loads overlap (the table in issue #406), and nothing else does. In each, a stop and
+  // another choice puts it right, to the end of what was chosen.
+  void Known()
+  {
+    string[] ways = { "a late answer", "an error of the one that plays", "loaded again", "the owner changes, a short one", "the owner changes, a long one", "the owner changes, never answered", "opens for the owner alone" };
+    int way = rnd.Next(ways.Length);
+    string g = h + ways[way] + ": ", seen;
+    if (way == 0)
+    {
+      // F27: the picked one is taken for the earlier one, which opens after more than a minute.
+      Begin(play: false);
+      double slow = 66 + rnd.NextDouble() * 3;
+      r.w.Dur = u => u.EndsWith("p0") ? 4 : 200;
+      foreach (var x in r.cl) x.c.LoadTime = u => u.EndsWith("p0") ? slow : 14;
+      Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+      Go(61);
+      Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
+      Go(32);
+      seen = Cur() == "p2" ? "the next one" : "";
+    }
+    else if (way == 1)
+    {
+      // F30: the error is counted for the answer of A, which has yet to open.
+      Begin(play: false);
+      r.w.Dur = u => u.EndsWith("p0") ? 4 : 200;
+      foreach (var x in r.cl) x.c.LoadTime = u => u.EndsWith("p0") ? 16 : u.EndsWith("p1") ? 1 : 15;
+      Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+      Go(5.5);
+      Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
+      Go(3);
+      foreach (var x in r.cl) Op(x, "fails", () => x.vp[vi].h.OnVideoError(VideoError.PlayerError));
+      Go(.5);
+      Op(a, "C", () => a.k.PlayTrack(T("C")));
+      Go(20);
+      seen = Cur() != "C" ? "the next one" : "";
+    }
     else
     {
-      Add(g + "not over after the minute", Cur() != "p2", $"seed {seed} {Cur()}");
-      Add(g + "the end told not once", ends[1] != 1, $"seed {seed} {ends[1]}");
+      if (!Held(2, way is 2 or 5 ? -1 : 20, way == 3 ? 8 : 200, way == 6 ? 40 : null, way is 3 or 4 or 5)) { Not(); return; }
+      float began = (float)a.k.Get("_lastLoadTime");
+      if (way == 2)
+      {
+        // F28.
+        if (rnd.Next(2) == 0) Press(a, true);
+        // As each ReSyncs, or as the speed is changed, which loads the video of AVPro again for all.
+        if (vi == 0 && rnd.Next(2) == 0) Op(a, "speed 1.5", () => a.k.Speed = 1.5f);
+        else foreach (var x in r.cl) Op(x, "resync", () => x.k.Reload());
+        Go(65);
+        seen = !a.k.IsLoading || Cur() != "p1" ? "something else" : "loading";
+      }
+      else if (way == 6)
+      {
+        bool again = false;
+        Until(() => { again |= b.vp[vi].url == "https://v/p0" && b.vp[vi].IsPlaying; return false; }, began + 39 - r.w.now);
+        Add(g + "the owner does not play it", !a.k.IsPlaying || a.vp[vi].url != "https://v/p1", $"seed {seed}");
+        Go(began + 43 - r.w.now);
+        Add(g + "apart once it opened for all", b.vp[vi].url != "https://v/p1" || Math.Abs(P(a) - P(b)) > .9, $"seed {seed} {P(a):0.0} {P(b):0.0}");
+        seen = again ? "the earlier one once more" : "";
+      }
+      else
+      {
+        Op(b, "own", () => b.k.TakeOwnership());
+        Go(began + (way == 5 ? 63 : 22) - r.w.now);
+        seen = way == 5 ? (Cur() == "p1" ? "held on" : "") : b.hs[vi].AtEnd || Cur() != "p1" ? "over at once" : P(b) > 4 ? "from the middle" : "";
+        if (way == 3)
+        {
+          // The one before it is still unanswered there, so that its end is waited for too.
+          Go(began + 63 - r.w.now);
+          Add(g + "not over at the minute", Cur() == "p1", $"seed {seed}");
+        }
+      }
     }
+
+    Add(g + "SEEN " + (seen == "" ? "as it should be" : seen), false, "");
+    Recovers(g);
   }
 
-  // F28 once more: held, paused, moved back and to its end again, and loaded anew.
-  void F28Moved()
+  // Stopped, nothing plays. What is chosen then plays for everyone, takes a pause and a play, and is over at its end,
+  // or a minute after its load where one before it may still be answered.
+  void Recovers(string g)
   {
-    Begin(play: false);
-    r.w.Dur = u => u.EndsWith("p0") ? 4 : 200;
-    foreach (var x in r.cl) x.c.LoadTime = u => u.EndsWith("p0") ? 7 : -1;
-    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
-    Go(5.3);
-    Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
-    if (!Until(() => a.vp[vi].ends > 0 && b.vp[vi].ends > 0, 12)) { Not(); return; }
-    Go(rnd.NextDouble() * 2);
-    Op(a, "pause", () => a.k.Pause());
-    Go(.3);
-    Op(a, "seek 2", () => a.k.SetTime(2f));
-    Go(.3);
-    bool toEnd = rnd.Next(4) != 0;
-    if (toEnd) Op(a, "seek 4", () => a.k.SetTime(4f));
-    Go(.3);
-    if (!toEnd)
-    {
-      Op(a, "play", () => a.k.Play());
-      Go(.5);
-      Add(h + "moved back: does not play on", Cur() != "p1" || !a.vp[vi].IsPlaying, $"seed {seed}");
-      return;
-    }
-    Op(a, "resync", () => a.k.Reload());
-    Go(.3);
-    Op(b, "play", () => b.k.Play());
+    foreach (var x in r.cl) x.c.LoadTime = _ => 3;
+    r.w.Dur = _ => 20;
+    float before = r.cl.Max(x => (float)x.k.Get("_lastLoadTime"));
+    Op(a, "stop", () => a.k.Stop());
+    Go(1);
+    Add(g + "goes on after a stop", r.cl.Any(x => x.k.IsPlaying || !x.k.IsIdle), $"seed {seed}");
+    Go(rnd.NextDouble() * 5);
+    Op(a, "p2", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => r.cl.All(x => x.k.IsPlaying), 12)) { Add(g + "does not play again", true, $"seed {seed}"); return; }
+    float began = r.cl.Max(x => (float)x.k.Get("_lastLoadTime"));
     Go(.5);
-    Op(a, "own", () => a.k.TakeOwnership());
-    Go(6);
-    float at = (float)a.k.Get("_lastLoadTime");
-    Go(at + 58 - r.w.now);
-    Add(h + "over within the minute", Cur() != "p1", $"seed {seed} {Cur()}");
-    Go(6);
-    Add(h + "not over after the minute", Cur() != "p2", $"seed {seed} {Cur()}");
+    Add(g + "does not play again", r.cl.Any(x => x.vp[vi].url != "https://v/p0"), $"seed {seed}");
+    Add(g + "takes no pause", !Press(a, true), $"seed {seed}");
+    Go(1);
+    Add(g + "takes no play", !Press(a, false) || !Until(() => r.cl.All(x => x.k.IsPlaying), 1), $"seed {seed}");
+    if (!Until(() => a.hs[vi].AtEnd || Cur() != "p0", 30)) { Add(g + "does not come to its end", true, $"seed {seed}"); return; }
+    Go(began - before >= 60 ? 2 : Math.Max(2, began + 62 - r.w.now));
+    Add(g + (began - before >= 60 ? "not over at its end" : "not over a minute after its load"), Cur() == "p0", $"seed {seed} {Cur()}");
   }
 }

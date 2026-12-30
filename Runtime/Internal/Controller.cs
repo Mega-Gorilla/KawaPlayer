@@ -79,9 +79,6 @@ namespace Yamadev.YamaStream
     private string _uiLanguage = string.Empty;
 
     public const float SAFETY_RETRY_INTERVAL = 5.1f;
-    // How long after the last load an answer is still waited for, where one is
-    // (MayGiveWay). The latest seen in VRChat came 47 s after its load began.
-    public const float ANSWER_LIMIT = 60f;
     // A delayed event may come a little before the time it was asked for.
     public const float DELAYED_EVENT_MARGIN = 0.05f;
     // A reload while loading waits this long, so a load that is only slow is
@@ -154,6 +151,9 @@ namespace Yamadev.YamaStream
     // Whether there is a video here to play, pause or seek. One still loading
     // has no place of its own yet: sharing it sent everyone to the start.
     public bool CanControl => !IsStarting && !IsLoading && !Stopped;
+    // Whether a screen offers to pause. A video whose end is held stands still
+    // while the track goes on, and tells of no pause and no play.
+    public bool OffersPause => IsPlaying || (SyncedState == PlayerState.Playing && _endNews == EndNews.Held);
     // Nothing plays, for anyone. What this player's own screen shows does not
     // say: a video that failed here may be playing for everyone else. A local
     // player shares nothing, and asks itself.
@@ -420,10 +420,10 @@ namespace Yamadev.YamaStream
       if (ActiveHandler.AtEnd)
       {
         // Paused while its video had ended here already: that has no end to
-        // come. A live stream goes on for the others, and this player's video
-        // tells nothing of it.
+        // come, and tells nothing of the play, as of a live stream that goes
+        // on for the others.
         SettleEnd(false);
-        if (HasSharedLiveTime) NotifyTrackSynced();
+        NotifyTrackSynced();
       }
       else ActiveHandler.Play();
       Share();
@@ -879,11 +879,7 @@ namespace Yamadev.YamaStream
 
     private void LoadTrackLocal(object[] track, bool isReload)
     {
-      if (!isReload)
-      {
-        ForgetPlaceChosen();
-        ForgetEnd();
-      }
+      if (!isReload) ForgetPlaceChosen();
       _reloading = isReload;
       _replacing = true;
       if (!Stopped) ActiveHandler.Stop();

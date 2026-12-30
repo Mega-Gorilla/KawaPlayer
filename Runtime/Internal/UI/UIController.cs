@@ -427,6 +427,9 @@ namespace Yamadev.YamaStream.UI
     private void UpdateControlsView()
     {
       bool stopped = _controller.Stopped;
+      bool pause = _controller.OffersPause;
+      if (Utilities.IsValid(_playButton)) _playButton.gameObject.SetActive(!pause);
+      if (Utilities.IsValid(_pauseButton)) _pauseButton.gameObject.SetActive(pause);
       SetPressable(_playButton, _controller.CanControl);
       SetPressable(_stopButton, _controller.CanStop);
       SetPressable(_backwardButton, _controller.HasPlaylistPlace);
@@ -1276,8 +1279,6 @@ namespace Yamadev.YamaStream.UI
     {
       UpdateControlsView();
       var repeat = RepeatUtils.NewRepeatStatus(_controller.Repeat);
-      if (Utilities.IsValid(_playButton)) _playButton.gameObject.SetActive(!_controller.IsPlaying);
-      if (Utilities.IsValid(_pauseButton)) _pauseButton.gameObject.SetActive(_controller.IsPlaying);
       if (Utilities.IsValid(_loopOnButton)) _loopOnButton.gameObject.SetActive(!_controller.Loop);
       if (Utilities.IsValid(_loopOffButton)) _loopOffButton.gameObject.SetActive(_controller.Loop);
       if (Utilities.IsValid(_speedSlider)) _speedSlider.SetValueWithoutNotify((float)Math.Round(_controller.Speed * 20));

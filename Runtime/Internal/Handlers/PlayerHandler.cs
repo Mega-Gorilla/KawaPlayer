@@ -51,11 +51,9 @@ namespace Yamadev.YamaStream
     // both for the last load: the track chosen before had yet to be ready then.
     public virtual bool TookPlace => false;
     // The video here may be the one of the track chosen before: a load has yet
-    // to be answered, and its video would take the place of this one.
-    public virtual bool MayGiveWay => false;
-
-    // Another URL was asked for and never answered, however long ago.
-    public virtual bool OtherUnanswered => false;
+    // to be answered, and its video would take the place of this one. Such an
+    // answer is waited for until this time; 0 when none is to come.
+    public virtual float GivesWayUntil => 0f;
 
     // The video is at its end, and plays no further until it is moved from there.
     public virtual bool AtEnd => false;

@@ -508,8 +508,9 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs)
     │   └── 知らせずに (EndNews.Held)、1 秒待ってから合わせる。そこも終わりなら、
     │       SettleEnd() が続きを決める → return
     │
-    ├── 別の URL の答えが残っているとき (MayGiveWay):
-    │   └── 知らせずに待つ (EndNews.Held)。1 秒ごとに確かめ直す → return
+    ├── 別の URL の答えが残っているとき (GivesWayUntil):
+    │   └── 知らせずに待つ (EndNews.Held)。最後の読み込みから 60 秒の時刻に
+    │       確かめ直す → return
     │
     ├── オーナー or ローカル:
     │   ├── _forwardInterval >= 0:
