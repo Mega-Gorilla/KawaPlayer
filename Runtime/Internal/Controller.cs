@@ -897,6 +897,7 @@ namespace Yamadev.YamaStream
       {
         SetUseFallback(false);
         _errorRetryCount = 0;
+        _selection++;
       }
       _reloading = false;
       _receiving = false;

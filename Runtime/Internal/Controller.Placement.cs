@@ -63,11 +63,15 @@ namespace Yamadev.YamaStream
     // its end, its loop or a repeated section's end is not gone by.
     private bool PlaceBooked => _placeAt > 0f && !_placeHeld;
 
-    // The length of the last video that got ready here, on whichever video
-    // player, and that of another here before it, also of the track before. The
-    // same video loaded anew leaves the latter as it is, however its length
-    // comes out this time.
+    // Counts the tracks loaded here, each selection anew.
+    private int _selection;
+    // The length of the last video that got ready here, with the selection and
+    // the video player it did for, and that of another here before it, for this
+    // selection or the one before. The same video loaded anew leaves the latter
+    // as it is, however its length comes out this time.
     private float _readyLength;
+    private int _readySelection;
+    private PlayerHandler _readyHandler;
     private float _lengthBefore;
 
     // The video here may be the one of the track chosen before: loads for both
@@ -99,7 +103,7 @@ namespace Yamadev.YamaStream
         if (!HasSharedVideo) return false;
         if (ActiveHandler.TookPlace && !IsSameLength(Duration, _lengthBefore)) return true;
         if (ActiveHandler.GivesWayUntil > 0f)
-          return ActiveHandler.HasStarted || ActiveHandler.OpenedFirst && Mathf.Abs(Duration - _syncedLength) < 0.05f;
+          return ActiveHandler.HasStarted || ActiveHandler.OpenedFirst;
         return ActiveHandler.HasStarted && !ActiveHandler.TookPlace;
       }
     }
@@ -107,8 +111,13 @@ namespace Yamadev.YamaStream
     private void RememberLength()
     {
       float length = Duration;
-      if (ActiveHandler.TookPlace || ActiveHandler.MayBeAnother && !IsSameLength(length, _readyLength)) _lengthBefore = _readyLength;
+      bool another = ActiveHandler.MayBeAnother || _readyHandler != ActiveHandler;
+      if (_readySelection < _selection - 1) _lengthBefore = 0f;
+      else if (ActiveHandler.TookPlace || _readySelection != _selection || another && !IsSameLength(length, _readyLength))
+        _lengthBefore = _readyLength;
       _readyLength = length;
+      _readySelection = _selection;
+      _readyHandler = ActiveHandler;
     }
 
     // Stopped, failed, or replaced: neither its end nor a move that waited for

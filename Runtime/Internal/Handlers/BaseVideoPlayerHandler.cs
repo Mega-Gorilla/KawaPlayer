@@ -491,7 +491,7 @@ namespace Yamadev.YamaStream
       _tookPlace = answers && !_loading && _urlChanged && !(_askedAgain && length == _readyLength);
       // Loaded anew once a live stream is over, its URL may give a recording,
       // which is no other video.
-      _mayBeAnother = _opened == 0 || _tookPlace || answers && _otherUnanswered && !float.IsInfinity(_readyLength);
+      _mayBeAnother = answers && _otherUnanswered && !float.IsInfinity(_readyLength);
       _opened++;
       _readyLength = length;
       _loading = false;

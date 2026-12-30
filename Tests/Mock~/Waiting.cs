@@ -437,9 +437,46 @@ public partial class Case
     Add(g + "the section is gone", !RepeatUtils.IsOn(b.k.Repeat), $"seed {seed} {more:0.0}");
   }
 
-  // The earlier one is paused as b, whose chosen one still loads, takes over: b's is moved to its beginning once.
+  // The other video player showed a track before the two whose loads overlap, as long as the chosen one, or the chosen one
+  // itself: it is neither taken for the earlier of the two, nor hides that one.
+  void Older()
+  {
+    bool again = rnd.Next(2) == 0;
+    Begin(play: false);
+    double len = again ? 6 : 90;
+    r.w.Dur = _ => len;
+    foreach (var x in r.cl) x.c.LoadTime = _ => 1.5;
+    Op(a, "older", () => a.k.PlayTrack(T(again ? "p1" : "p2", !av)));
+    if (!Until(() => r.cl.All(x => x.k.IsPlaying), 6)) { Not(); return; }
+    Go(5);
+    bool fails = again;
+    b.c.Fails = u => u.EndsWith("p1") && fails && !(fails = false);
+    if (again) Two(32, len, (7, 45), (3, 7)); else Two(32, len, (45, 3), (7, 45));
+    if (again)
+    {
+      if (!Until(() => a.k.IsPlaying && !fails && b.k.IsLoading && b.vp[1 - vi].url != "" && !b.vp[vi].IsPlaying, 16)) { Not(); return; }
+      Go(rnd.NextDouble() * 4);
+      if (!b.k.IsLoading || a.vp[vi].url != "https://v/p0" || !a.k.IsPlaying) { Not(); return; }
+      if (rnd.Next(2) == 0) Op(b, "add", () => b.q.AddTrack(T("add"))); else Leave(a);
+      Add(h + "the chosen one again: does not play from its beginning", !Until(() => b.vp.Any(v => v.url == "https://v/p1" && v.IsPlaying) && b.k.IsPlaying && b.k.VideoTime < 1, 16), $"seed {seed} {Cur()} {b.k.VideoTime:0.0}");
+      double at = r.w.now;
+      Until(() => Cur() != "p1", 8);
+      Add(h + "the chosen one again: over before its end", r.w.now - at < len - 1, $"seed {seed} {r.w.now - at:0.0}");
+      return;
+    }
+    if (!Until(() => Plays(a, "p1") && Plays(b, "p0"), 10)) { Not(); return; }
+    Go(3 + rnd.NextDouble() * 6);
+    double was = P(a);
+    if (rnd.Next(2) == 0) Op(b, "add", () => b.q.AddTrack(T("add"))); else Op(b, "own", () => b.k.TakeOwnership());
+    Go(1);
+    Add(h + "as long as the chosen one: taken back to the beginning", !Plays(a, "p1") || P(a) < was, $"seed {seed} {was:0.0} {P(a):0.0}");
+  }
+
+  // The earlier one is paused as b, whose chosen one still loads, takes over: b's is moved to its beginning once. So is it
+  // to the place b seeks to, which takes over as well.
   void PausedOver()
   {
+    bool seeks = rnd.Next(2) == 0;
     Begin(play: false);
     float delay = new[] { 0f, 2, -2 }[rnd.Next(3)];
     if (delay != 0) Op(b, $"delay {delay}", () => b.k.LocalDelay = delay);
@@ -449,8 +486,21 @@ public partial class Case
     Op(a, "pause", () => a.k.Pause());
     Go(.5);
     if (!b.k.IsLoading) { Not(); return; }
-    Op(b, "own", () => b.k.TakeOwnership());
     int was = b.vp[vi].asked.Count;
+    if (seeks)
+    {
+      if (!Until(() => b.vp[vi].url == "https://v/p1" && !b.k.IsLoading, 16)) { Not(); return; }
+      Go(1.5);
+      float to = rnd.Next(2) * 11;
+      was = b.vp[vi].asked.Count;
+      Op(b, $"seek {to}", () => b.k.SetTime(to));
+      Go(1.5);
+      Add(h + "sought: moved more than once", b.vp[vi].asked.Count - was > 1, $"seed {seed} {delay} {b.vp[vi].asked.Count - was}");
+      Add(h + "sought: not there", b.k.SyncedState != PS.Paused || Math.Abs(b.vp[vi].At - to) > .1, $"seed {seed} {delay} {b.vp[vi].At:0.0}");
+      return;
+    }
+    Op(b, "own", () => b.k.TakeOwnership());
+    was = b.vp[vi].asked.Count;
     if (!Until(() => b.vp[vi].url == "https://v/p1" && !b.k.IsLoading, 16)) { Not(); return; }
     Go(.2);
     Add(h + "moved more than once", b.vp[vi].asked.Count - was > 1, $"seed {seed} {delay} {b.vp[vi].asked.Count - was}");

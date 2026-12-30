@@ -39,6 +39,7 @@ public partial class Case
     ["long-only"] = x => x.LongOnly(),
     ["early"] = x => x.Early(),
     ["anew"] = x => x.Anew(),
+    ["older"] = x => x.Older(),
     ["row"] = x => x.Row(),
     ["paused-over"] = x => x.PausedOver(),
     ["late-open"] = x => x.LateOpen(),
