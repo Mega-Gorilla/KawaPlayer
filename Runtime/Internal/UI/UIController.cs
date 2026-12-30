@@ -389,7 +389,7 @@ namespace Yamadev.YamaStream.UI
       UpdateReloadButton();
     }
 
-    private bool WaitsForStart => _controller.IsStarting && !_controller.IsLoading && !_controller.Stopped;
+    private bool WaitsForStart => _controller.IsStarting && !_controller.IsLoading && !_controller.Stopped && !_controller.CanControl;
 
     // Read when the video's state changes: every track event that redraws
     // the view goes through UpdateUI, and an error and a retry, which do not,
@@ -1060,7 +1060,7 @@ namespace Yamadev.YamaStream.UI
     public void SetSpeed()
     {
       if (!Utilities.IsValid(_speedSlider)) return;
-      if (_controller.IsStarting || (_controller.SyncedState != PlayerState.Idle && (_controller.Stopped || _controller.IsLoading)))
+      if (_controller.SyncedState != PlayerState.Idle && !_controller.CanControl)
       {
         UpdateUI();
         return;

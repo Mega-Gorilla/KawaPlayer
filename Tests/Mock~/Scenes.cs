@@ -574,7 +574,10 @@ public partial class Case
     {
       Op(b, "pause", () => b.k.Pause());
       Go(1 + rnd.NextDouble() * 3);
+      Add(h + "the timeline goes on in the pause", t.on, $"seed {seed}");
       Op(b, "play", () => b.k.Play());
+      Go(1.5);
+      Add(h + "the timeline does not go on with the others", !t.on, $"seed {seed}");
     }
 
     Go(t0 + 66 - r.w.now);

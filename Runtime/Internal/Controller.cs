@@ -150,10 +150,11 @@ namespace Yamadev.YamaStream
     public bool IsLoading => ActiveHandler.IsLoading;
     // Whether there is a video here to play, pause or seek. One still loading
     // has no place of its own yet: sharing it sent everyone to the start.
-    public bool CanControl => !IsStarting && !IsLoading && !Stopped;
+    // A start that the video before waits for has that one to control.
+    public bool CanControl => (!IsStarting || AwaitsChosen) && !IsLoading && !Stopped;
     // Whether a screen offers to pause. A video whose end is held stands still
     // while the track goes on, and tells of no pause and no play.
-    public bool OffersPause => IsPlaying || (SyncedState == PlayerState.Playing && _endNews == EndNews.Held);
+    public bool OffersPause => IsPlaying || IsEndHeld || (IsStarting && CanControl);
     // Nothing plays, for anyone. What this player's own screen shows does not
     // say: a video that failed here may be playing for everyone else. A local
     // player shares nothing, and asks itself.
@@ -416,7 +417,10 @@ namespace Yamadev.YamaStream
       if (!CanControl || IsPlaying) return;
       TakeOwnership();
       ShareVideoPlace();
-      _syncedState = (byte)PlayerState.Playing;
+      // Paused while the start was waited for: it is waited for again.
+      bool started = !SharesPlayback || HasSyncedVideoTime || IsPicture;
+      if (started) _syncedState = (byte)PlayerState.Playing;
+      else _syncedState = (byte)PlayerState.Starting;
       if (ActiveHandler.AtEnd)
       {
         // Paused while its video had ended here already: that has no end to
@@ -425,7 +429,8 @@ namespace Yamadev.YamaStream
         SettleEnd(false);
         NotifyTrackSynced();
       }
-      else ActiveHandler.Play();
+      else if (started) ActiveHandler.Play();
+      else ApplySyncedState();
       Share();
     }
 
@@ -433,7 +438,7 @@ namespace Yamadev.YamaStream
     // loading: slide mode, which pauses, can be switched on then as well.
     public void Pause()
     {
-      if (IsStarting || SyncedState == PlayerState.Idle || (SyncedState == PlayerState.Paused && !IsPlaying)) return;
+      if ((IsStarting && !CanControl) || SyncedState == PlayerState.Idle || (SyncedState == PlayerState.Paused && !IsPlaying)) return;
       bool wasPlaying = IsPlaying;
       TakeOwnership();
       ShareVideoPlace();
@@ -653,7 +658,7 @@ namespace Yamadev.YamaStream
       set
       {
         // Not while the start is waited for: on AVPro it reloads the video.
-        if (_speed == value || IsStarting) return;
+        if (_speed == value || (IsStarting && !CanControl)) return;
         TakeOwnership();
         ShareVideoPlace();
         SyncedSpeed = value;
@@ -758,6 +763,11 @@ namespace Yamadev.YamaStream
       TakeOwnership();
       if (SharesPlayback)
       {
+        if (IsStarting)
+        {
+          _syncedState = (byte)PlayerState.Playing;
+          ApplySyncedState();
+        }
         // Chosen on this player's screen, whose delay the others do not have.
         ShareVideoTime(time - _localDelay);
         RememberPlace(time);

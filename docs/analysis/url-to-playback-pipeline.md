@@ -510,7 +510,7 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs)
     │
     ├── 別の URL の答えが残っているとき (GivesWayUntil):
     │   └── 知らせずに待つ (EndNews.Held)。最後の読み込みから 60 秒の時刻に
-    │       確かめ直す → return
+    │       確かめ直す。全員を開始待ちに戻す (OnEarlierVideoOver) → return
     │
     ├── オーナー or ローカル:
     │   ├── _forwardInterval >= 0:
