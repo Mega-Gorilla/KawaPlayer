@@ -154,7 +154,7 @@ namespace Yamadev.YamaStream
     public bool CanControl => (!IsStarting || AwaitsChosen) && !IsLoading && !Stopped;
     // Whether a screen offers to pause. A video whose end is held stands still
     // while the track goes on, and tells of no pause and no play.
-    public bool OffersPause => IsPlaying || IsEndHeld || (IsStarting && CanControl);
+    public bool OffersPause => IsPlaying || (SyncedState == PlayerState.Playing && _endNews == EndNews.Held) || (IsStarting && CanControl);
     // Nothing plays, for anyone. What this player's own screen shows does not
     // say: a video that failed here may be playing for everyone else. A local
     // player shares nothing, and asks itself.
@@ -421,16 +421,16 @@ namespace Yamadev.YamaStream
       bool started = !SharesPlayback || HasSyncedVideoTime || IsPicture;
       if (started) _syncedState = (byte)PlayerState.Playing;
       else _syncedState = (byte)PlayerState.Starting;
-      if (ActiveHandler.AtEnd)
+      if (started && !ActiveHandler.AtEnd) ActiveHandler.Play();
+      else
       {
         // Paused while its video had ended here already: that has no end to
         // come, and tells nothing of the play, as of a live stream that goes
         // on for the others.
-        SettleEnd(false);
+        if (started) SettleEnd(false);
+        else ApplySyncedState();
         NotifyTrackSynced();
       }
-      else if (started) ActiveHandler.Play();
-      else ApplySyncedState();
       Share();
     }
 

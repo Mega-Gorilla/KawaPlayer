@@ -23,6 +23,9 @@ namespace Yamadev.YamaStream
     // The value wraps, so it is only compared through CalculateServerDeltaTime.
     // Its type changed with it, so VRChat keeps instances of older builds apart.
     [UdonSynced] private int _syncedServerTimeMs = 0;
+    // How long the video is that the shared time was taken from, also while all
+    // wait for the next one once it is over. 0 as a track starts.
+    [UdonSynced] private float _syncedLength = 0;
     // The shared time is that of a live stream, told by the owner's video as it
     // began: a player whose own is still loading, or has failed, cannot tell.
     [UdonSynced] private bool _syncedLive = false;
@@ -68,14 +71,15 @@ namespace Yamadev.YamaStream
           }
           if (_startRequested) break;
           // Seen already, it is not played again in place of the track chosen.
-          if (ActiveHandler.AtEnd)
-          {
-            SettleEnd(false);
-            break;
-          }
           if (AwaitsChosen)
           {
-            WaitForChosen();
+            if (Time.time < ActiveHandler.GivesWayUntil)
+            {
+              if (WaitForChosen()) NotifyTrackSynced();
+            }
+            else if (ActiveHandler.AtEnd) SettleEnd(false);
+            // Paused as the owner's was over, it stands short of its end here.
+            else FinishTrack();
             break;
           }
           _startRequested = true;
@@ -119,7 +123,7 @@ namespace Yamadev.YamaStream
     private void ShareVideoTime(float time)
     {
       ForgetPlaceChosen();
-      _clockFromHere = true;
+      _syncedLength = Duration;
       _syncedVideoTime = Mathf.Clamp(time, 0f, Duration);
       MarkSharedTime(SharedClockNow());
     }
@@ -181,6 +185,7 @@ namespace Yamadev.YamaStream
     {
       ForgetPlaceChosen();
       _syncedVideoTime = 0;
+      _syncedLength = 0;
       MarkSharedTime(0);
     }
 

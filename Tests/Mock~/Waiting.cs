@@ -1,0 +1,233 @@
+using System;
+using System.Linq;
+using Yamadev.YamaStream;
+using VRC.SDK3.Video.Components.Base;
+using PS = Yamadev.YamaStream.PlayerState;
+
+// The earlier track is over and the chosen one is waited for: who is there, what each has open, and what they press
+// (the review of 9c34a0c, F32 to F39).
+public partial class Case
+{
+  // Someone leaves the world: the ownership goes to the next one who is there.
+  void Leave(Cl x)
+  {
+    tr.Add($"{r.w.now - 100:0.00} c{x.c.id} LEAVES");
+    x.c.gone = true;
+    int next = r.w.clients.First(c => !c.gone).id;
+    foreach (var o in r.w.serverOwner.Keys.ToList())
+    {
+      if (r.w.serverOwner[o] != x.c.id) continue;
+      r.w.serverOwner[o] = next;
+      x.c.owner[o] = next;
+      foreach (var c in r.w.clients.Where(c => !c.gone)) { var cc = c; r.w.At(r.w.now + r.w.Latency, () => cc.OwnerIs(o, next)); }
+    }
+  }
+
+  bool Plays(Cl x, string url) => x.k.IsPlaying && x.vp[vi].url == "https://v/" + url;
+
+  // p0, then p1 while it loads: each one's times to open them, counted from the pick, -1 for never.
+  void Two(double first, double second, params (double p0, double p1)[] opens)
+  {
+    r.w.Dur = u => u.EndsWith("p0") ? first : u.EndsWith("p1") ? second : 200;
+    for (int i = 0; i < r.cl.Count; i++) { var o = opens[Math.Min(i, opens.Length - 1)]; r.cl[i].c.LoadTime = u => u.EndsWith("p0") ? o.p0 : u.EndsWith("p1") ? o.p1 : 3; }
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(5.3);
+    Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
+  }
+
+  // The one whose choice it was leaves while the earlier one plays, or once it is over.
+  void Leaves()
+  {
+    Begin(people: 3, play: false);
+    double load = 22 + rnd.NextDouble() * 8, len = rnd.Next(2) == 0 ? 8 : 200;
+    int way = rnd.Next(4);
+    var t = r.cl.Select(x => Timeline(x, "p1")).ToArray();
+    bool order = rnd.Next(2) == 0;
+    Two(8, len, (7, load), (7, order ? load : load + 3), (7, order ? load + 3 : load));
+    double began = r.w.now;
+    if (!Until(() => r.cl.All(x => x.k.IsPlaying), 5)) { Not(); return; }
+    if (rnd.Next(3) == 0) Until(() => a.vp[vi].ends > 0, 12); else Go(.5 + rnd.NextDouble() * 6);
+    Leave(a);
+    var c = r.cl[1];
+    string g = h + (way == 0 ? "left alone: " : way == 1 ? "a setting: " : way == 2 ? "another takes over: " : "paused and played: ");
+    if (!Until(() => c.vp[vi].ends > 0 && b.vp[vi].ends > 0, 12)) { Not(); return; }
+    Go(1);
+    double[] was = t.Select(d => d.time).ToArray();
+    Go(2);
+    for (int i = 1; i < 3; i++) Add(g + "the show goes on with no video", t[i].on || Math.Abs(t[i].time - was[i]) > .1, $"seed {seed} c{i} {was[i]:0.0} {t[i].time:0.0}");
+    var by = r.cl[1 + rnd.Next(2)];
+    foreach (var x in r.cl) { double left = began + load + 2 - r.w.now; if (way > 0) x.c.LoadTime = u => u.EndsWith("p1") ? left : 3; }
+    if (way == 1) Op(by, "resolution", () => by.k.MaxResolution = 720);
+    if (way == 2) Op(by, "add", () => by.q.AddTrack(T("add")));
+    if (way == 3) { Press(by, true); Go(1); Press(by, false); }
+    if (!Until(() => Plays(by, "p1") || Cur() != "p1", began + load + 14 - r.w.now)) { Add(g + "does not play", true, $"seed {seed} {Cur()}"); return; }
+    Add(g + "does not play from its beginning", Cur() != "p1" || P(by) > 3, $"seed {seed} {Cur()} {P(by):0.0}");
+    Go(len < 10 ? 4.5 : 6);
+    foreach (var x in r.cl.Skip(1)) Add(g + "gone or apart later", Cur() != "p1" || x.vp[vi].url == "https://v/p1" && Math.Abs(P(x) - P(by)) > 1.2, $"seed {seed} c{x.c.id} {Cur()} {P(x):0.0} {P(by):0.0}");
+  }
+
+  // b has both open, the chosen one last, and at the end by the time of the earlier one, which a still plays; then b
+  // takes over (F33).
+  void FirstEnd()
+  {
+    Begin(play: false);
+    bool early = rnd.Next(3) == 0;
+    Two(12, 4, (7, 40), (6, 4 + rnd.NextDouble() * 2));
+    if (!Until(() => b.vp[vi].url == "https://v/p1" && b.vp[vi].ends > 0, 16)) { Not(); return; }
+    if (early) Go(rnd.NextDouble()); else { if (!Until(() => a.vp[vi].ends > 0, 16)) { Not(); return; } Go(.3 + rnd.NextDouble() * 4); }
+    if (Cur() != "p1") { Not(); return; }
+    string g = h + (early ? "while the earlier one plays: " : "once it is over: ");
+    Op(b, "add", () => b.q.AddTrack(T("add")));
+    Add(g + "does not play from its beginning", !Until(() => Plays(b, "p1") && P(b) < 1, 12), $"seed {seed} {Cur()} {P(b):0.0}");
+    double at = r.w.now;
+    Until(() => Cur() != "p1", 10);
+    Add(g + "over before its end", r.w.now - at < 3.5, $"seed {seed} {r.w.now - at:0.0}");
+  }
+
+  // b stands short of the end of the earlier one, two seconds behind, and takes over in one way or another.
+  void Short()
+  {
+    int way = rnd.Next(4);
+    double load = way == 0 ? 59.965 + rnd.NextDouble() * .014 : way == 1 ? -1 : 25 + rnd.NextDouble() * 10, len = rnd.Next(2) == 0 ? 8 : 200;
+    Begin(play: false);
+    Op(b, "delay -2", () => b.k.LocalDelay = -2f);
+    Two(8, len, (7, load), (7, load));
+    double began = r.w.now;
+    if (!Until(() => a.vp[vi].ends > 0, 14)) { Not(); return; }
+    Go(.5 + rnd.NextDouble() * 3);
+    string g = h + (way == 0 ? "at the limit: " : way == 1 ? "played on after it: " : way == 2 ? "its button: " : "takes over: ");
+    if (way == 0)
+    {
+      foreach (var x in r.cl) x.c.Early = rnd.NextDouble() * .045;
+      double left = began + load - r.w.now;
+      b.c.LoadTime = u => u.EndsWith("p1") ? rnd.Next(2) == 0 ? left : 6 : 3;
+      Op(b, "add", () => b.q.AddTrack(T("add")));
+      Until(() => Plays(b, "p1") || Cur() != "p1", began + 62 - r.w.now);
+      Add(g + "does not play", !Plays(b, "p1"), $"seed {seed} {Cur()} {r.w.now - began:0.00}");
+      return;
+    }
+    if (way == 3) { double left = began + load - r.w.now; b.c.LoadTime = u => u.EndsWith("p1") ? left : 3; Op(b, "add", () => b.q.AddTrack(T("add"))); }
+    else
+    {
+      bool pressed = Press(b, true);
+      Add(g + "takes no pause", !pressed, $"seed {seed}");
+      Go(way == 1 ? began + 62 - r.w.now : 1);
+      foreach (var x in r.cl) Add(g + "offers no play in the pause", button[x.c.id] != (false, true), $"seed {seed} c{x.c.id}");
+      int plays = starts[0] + starts[1];
+      Add(g + "takes no play", !Press(b, false), $"seed {seed}");
+      Go(1);
+      if (way == 2) Add(g + "the button still offers play", button[1].can && !button[1].pause, $"seed {seed}");
+      if (way == 1)
+      {
+        bool again = false;
+        Until(() => { again |= r.cl.Any(x => Plays(x, "p0")); return false; }, 12);
+        Add(g + "the earlier one plays once more", again, $"seed {seed}");
+        return;
+      }
+    }
+    Until(() => Plays(b, "p1") || Cur() != "p1", began + load + 8 - r.w.now);
+    Add(g + "does not play from its beginning", !Plays(b, "p1") || P(b) > 2.5, $"seed {seed} {Cur()} {P(b):0.0}");
+  }
+
+  // b and another see the chosen one, a the earlier one; b takes over, a's is over, and b ReSyncs: nobody who watches
+  // stands still or goes back.
+  void Others()
+  {
+    Begin(people: 3, play: false);
+    bool sync = rnd.Next(4) > 0;
+    Two(8, 90, (7, rnd.Next(2) == 0 ? -1 : 45), (-1, 2.5), (-1, 2.5));
+    var c = r.cl[1];
+    if (!Until(() => a.k.IsPlaying && Plays(b, "p1") && Plays(c, "p1"), 12)) { Not(); return; }
+    Go(rnd.NextDouble() * 3);
+    if (a.vp[vi].ends > 0) { Not(); return; }
+    Op(b, "add", () => b.q.AddTrack(T("add")));
+    if (!Until(() => a.vp[vi].ends > 0, 10)) { Not(); return; }
+    Go(.6);
+    double at = P(c), from = r.w.now, stood = 0;
+    if (sync) Op(b, "resync", () => b.k.Reload());
+    while (r.w.now < from + 12) { double t = r.w.now; r.w.Step(); if (!c.k.IsPlaying) stood += r.w.now - t; }
+    string g = h + (sync ? "ReSync: " : "left alone: ");
+    Add(g + "stood still or went back", stood > .7 || P(c) < at + 10, $"seed {seed} {stood:0.0} {at:0.0} {P(c):0.0}");
+  }
+
+  // The chosen one is open for the others alone, and the owner's earlier one is over: whoever takes over plays it, and
+  // it is not cut at the minute (F36).
+  void LongOnly()
+  {
+    Begin(play: false);
+    double load = 20 + rnd.NextDouble() * 10;
+    Two(8, 90, (7, load), (-1, 2.5));
+    double began = r.w.now;
+    b.c.LoadTime = u => u.EndsWith("p1") ? 2.5 : -1;
+    if (!Until(() => a.vp[vi].ends > 0, 14) || !Plays(b, "p1") && P(b) < 1) { Not(); return; }
+    Go(.5 + rnd.NextDouble() * 3);
+    if (rnd.Next(3) > 0) Op(b, "add", () => b.q.AddTrack(T("add"))); else Op(b, "own", () => b.k.TakeOwnership());
+    Add(h + "does not play within 10 s", !Until(() => Plays(b, "p1"), 10), $"seed {seed} {Cur()}");
+    Go(began + 66 - r.w.now);
+    Add(h + "cut at the minute", !Plays(b, "p1") || !Plays(a, "p1") || Math.Abs(P(a) - P(b)) > 1.2, $"seed {seed} {Cur()} {P(a):0.0} {P(b):0.0}");
+  }
+
+  // Two loads that overlap, in any order for each one, and what people do meanwhile: the picked one is neither passed
+  // over nor cut, and starts once it is open for the owner.
+  void Storm()
+  {
+    int people = 2 + rnd.Next(2);
+    Begin(people: people, play: false);
+    double lenA = 4 + rnd.NextDouble() * 8, lenB = new[] { 5.0, 8, 90 }[rnd.Next(3)];
+    // Two of the same length cannot be told from each other.
+    if (Math.Abs(lenA - lenB) < .6) lenA += 1.2;
+    bool never = rnd.Next(8) == 0;
+    if (rnd.Next(4) == 0) Op(b, "delay", () => b.k.LocalDelay = (float)(rnd.NextDouble() * 5 - 2.5));
+    Two(lenA, lenB, r.cl.Select(x => (rnd.Next(4) == 0 && x != a ? -1 : 6 + rnd.NextDouble() * 4, never ? -1 : 1 + rnd.NextDouble() * 30)).ToArray());
+    double began = r.w.now, waits = 0;
+    var ops = Enumerable.Range(0, 1 + rnd.Next(3)).Select(_ => began + .5 + rnd.NextDouble() * 35).OrderBy(t => t).ToList();
+    var seen = new double[people];
+    string did = "", g = h;
+    bool over = false, loaded = false, full = false;
+    var first = new bool[people];
+    double last = began;
+    while (r.w.now < began + 160 && !over)
+    {
+      if (ops.Count > 0 && r.w.now >= ops[0])
+      {
+        ops.RemoveAt(0);
+        var here = r.cl.Where(x => !x.c.gone).ToArray();
+        var by = here[rnd.Next(here.Length)];
+        int way = rnd.Next(6);
+        did += " " + new[] { "add", "own", "leave", "resolution", "resync", "pause" }[way];
+        if (way == 0) Op(by, "add", () => by.q.AddTrack(T("add")));
+        if (way == 1) Op(by, "own", () => by.k.TakeOwnership());
+        if (way == 2 && here.Length > 1) Leave(here.First(Owns));
+        if (way == 3) { loaded = true; Op(by, "resolution", () => by.k.MaxResolution = by.k.MaxResolution == 720 ? 1080 : 720); }
+        if (way == 4) { loaded = true; Op(by, "resync", () => by.k.Reload()); }
+        if (way == 5 && Press(by, true)) { double t = r.w.now; Go(1 + rnd.NextDouble() * 2); if (!Press(by, false)) { Until(() => button[by.c.id] == (false, true), 40); Press(by, false); } }
+      }
+      var there = r.cl.Where(x => !x.c.gone).ToArray();
+      var o = there.LastOrDefault(Owns);
+      double was = r.w.now;
+      bool loading = o != null && o.k.IsLoading;
+      bool open = o != null && o.vp[vi].url == "https://v/p1" && !o.k.IsLoading && o.k.ActiveHandler.IsReady;
+      if (o != null) last = (float)o.k.Get("_lastLoadTime");
+      bool lost = o != null && o.vp[vi].url == "https://v/p0" && !o.k.IsLoading && o.k.ActiveHandler.GivesWayUntil == 0; // the earlier one opened last: it is taken for the picked one
+      foreach (var x in there) first[x.c.id] |= x.vp[vi].url == "https://v/p0";
+      full |= loaded && seen.Any(s => s > .1) || there.Any(x => seen[x.c.id] >= lenB - 1.2 || x.vp[vi].url == "https://v/p1" && seen[x.c.id] > .1 && P(x) >= lenB - 1.2);
+      // The owner changed, and the earlier one never opened there: known (the table in issue #406).
+      bool known = o != null && o != a && !first[o.c.id], cut = open && o.k.IsPlaying && P(o) < lenB - 1.2;
+      r.w.Step();
+      foreach (var x in there) if (x.vp[vi].url == "https://v/p1" && x.vp[vi].IsPlaying) seen[x.c.id] += r.w.now - was;
+      // A video that opens where another one's time goes on is only placed by it (issue #391).
+      full |= loading && !o.k.IsLoading && o.vp[vi].url == "https://v/p1" && o.k.SyncedState != PS.Starting && P(o) >= lenB - 1.2;
+      if (o == null || !Owns(o)) { waits = 0; continue; }
+      if (open && o.k.IsStarting && !full && !known) waits += r.w.now - was; else waits = 0;
+      if (waits > 1.5 && !r.cl.Any(x => x.c.gone && x.vp[vi].url == "https://v/p1")) { Add(g + "open for the owner, but not started", true, $"seed {seed}{did}"); return; }
+      if (Cur() == "p1") continue;
+      over = true;
+      if (cut) Add(g + "cut in the middle", true, $"seed {seed}{did} at {r.w.now - began:0.0}");
+      else if (!full && !lost && !known) Add(g + (r.w.now - last < 59.9 ? "passed over before the minute" : never || loaded ? "over at the minute" : "passed over at the minute, though all were answered"), r.w.now - last < 59.9 || !never && !loaded, $"seed {seed}{did} at {r.w.now - began:0.0}");
+    }
+    Add(g + (over ? "ok over" : "ok still on"), false, "");
+    if (over || never) return;
+    var left = r.cl.Where(x => !x.c.gone && !x.k.IsLoading).ToArray();
+    Add(g + "no end in sight", left.All(x => !x.k.IsPlaying) && left.All(x => x.k.SyncedState != PS.Paused), $"seed {seed}{did} {left.FirstOrDefault()?.k.SyncedState}");
+  }
+}

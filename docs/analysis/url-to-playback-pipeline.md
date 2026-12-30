@@ -365,6 +365,7 @@ private void Update()
 [UdonSynced] ulong _repeat;              // リピート区間 (ビットパック)
 [UdonSynced] float _syncedVideoTime;     // 同期再生時刻
 [UdonSynced] int _syncedServerTimeMs;     // その位置だったときのサーバー時刻 (0 はまだない)
+[UdonSynced] float _syncedLength;         // その位置を取った動画の長さ (0 は曲の始まり)
 [UdonSynced] bool _syncedLive;            // その位置が、ライブ配信の開始からの時間か
 [UdonSynced] int _activePlaylistIndex;    // アクティブプレイリスト
 [UdonSynced] int _playingTrackIndex;      // 再生中トラック番号
@@ -418,6 +419,7 @@ VRChat の **サーバーの時刻** を使う。だれが、いつ値を送り�
 ```csharp
 // Controller.Sync.cs と Controller.Placement.cs
 ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay
+    _syncedLength = Duration
     _syncedVideoTime = Clamp(time, 0, Duration)
     _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()   // 自分は合わせ終えたものとして覚える
 
@@ -510,7 +512,7 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs)
     │
     ├── 別の URL の答えが残っているとき (GivesWayUntil):
     │   └── 知らせずに待つ (EndNews.Held)。最後の読み込みから 60 秒の時刻に
-    │       確かめ直す。全員を開始待ちに戻す (OnEarlierVideoOver) → return
+    │       確かめ直す。オーナーなら、全員を開始待ちに戻す (HasSharedVideo) → return
     │
     ├── オーナー or ローカル:
     │   ├── _forwardInterval >= 0:

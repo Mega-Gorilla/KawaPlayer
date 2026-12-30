@@ -535,18 +535,6 @@ namespace UdonSharp
     }
 
     public void SendCustomEventDelayedFrames(string n, int f, VRC.Udon.Common.Enums.EventTiming t = 0) => client.delayed.Add((0, World.W.frame + Math.Max(1, f), this, n));
-    public void SendCustomNetworkEvent(VRC.Udon.Common.Interfaces.NetworkEventTarget to, string n)
-    {
-      var w = World.W;
-      string o = gameObject.name;
-      int i = client.objs[o].IndexOf(this);
-      w.At(w.now + (client.owner[o] == client.id ? 0 : w.Latency), () =>
-      {
-        var c = w.clients.FirstOrDefault(x => x.id == w.serverOwner[o]);
-        if (c != null && !c.gone) c.In(() => c.objs[o][i].SendCustomEvent(n));
-      });
-    }
-
     public void RequestSerialization()
     {
       if (client.owner[gameObject.name] == client.id)
@@ -992,14 +980,5 @@ namespace VRC.SDK3.Video.Components.Base
         h.OnVideoEnd();
       }
     }
-  }
-}
-
-namespace VRC.Udon.Common.Interfaces
-{
-  public enum NetworkEventTarget
-  {
-    All,
-    Owner
   }
 }

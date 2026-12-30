@@ -138,6 +138,7 @@ namespace Yamadev.YamaStream
         // The section was chosen on the video that gave way.
         if (RepeatUtils.IsOn(_repeat)) SyncedRepeat = 0;
       }
+      TakeSharedTime();
       ApplySyncedState();
       CheckRepeat();
 
@@ -402,10 +403,28 @@ namespace Yamadev.YamaStream
       }
     }
 
+    // The owner's video may not be the one that the shared time was taken from.
+    // The time goes on as its own then, unless it may still give way. One that
+    // took the place of the other before this player became the owner, and is
+    // over by that time, has yet to begin for everyone.
+    private void TakeSharedTime()
+    {
+      if (!SharesPlayback || _syncedLive || !HasSyncedVideoTime || !ActiveHandler.IsReady || Duration <= 0f || HasSharedVideo) return;
+      if (SharedVideoPlace() >= Duration)
+      {
+        if (ActiveHandler.TookPlace) StartAgain();
+      }
+      else if (ActiveHandler.GivesWayUntil == 0f)
+      {
+        _syncedLength = Duration;
+      }
+    }
+
     // What the owner before left for the new one: a track that ended here
     // first, or a start that all wait for.
     private void TakeOverPlayback()
     {
+      TakeSharedTime();
       if (SyncedState == PlayerState.Playing) SettleEnd(false);
       // What was sent as the ownership moved may not have reached everyone. A
       // video whose start this player had not heard of may play already for
