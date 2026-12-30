@@ -109,12 +109,12 @@ public partial class Case
   void Handover()
   {
     Begin(play: false);
-    double lenB = new[] { 5.0, 8, 30 }[rnd.Next(3)], lenA = new[] { 5.0, 8, 18, 60 }[rnd.Next(4)], late = rnd.Next(4) == 0 ? 25 : 0;
+    double lenB = new[] { 5.0, 8, 30 }[rnd.Next(3)], lenA = new[] { 5.0, 8, 18, 60 }[rnd.Next(4)], late = rnd.Next(4) == 0 ? 25 : 0, late2 = late == 0 && rnd.Next(4) == 0 ? 12 : 0;
     if (Math.Abs(lenA - lenB) < .6) lenA += 1.5;
     float delay = new[] { 0f, 0, 0, .5f, -.5f }[rnd.Next(5)];
     if (delay != 0) Op(b, $"delay {delay}", () => b.k.LocalDelay = delay);
     bool section = lenA > 15 && rnd.Next(4) == 0;
-    Two(lenA, lenB, (6.4 + rnd.NextDouble() + late, 1.5 + rnd.NextDouble() * 9), (6.4 + rnd.NextDouble(), 1.5 + rnd.NextDouble() * 9));
+    Two(lenA, lenB, (6.4 + rnd.NextDouble() + late, 1.5 + rnd.NextDouble() * 9), (6.4 + rnd.NextDouble() + late2, 1.5 + rnd.NextDouble() * 9));
     double began = r.w.now;
     if (section && Until(() => Plays(a, "p0") && !a.k.IsStarting, 3)) Op(a, "section", () => a.k.Repeat = RepeatUtils.GetPackedData(RepeatUtils.NewRepeatStatus(true, 4, 9)));
     var seen = new double[2];
@@ -128,19 +128,48 @@ public partial class Case
         foreach (var x in r.cl) if (!x.c.gone && x.vp[vi].url == "https://v/p1" && x.vp[vi].IsPlaying) seen[x.c.id] += r.w.now - t;
       }
     }
+    // The place may go to and fro before that.
+    int first = rnd.Next(3);
+    bool only = false;
+    // Both watch the chosen one, at one place.
+    bool Same() => r.cl.All(x => Plays(x, "p1") && P(x) > 2) && a.k.SyncedState == PS.Playing && b.k.SyncedState == PS.Playing && Math.Abs(P(a) - P(b)) < 1;
+    if (first == 1)
+    {
+      On(.5 + rnd.NextDouble() * 6, false);
+      foreach (var x in new[] { b, a })
+      {
+        // Long enough for x to have heard of it.
+        bool watched = Same() && rnd.Next(2) == 0;
+        if (watched) { On(.4, false); watched = Same(); }
+        double was = P(x);
+        // Over for one of them, and the other takes it before it hears of that (issue #412).
+        if (r.cl.Any(y => y.k.SyncedState == PS.Idle)) { Not(); return; }
+        // Only the chosen one opened for the new owner, and the other has the earlier one: it is placed by that one's
+        // time, and is not begun again later (the decision of 2026-12-27 in issue #391).
+        only |= x.vp[vi].url != "https://v/p0" && !x.k.ActiveHandler.TookPlace;
+        Op(x, "own", () => x.k.TakeOwnership());
+        On(.4, false);
+        if (watched) Add(h + "to and fro: back to the beginning though both watched it", Cur() == "p1" && P(x) < was - 1, $"seed {seed} {was:0.0} {P(x):0.0}");
+        if (x == b) On(rnd.NextDouble() * 8, false);
+        else if (x.k.SyncedState == PS.Idle || Cur() != "p1") { Not(); return; }
+      }
+    }
     // Around the moment one of the videos opens or ends for b, or at any time.
     int about = rnd.Next(4);
     double limit = began + 40;
     while (r.w.now < limit && !(about == 0 ? b.vp[vi].url == "https://v/p1" && b.k.ActiveHandler.IsReady : about == 1 ? a.vp[vi].url == "https://v/p1" && a.k.ActiveHandler.IsReady : about == 2 ? b.vp[vi].url == "https://v/p1" && b.vp[vi].ends > 0 : r.w.now > began + 3 + rnd.NextDouble() * 20)) On(.02, false);
+    // a may pause and play right before it.
+    if (first == 0 && Press(a, true)) { On(rnd.NextDouble() * 2, false); Press(a, false); On(.1 + rnd.NextDouble() * .2, false); }
     On(rnd.NextDouble() * (rnd.Next(2) == 0 ? .1 : 2), false);
     // The earlier one opened last here, or has yet to: it is taken for the chosen one, or waited for.
-    if (Cur() != "p1" || b.vp[vi].url != "https://v/p1" || b.k.IsLoading || !b.k.ActiveHandler.IsReady || b.k.ActiveHandler.GivesWayUntil > 0) { Not(); return; }
+    if (Cur() != "p1" || b.vp[vi].url != "https://v/p1" || b.k.IsLoading || !b.k.ActiveHandler.IsReady || b.k.ActiveHandler.GivesWayUntil > 0 || a.k.SyncedState == PS.Paused || b.k.SyncedState == PS.Paused || Owns(b)) { Not(); return; }
     double whole = lenB - 1.6 - Math.Abs(delay);
     // The earlier one opened last for a: it is the one that plays then.
     bool other = a.vp[vi].url != "https://v/p1", all = !other && seen.All(s => s > lenB - .3 - Math.Abs(delay));
     int way = rnd.Next(6);
     string g = h + new[] { "add: ", "own: ", "leave: ", "pause: ", "play: ", "speed: " }[way];
-    double before = seen.Max();
+    double before = seen.Max(), at = P(b);
+    bool same = !other && at > 2 && a.k.IsPlaying && b.k.IsPlaying && Math.Abs(P(a) - at - (delay < 0 ? -delay : 0)) < 1 && b.k.SyncedState == PS.Playing;
     seen[1] = 0;
     if (way == 0) Op(b, "add", () => b.q.AddTrack(T("add")));
     if (way == 1) Op(b, "own", () => b.k.TakeOwnership());
@@ -150,6 +179,7 @@ public partial class Case
     // On AVPro it reloads the video, and may miss a short one.
     if (way == 5 && vi == 0) { Not(); return; }
     if (way == 5) Op(b, "speed", () => b.k.Speed = 1.25f);
+    if (same && way != 3) Add(g + "back to the beginning though both watched it", P(b) < at - 1, $"seed {seed} {at:0.0} {P(b):0.0}");
     if (way == 2) for (int i = 0; i < 25 && !Owns(b); i++) On(.02, false);
     // It did nothing: b may not operate yet, or it plays.
     if (!Owns(b)) { Not(); return; }
@@ -157,7 +187,7 @@ public partial class Case
     if (way == 5) whole = whole / 1.25 - .5;
     double from = b.vp[vi].url == "https://v/p1" ? seen[1] : whole;
     if (all) Add(g + "plays again though all saw it", seen[1] > 1.5, $"seed {seed} {seen[1]:0.0}");
-    else Add(g + "passed over or cut", Cur() != "p1" && before + from < whole, $"seed {seed} {before:0.0}+{from:0.0} of {lenB}");
+    else if (!only) Add(g + "passed over or cut", Cur() != "p1" && before + from < whole, $"seed {seed} {before:0.0}+{from:0.0} of {lenB}");
     Add(g + "no end in sight", Cur() == "p1" && !b.k.IsPlaying, $"seed {seed} {b.k.SyncedState}");
     Add(g + "the section of the earlier one stays", section && Cur() == "p1" && RepeatUtils.IsOn(b.k.Repeat), $"seed {seed}");
   }
@@ -261,7 +291,7 @@ public partial class Case
     var ops = Enumerable.Range(0, 1 + rnd.Next(3)).Select(_ => began + .5 + rnd.NextDouble() * 35).OrderBy(t => t).ToList();
     var seen = new double[people];
     string did = "", g = h;
-    bool over = false, loaded = false, full = false;
+    bool over = false, loaded = false, full = false, placed = false;
     var first = new bool[people];
     double last = began;
     while (r.w.now < began + 160 && !over)
@@ -291,6 +321,7 @@ public partial class Case
       full |= loaded && seen.Any(s => s > .1) || there.Any(x => seen[x.c.id] >= lenB - 1.2 || x.vp[vi].url == "https://v/p1" && seen[x.c.id] > .1 && P(x) >= lenB - 1.2);
       // The owner changed, and the earlier one never opened there: known (the table in issue #406).
       bool known = o != null && o != a && !first[o.c.id], cut = open && o.k.IsPlaying && P(o) < lenB - 1.2;
+      placed |= open && known;
       r.w.Step();
       foreach (var x in there) if (x.vp[vi].url == "https://v/p1" && x.vp[vi].IsPlaying) seen[x.c.id] += r.w.now - was;
       // A video that opens where another one's time goes on is only placed by it (issue #391).
@@ -300,7 +331,7 @@ public partial class Case
       if (waits > 1.5 && !r.cl.Any(x => x.c.gone && x.vp[vi].url == "https://v/p1")) { Add(g + "open for the owner, but not started", true, $"seed {seed}{did}"); return; }
       if (Cur() == "p1") continue;
       over = true;
-      if (cut) Add(g + "cut in the middle", true, $"seed {seed}{did} at {r.w.now - began:0.0}");
+      if (cut && !placed) Add(g + "cut in the middle", true, $"seed {seed}{did} at {r.w.now - began:0.0}");
       else if (!full && !lost && !known) Add(g + (r.w.now - last < 59.9 ? "passed over before the minute" : never || loaded ? "over at the minute" : "passed over at the minute, though all were answered"), r.w.now - last < 59.9 || !never && !loaded, $"seed {seed}{did} at {r.w.now - began:0.0}");
     }
     Add(g + (over ? "ok over" : "ok still on"), false, "");

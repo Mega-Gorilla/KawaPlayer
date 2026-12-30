@@ -199,7 +199,19 @@ namespace Yamadev.YamaStream
       ResetSyncedVideoTime();
     }
 
-    public override void AfterVideoStarted() => StartAt(VideoTime);
+    public override void AfterVideoStarted()
+    {
+      float time = VideoTime;
+      // Placed by the time of the video before it, which is gone: it begins at
+      // the beginning.
+      if (IsStarting && _startRequested && SharesPlayback && !HasNoLength && time > 1f)
+      {
+        SeekLocal(0f);
+        if (!_startRequested) return;
+        time = 0f;
+      }
+      StartAt(time);
+    }
 
     private void StartAt(float time)
     {
@@ -412,21 +424,27 @@ namespace Yamadev.YamaStream
     }
 
     // The owner's video may not be the one that the shared time was taken from.
-    // One that took the place of another before this player became the owner
+    // One that took the place of that one before this player became the owner
     // begins for everyone then: the time tells nothing of it. Otherwise the time
-    // goes on as its own, unless it may still give way.
+    // goes on as its own, or as nobody's while it may still give way, and the
+    // others are told: the next owner would take it for the earlier one's.
     private void TakeSharedTime()
     {
-      if (!SharesPlayback || _syncedLive || !HasSyncedVideoTime || !ActiveHandler.IsReady || Duration <= 0f || HasSharedVideo) return;
+      if (!SharesPlayback || _syncedLive || !ActiveHandler.IsReady || Duration <= 0f || HasSharedVideo) return;
       if (ActiveHandler.TookPlace && Mathf.Abs(_syncedLength - ActiveHandler.ReplacedLength) < 0.5f)
       {
         StartAgain();
         ForgetSection();
         if (SyncedState == PlayerState.Paused) PlaceVideo(0f);
       }
-      else if (ActiveHandler.GivesWayUntil == 0f)
+      else if (HasSyncedVideoTime)
       {
-        _syncedLength = Duration;
+        float length = ActiveHandler.GivesWayUntil == 0f ? Duration : 0f;
+        if (_syncedLength == length) return;
+        bool earlier = _syncedLength > 0f;
+        _syncedLength = length;
+        RequestSerialization();
+        if (earlier) ForgetSection();
       }
     }
 
