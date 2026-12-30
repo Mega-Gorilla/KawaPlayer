@@ -150,7 +150,11 @@ namespace Yamadev.YamaStream
     public bool IsLoading => ActiveHandler.IsLoading;
     // Whether there is a video here to play, pause or seek. One still loading
     // has no place of its own yet: sharing it sent everyone to the start.
-    public bool CanControl => !IsStarting && !IsLoading && !Stopped;
+    // A start that the video before waits for has that one to control.
+    public bool CanControl => (!IsStarting || AwaitsChosen) && !IsLoading && !Stopped;
+    // Whether a screen offers to pause. A video whose end is held stands still
+    // while the track goes on, and tells of no pause and no play.
+    public bool OffersPause => IsPlaying || IsEndHeld || (IsStarting && CanControl);
     // Nothing plays, for anyone. What this player's own screen shows does not
     // say: a video that failed here may be playing for everyone else. A local
     // player shares nothing, and asks itself.
@@ -413,11 +417,20 @@ namespace Yamadev.YamaStream
       if (!CanControl || IsPlaying) return;
       TakeOwnership();
       ShareVideoPlace();
-      _syncedState = (byte)PlayerState.Playing;
-      // Paused while its video had ended here already: that has no end to come.
-      if (RecordingEnded) NotifyTrackSynced();
-      else if (_videoEnded) FinishTrack();
-      else ActiveHandler.Play();
+      // Paused while the start was waited for: it is waited for again.
+      bool started = !SharesPlayback || HasSyncedVideoTime || IsPicture;
+      if (started) _syncedState = (byte)PlayerState.Playing;
+      else _syncedState = (byte)PlayerState.Starting;
+      if (ActiveHandler.AtEnd)
+      {
+        // Paused while its video had ended here already: that has no end to
+        // come, and tells nothing of the play, as of a live stream that goes
+        // on for the others.
+        SettleEnd(false);
+        NotifyTrackSynced();
+      }
+      else if (started) ActiveHandler.Play();
+      else ApplySyncedState();
       Share();
     }
 
@@ -425,15 +438,16 @@ namespace Yamadev.YamaStream
     // loading: slide mode, which pauses, can be switched on then as well.
     public void Pause()
     {
-      if (IsStarting || SyncedState == PlayerState.Idle || (SyncedState == PlayerState.Paused && !IsPlaying)) return;
+      if ((IsStarting && !CanControl) || SyncedState == PlayerState.Idle || (SyncedState == PlayerState.Paused && !IsPlaying)) return;
       bool wasPlaying = IsPlaying;
       TakeOwnership();
       ShareVideoPlace();
       _syncedState = (byte)PlayerState.Paused;
+      if (_moveHeld) RememberPlace(_movedTo);
       Share();
       ActiveHandler.Pause();
       // Everyone pauses at the same place, this player too.
-      EnsureVideoTime(true);
+      PlacePaused();
       // Told as to those who receive it: a video that did not play here tells
       // of no pause.
       if (!wasPlaying) NotifyTrackSynced();
@@ -528,14 +542,22 @@ namespace Yamadev.YamaStream
       RequestReload();
     }
 
-    // Called before each load is asked for. The handler may answer it with a
-    // load under way already, so what a new load alone changes is in
-    // BeforeVideoLoad.
-    private void MarkLoadStarted()
+    // Asks the player in use for a load. It may begin only later, so what
+    // changes only then is in BeforeVideoLoad.
+    private void LoadOnPlayer(object[] track)
     {
       _startRequested = false;
       _lastLoadTime = Time.time;
       _retryAt = 0f;
+      float from = ActiveHandler.LoadsFrom;
+      int len = _videoPlayerHandlers.Length;
+      for (int i = 0; i < len; i++)
+      {
+        var handler = _videoPlayerHandlers[i];
+        if (Utilities.IsValid(handler)) from = Mathf.Max(from, handler.LoadsFrom);
+      }
+      ActiveHandler.LoadsFrom = from;
+      ActiveHandler.LoadTrack(track);
     }
 
     // Asks for a reload. It runs once this Controller's last load is 5.1 s
@@ -636,7 +658,7 @@ namespace Yamadev.YamaStream
       set
       {
         // Not while the start is waited for: on AVPro it reloads the video.
-        if (_speed == value || IsStarting) return;
+        if (_speed == value || (IsStarting && !CanControl)) return;
         TakeOwnership();
         ShareVideoPlace();
         SyncedSpeed = value;
@@ -720,8 +742,9 @@ namespace Yamadev.YamaStream
       }
 
       // Everyone else follows the seek. It runs on their clients too, as any
-      // of them may become the owner meanwhile.
-      if (OwnsPlayback && IsPlaying)
+      // of them may become the owner meanwhile. A video that waits to be
+      // placed (PlaceVideo) is not where it belongs yet.
+      if (OwnsPlayback && IsPlaying && !PlaceBooked)
       {
         var start = RepeatUtils.GetStartTime(_repeat);
         var end = RepeatUtils.GetEndTime(_repeat);
@@ -740,8 +763,14 @@ namespace Yamadev.YamaStream
       TakeOwnership();
       if (SharesPlayback)
       {
+        if (IsStarting)
+        {
+          _syncedState = (byte)PlayerState.Playing;
+          ApplySyncedState();
+        }
         // Chosen on this player's screen, whose delay the others do not have.
         ShareVideoTime(time - _localDelay);
+        RememberPlace(time);
         _beforeBeginning = false;
         RequestSerialization();
       }
@@ -761,41 +790,6 @@ namespace Yamadev.YamaStream
 
       PrintLog($"{ActiveHandler.Type.GetString()}: Follow the shared time: {time}.");
       MoveVideo(time);
-    }
-
-    // Whoever seeks has settled what is shared before this: a listener told of
-    // it may stop or choose another track, and nothing is written over that.
-    // One that moves the video again, by a change of the delay, moves it at
-    // once, and all are told of the last place. A script whose delay depends on
-    // the place may never come to rest: the rounds have an end.
-    private void MoveVideo(float time)
-    {
-      ActiveHandler.Time = time;
-      _movedTo = time;
-      _lastMoveTime = Time.time;
-      // One that has ended plays on from there, unless it is still at its end.
-      if (_videoEnded || _resumeDue)
-      {
-        _videoEnded = time >= Duration;
-        _resumeDue = !_videoEnded;
-      }
-
-      _moveUntold = true;
-      if (_tellingMove) return;
-      _tellingMove = true;
-      int stops = _stopsTold;
-      int len = _listeners.Length;
-      for (int round = 0; round < MOVE_ROUNDS && _moveUntold && stops == _stopsTold; round++)
-      {
-        _moveUntold = false;
-        for (int i = 0; i < len && stops == _stopsTold; i++)
-        {
-          var listener = _listeners[i];
-          if (Utilities.IsValid(listener)) listener.AfterTimeChanged(_movedTo);
-        }
-      }
-      _tellingMove = false;
-      if (_resumeDue) ApplySyncedState();
     }
 
     public object[] Track
@@ -895,6 +889,7 @@ namespace Yamadev.YamaStream
 
     private void LoadTrackLocal(object[] track, bool isReload)
     {
+      if (!isReload) ForgetPlaceChosen();
       _reloading = isReload;
       _replacing = true;
       if (!Stopped) ActiveHandler.Stop();
@@ -911,9 +906,8 @@ namespace Yamadev.YamaStream
 
       bool trackUpdated = !isReload || string.IsNullOrEmpty(TrackUtils.GetUrl(Track).Get());
       if (trackUpdated) _track = track;
-      MarkLoadStarted();
       _loadUntold = true;
-      ActiveHandler.LoadTrack(track);
+      LoadOnPlayer(track);
       PrintLog($"Load url: {TrackUtils.GetUrl(track)}.");
 
       if (trackUpdated) NotifyTrackUpdated();

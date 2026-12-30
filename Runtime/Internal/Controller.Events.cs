@@ -23,7 +23,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoPlayed()
     {
-      _resumeDue = false;
+      PlayOn();
       _playbackNotice++;
       int notice = _playbackNotice;
       int len = _listeners.Length;
@@ -75,8 +75,7 @@ namespace Yamadev.YamaStream
       _startRequested = false;
       _errorRetryCount = 0;
       _retryAt = 0f;
-      _videoEnded = false;
-      _resumeDue = false;
+      ForgetVideoPlace();
       if (!_reloading) EndTrack();
 
       int len = _listeners.Length;
@@ -112,16 +111,14 @@ namespace Yamadev.YamaStream
     }
 
     // A load really begins, which may be later than the selection when another
-    // URL was still resolving. Retry and ReSync intervals run from here. It
+    // began less than 5.1 s before. Retry and ReSync intervals run from here. It
     // takes the speed and resolution as they are, so the reload that waited
     // for the load before it to be ready is no longer needed.
     public override void BeforeVideoLoad()
     {
       _lastLoadTime = Time.time;
       _reloadAfterLoad = false;
-      _videoEnded = false;
-      _resumeDue = false;
-      _beforeBeginning = false;
+      ForgetVideoPlace();
     }
 
     public override void AfterVideoReady()
@@ -130,12 +127,26 @@ namespace Yamadev.YamaStream
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
       _lastCheckedVideoTime = -1f;
+      // The video of the track chosen before may have got ready first and
+      // played until now (BaseVideoPlayerHandler): what it left is over.
+      _startRequested = false;
+      ForgetVideoPlace();
+      if (ActiveHandler.TookPlace) ForgetPlaceChosen();
+      if (ActiveHandler.TookPlace && OwnsPlayback)
+      {
+        if (SharesPlayback && !IsStarting) StartAgain();
+        // The section was chosen on the video that gave way.
+        if (RepeatUtils.IsOn(_repeat)) SyncedRepeat = 0;
+      }
       ApplySyncedState();
       CheckRepeat();
 
       // A late joiner or reload follows the established clock exactly.
       // Never publish zero over a running track on takeover (#234).
-      EnsureVideoTime(true);
+      // The owner's video gives way at about the same time as one here, and a
+      // new shared time is then on its way.
+      if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceVideo(Time.time + PLACE_WAIT);
+      else PlaceVideo(0f);
       // It was stopped meanwhile, or a listener told that it plays chose
       // another track.
       if (Stopped || IsLoading) return;
@@ -157,6 +168,31 @@ namespace Yamadev.YamaStream
       }
     }
 
+    // Another video took the place of the one the owner had. The last to come
+    // is taken for the track's own, and begins for everyone from its beginning,
+    // as in VizVid, whoever the owner was as the one before began (#391). The
+    // same URL loaded twice, as by a ReSync while it loaded, is only placed,
+    // also when a live stream has become a recording meanwhile.
+    private void StartAgain()
+    {
+      if (SyncedState == PlayerState.Paused)
+      {
+        _syncedLive = HasNoLength;
+        ShareVideoTime(0f);
+      }
+      else
+      {
+        WaitForStart();
+      }
+      RequestSerialization();
+    }
+
+    private void WaitForStart()
+    {
+      _syncedState = (byte)PlayerState.Starting;
+      ResetSyncedVideoTime();
+    }
+
     public override void AfterVideoStarted() => StartAt(VideoTime);
 
     private void StartAt(float time)
@@ -166,7 +202,7 @@ namespace Yamadev.YamaStream
         // The owner's place went to someone else after Play: the start is
         // theirs to give. On Unity Video Player a pause given before this
         // does not hold, so it is given here as well.
-        if (!_startRequested || !Networking.IsOwner(gameObject))
+        if (!_startRequested || !SharesPlayback)
         {
           _startRequested = false;
           ActiveHandler.Pause();
@@ -179,7 +215,7 @@ namespace Yamadev.YamaStream
         RequestSerialization();
         // Everyone starts at the same place, and only then does the owner's
         // delay move the owner's own video.
-        if (_localDelay != 0f) EnsureVideoTime(true);
+        if (_localDelay != 0f) PlaceVideo(0f);
         // A listener told of that move stopped it or chose another track.
         if (Stopped || IsLoading) return;
       }
@@ -191,7 +227,7 @@ namespace Yamadev.YamaStream
       if (SyncedState == PlayerState.Paused && IsPlaying)
       {
         ApplySyncedState();
-        EnsureVideoTime(true);
+        if (!PlaceBooked) FollowSharedTime();
         return;
       }
 
@@ -208,6 +244,9 @@ namespace Yamadev.YamaStream
     public override void AfterVideoLooped()
     {
       if (IsStarting) return;
+      DropHeldMove();
+      // The owner had moved it already, and it waits here to be placed.
+      if (PlaceBooked) return;
       if (SharesPlayback && !IsLive)
       {
         ShareVideoTime(0f);
@@ -222,25 +261,7 @@ namespace Yamadev.YamaStream
         if (Utilities.IsValid(listener)) listener.AfterVideoLooped();
       }
       PrintLog($"{_handler.Type.GetString()}: Video loop.");
-      if (_localDelay != 0f && SharesPlayback) EnsureVideoTime(true);
-    }
-
-    public override void AfterVideoEnded()
-    {
-      if (IsStarting) return;
-      _noticesUnderWay++;
-      if (OwnsPlayback) FinishTrack();
-      else _videoEnded = true;
-
-      int notice = _playbackNotice;
-      int len = _listeners.Length;
-      for (int i = 0; i < len && notice == _playbackNotice; i++)
-      {
-        var listener = _listeners[i];
-        if (Utilities.IsValid(listener)) listener.AfterVideoEnded();
-      }
-      PrintLog($"{_handler.Type.GetString()}: Video end.");
-      EndNotice();
+      if (_localDelay != 0f && SharesPlayback) PlaceVideo(0f);
     }
 
     // The track is over for everyone once the owner's video has ended.
@@ -261,6 +282,7 @@ namespace Yamadev.YamaStream
     public override void AfterVideoErrorOccurred(VideoError videoError)
     {
       _startRequested = false;
+      ForgetVideoPlace();
       RecordError(videoError);
 
       HandleErrorRetry(videoError);
@@ -275,7 +297,7 @@ namespace Yamadev.YamaStream
     {
       _noticesUnderWay++;
       int notice = _playbackNotice;
-      if (!RetryWaiting && IsStarting && Networking.IsOwner(gameObject))
+      if (!RetryWaiting && IsStarting && SharesPlayback)
       {
         _syncedState = (byte)PlayerState.Idle;
         EndSharedTrack();
@@ -343,8 +365,7 @@ namespace Yamadev.YamaStream
       _retryAt = 0f;
       if (IsPlaying && !IsStarting) return;
 
-      MarkLoadStarted();
-      ActiveHandler.LoadTrack(TrackToLoadAgain);
+      LoadOnPlayer(TrackToLoadAgain);
 
       int stops = _stopsTold;
       int len = _listeners.Length;
@@ -357,7 +378,7 @@ namespace Yamadev.YamaStream
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
     {
-      if (IsStarting && _startRequested && !Networking.IsOwner(gameObject))
+      if (IsStarting && _startRequested && !SharesPlayback)
       {
         _startRequested = false;
         ActiveHandler.Pause();
@@ -372,7 +393,7 @@ namespace Yamadev.YamaStream
     // an operation, such as to stop or replace the track: it is done by now.
     public void _AfterOwnerChanged()
     {
-      if (Networking.IsOwner(gameObject)) TakeOverPlayback();
+      if (SharesPlayback) TakeOverPlayback();
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
@@ -385,7 +406,7 @@ namespace Yamadev.YamaStream
     // first, or a start that all wait for.
     private void TakeOverPlayback()
     {
-      if (_videoEnded && !RecordingEnded && SyncedState == PlayerState.Playing) FinishTrack();
+      if (SyncedState == PlayerState.Playing) SettleEnd(false);
       // What was sent as the ownership moved may not have reached everyone. A
       // video whose start this player had not heard of may play already for
       // them: they wait for it now, however long its load takes here.

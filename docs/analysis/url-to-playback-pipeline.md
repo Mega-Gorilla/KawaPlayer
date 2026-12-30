@@ -11,6 +11,7 @@ YamaPlayer は VRChat SDK3 (UdonSharp) 上で動作する高機能動画プレ�
 |---------|------|
 | `Runtime/Internal/Controller.cs` | メインコントローラ・再生制御 |
 | `Runtime/Internal/Controller.Sync.cs` | ネットワーク同期 |
+| `Runtime/Internal/Controller.Placement.cs` | 動画の位置合わせと、動画の終わり |
 | `Runtime/Internal/Controller.Events.cs` | イベントハンドリング・エラーリトライ |
 | `Runtime/Internal/Controller.Playlist.cs` | プレイリスト・キュー・シャッフル |
 | `Runtime/Internal/Controller.Audio.cs` | 音声制御 |
@@ -197,17 +198,19 @@ LoadTrackLocal(track, isReload)
 #### BaseVideoPlayerHandler (動画再生)
 
 ```csharp
-// BaseVideoPlayerHandler.cs:252-266
-LoadUrl(url)
+// BaseVideoPlayerHandler.cs
+LoadUrl(url)                                 使うハンドラー（フォールバックを含む）は Controller が選ぶ
     │
-    ├── UseFallbackHandler の場合:
-    │   └── _fallbackHandler.LoadUrl(url)   フォールバックに委譲
-    │
-    ├── _baseVideoPlayer.LoadURL(url)       VRChat SDK API呼び出し
     ├── _loadedUrl = url
     ├── _stopped = false
     ├── _loading = true
-    └── _isError = false
+    ├── _isError = false
+    │
+    └── BeginLoad()                         この Controller の前の LoadURL から 5.1 秒たっていなければ (LoadsFrom。
+        │                                   もう一方の動画プレイヤーの読み込みも数える)、たつまで待ってから
+        │                                   呼ぶ（待つあいだに届く前の曲の結果は使わない）
+        └── _baseVideoPlayer.LoadURL(url)   VRChat SDK API呼び出し。この中で断られたとき
+                                            (RateLimited) は、次のフレームで知らせる
 
     [VRChat SDK 内部処理]
     ├── URL解決 (YouTube → ストリームURL変換)
@@ -257,10 +260,10 @@ Controller が `LoadUrl()` を使う場合、`OnImageLoadSuccess` では `AfterV
 ### Phase 5: 動画準備完了 (OnVideoReady → AfterVideoReady)
 
 ```
-BaseVideoPlayerHandler.OnVideoReady()        (BaseVideoPlayerHandler.cs:349-359)
+BaseVideoPlayerHandler.OnVideoReady()        (BaseVideoPlayerHandler.cs)
     │
+    ├── _stopped か、次の読み込みを待っている場合 → _baseVideoPlayer.Stop(), return
     ├── _loading = false
-    ├── _stopped の場合 → _baseVideoPlayer.Stop(), return
     └── _listener.AfterVideoReady()
             │
             ▼
@@ -275,7 +278,9 @@ Controller.AfterVideoReady()                 (Controller.Events.cs)
     │   └── Idle     → Handler.Stop()
     │
     ├── CheckRepeat()                        リピート区間チェック開始
-    ├── EnsureVideoTime(true)                共有の時刻があれば、その位置へ
+    ├── PlaceVideo(0)                        共有の時刻があれば、その位置へ
+    │   (オーナーでない人の動画が入れ替わったとき (TookPlace) は、
+    │    PlaceVideo(今 + 1 秒) で待ってから)
     │
     └── 全リスナーに AfterVideoReady 通知
 ```
@@ -397,7 +402,11 @@ PlayTrack()
                                                │   Idle     → Handler.Stop()
                                                │
                                                ├── 新しい共有の時刻が届いた場合:
-                                               │   └── EnsureVideoTime(true)
+                                               │   └── FollowSharedTime()
+                                               │       PlaceVideo(0)。動かした
+                                               │       直後で、次のシークが失われるかも
+                                               │       しれないあいだ (MovesLostUntil)
+                                               │       なら、その時刻まで待つ
                                                │
                                                └── AfterTrackSynced イベント
 ```
@@ -407,7 +416,7 @@ PlayTrack()
 VRChat の **サーバーの時刻** を使う。だれが、いつ値を送り、いつ合わせるかは [再生の同期](playback-sync.md) にある。
 
 ```csharp
-// Controller.Sync.cs
+// Controller.Sync.cs と Controller.Placement.cs
 ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay
     _syncedVideoTime = Clamp(time, 0, Duration)
     _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()   // 自分は合わせ終えたものとして覚える
@@ -424,7 +433,8 @@ EnsureVideoTime(force):               // ライブ配信 (IsLive) では何も�
     leavesBeginning = 前は place < 0 (_beforeBeginning) で、今は place >= 0
     targetTime = Clamp(place, 0, Duration)
     if force または leavesBeginning または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
-        SeekLocal(targetTime)
+        SeekLocal(targetTime)            // 動画プレイヤーに渡すのは PlaceAt()。Unity Video Player が
+                                         // 最後のコマを流しているときは、保留する (HoldMove)
 ```
 
 **特徴**:
@@ -492,7 +502,15 @@ ErrorRetry()
 OnVideoEnd()
     │
     ▼
-Controller.AfterVideoEnded()                 (Controller.Events.cs:131-155)
+Controller.AfterVideoEnded()                 (Controller.Events.cs)
+    │
+    ├── 位置を合わせるのを待っているとき (PlaceBooked):
+    │   └── 知らせずに (EndNews.Held)、1 秒待ってから合わせる。そこも終わりなら、
+    │       SettleEnd() が続きを決める → return
+    │
+    ├── 別の URL の答えが残っているとき (GivesWayUntil):
+    │   └── 知らせずに待つ (EndNews.Held)。最後の読み込みから 60 秒の時刻に
+    │       確かめ直す。全員を開始待ちに戻す (OnEarlierVideoOver) → return
     │
     ├── オーナー or ローカル:
     │   ├── _forwardInterval >= 0:
@@ -689,6 +707,7 @@ public enum PlayerState
     Idle,      // 停止中 (何も再生していない)
     Playing,   // 再生中
     Paused,    // 一時停止中
+    Starting,  // 開始待ち (オーナーが再生を始めるまで、準備して待つ)
 }
 ```
 
@@ -731,7 +750,7 @@ Idle ──────────────→ [Loading] ──────�
 
 YamaPlayer には **2つの独立したリスナー配列** が存在する。これらは別々のクラスに属し、別々の用途を持つ。
 
-### 1. Controller._listeners[] — After系イベント (Controller.cs:35)
+### 1. Controller._listeners[] — After系イベント (Controller.cs)
 
 `YamaPlayerListener[]` 型。Controller が管理し、再生状態変化を通知する。
 

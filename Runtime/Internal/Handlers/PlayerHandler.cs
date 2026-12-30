@@ -47,6 +47,27 @@ namespace Yamadev.YamaStream
 
     // Whether the video loaded has started before. AVPro tells of it once.
     public virtual bool HasStarted { get; }
+    // The video just ready took the place of one that got ready before it,
+    // both for the last load: the track chosen before had yet to be ready then.
+    public virtual bool TookPlace => false;
+    // The video here may be the one of the track chosen before: a load has yet
+    // to be answered, and its video would take the place of this one. Such an
+    // answer is waited for until this time; 0 when none is to come.
+    public virtual float GivesWayUntil => 0f;
+
+    // The video is at its end, and plays no further until it is moved from there.
+    public virtual bool AtEnd => false;
+    // It was moved back from its end, and has not played since.
+    public virtual bool MovedFromEnd => false;
+    // Until then a move may be lost, and one by the shared time waits.
+    public virtual float MovesLostUntil => 0f;
+    // When a video that has just begun to play has to be placed once more, or
+    // 0 for never.
+    public virtual float PlaceAgainAt => 0f;
+    // How long before its end a playing video is left to end by itself.
+    public virtual float LastPictures => 0f;
+    // The end just told was not taken: the video goes on as if it had none.
+    public virtual void DropEnd() { }
 
     public virtual bool IsStopped { get; }
 
@@ -71,6 +92,11 @@ namespace Yamadev.YamaStream
     public virtual float Duration { get; }
 
     public virtual bool IsLive { get; }
+
+    // The earliest time VRChat takes the next load of a video. It counts the
+    // loads of all video players together, so the controller brings the time of
+    // the one used before along to the one it loads on.
+    public float LoadsFrom { get; set; }
 
     public virtual void PlayUrl(VRCUrl url) { }
 

@@ -389,7 +389,7 @@ namespace Yamadev.YamaStream.UI
       UpdateReloadButton();
     }
 
-    private bool WaitsForStart => _controller.IsStarting && !_controller.IsLoading && !_controller.Stopped;
+    private bool WaitsForStart => _controller.IsStarting && !_controller.IsLoading && !_controller.Stopped && !_controller.CanControl;
 
     // Read when the video's state changes: every track event that redraws
     // the view goes through UpdateUI, and an error and a retry, which do not,
@@ -398,9 +398,8 @@ namespace Yamadev.YamaStream.UI
     private void ReadPlaybackState()
     {
       _playbackStopped = _controller.Stopped;
-      _playbackLoading = _controller.IsLoading;
       _waitingForStart = WaitsForStart;
-      _playbackLoading = _playbackLoading || _waitingForStart;
+      _playbackLoading = _controller.IsLoading || _waitingForStart;
       _playbackImage = _controller.Handler.Type == VideoPlayerType.ImageViewer;
       _playbackLive = _controller.IsLive;
       _playbackDuration = _playbackLive ? 0f : _controller.Duration;
@@ -422,12 +421,15 @@ namespace Yamadev.YamaStream.UI
     // pressing would do anything (#258 P5b): play and stop do nothing while
     // stopped (stop still clears an error, stops the others for one whose own
     // screen has nothing, and calls off the next track between two), back needs
-    // a place in a playlist,
-    // and next a place or a track in the queue. While stopped, the URL field
-    // is the main action and shows its filled ground (its child Emphasis).
+    // a place in a playlist, and next a place or a track in the queue. While
+    // stopped, the URL field is the main action and shows its filled ground
+    // (its child Emphasis).
     private void UpdateControlsView()
     {
       bool stopped = _controller.Stopped;
+      bool pause = _controller.OffersPause;
+      if (Utilities.IsValid(_playButton)) _playButton.gameObject.SetActive(!pause);
+      if (Utilities.IsValid(_pauseButton)) _pauseButton.gameObject.SetActive(pause);
       SetPressable(_playButton, _controller.CanControl);
       SetPressable(_stopButton, _controller.CanStop);
       SetPressable(_backwardButton, _controller.HasPlaylistPlace);
@@ -1058,7 +1060,7 @@ namespace Yamadev.YamaStream.UI
     public void SetSpeed()
     {
       if (!Utilities.IsValid(_speedSlider)) return;
-      if (_controller.IsStarting || (_controller.SyncedState != PlayerState.Idle && (_controller.Stopped || _controller.IsLoading)))
+      if (_controller.SyncedState != PlayerState.Idle && !_controller.CanControl)
       {
         UpdateUI();
         return;
@@ -1277,8 +1279,6 @@ namespace Yamadev.YamaStream.UI
     {
       UpdateControlsView();
       var repeat = RepeatUtils.NewRepeatStatus(_controller.Repeat);
-      if (Utilities.IsValid(_playButton)) _playButton.gameObject.SetActive(!_controller.IsPlaying);
-      if (Utilities.IsValid(_pauseButton)) _pauseButton.gameObject.SetActive(_controller.IsPlaying);
       if (Utilities.IsValid(_loopOnButton)) _loopOnButton.gameObject.SetActive(!_controller.Loop);
       if (Utilities.IsValid(_loopOffButton)) _loopOffButton.gameObject.SetActive(_controller.Loop);
       if (Utilities.IsValid(_speedSlider)) _speedSlider.SetValueWithoutNotify((float)Math.Round(_controller.Speed * 20));
@@ -1737,7 +1737,8 @@ namespace Yamadev.YamaStream.UI
     {
       // Nothing else may tell of it: a video that has yet to play here tells of
       // no play or pause, as the wait for the start ends or comes back.
-      if (WaitsForStart != _waitingForStart) RequestUpdateUI();
+      // Nor does a live stream that gives way to a recording in a pause.
+      if (WaitsForStart != _waitingForStart || _controller.IsLive != _playbackLive) RequestUpdateUI();
       UpdateTrackView();
       UpdateControlsView();
     }

@@ -151,9 +151,9 @@ namespace Yamadev.YamaStream
       if (!_controller.IsLocal) base.TakeOwnership();
     }
 
-    // Pushes the current tracks into the child Playlist. Called on the
-    // filling client directly and on every other client from
-    // OnDeserialization.
+    // Pushes the current tracks into the child Playlist and lets the UI
+    // know the playlist set changed. Called on the filling client directly
+    // and on every other client from OnDeserialization.
     private void ApplyLocal()
     {
       ApplyTracks();
