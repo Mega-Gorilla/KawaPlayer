@@ -68,6 +68,9 @@ namespace Yamadev.YamaStream
     // as nothing else tells which load a video player answers.
     private bool HasSharedVideo => Mathf.Abs(Duration - _syncedLength) < 0.5f;
 
+    // The video here stands at its end, while the track goes on.
+    public bool IsEndHeld => SyncedState == PlayerState.Playing && _endNews == EndNews.Held;
+
     // That one is over for everyone, and another load is not answered yet.
     private bool AwaitsChosen => ActiveHandler.HasStarted && ActiveHandler.GivesWayUntil > 0f && HasSharedVideo;
 

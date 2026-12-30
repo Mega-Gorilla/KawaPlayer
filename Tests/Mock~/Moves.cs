@@ -33,6 +33,7 @@ public partial class Case
     ["waits"] = x => x.Waits(),
     ["leaves"] = x => x.Leaves(),
     ["first-end"] = x => x.FirstEnd(),
+    ["news"] = x => x.News(),
     ["short"] = x => x.Short(),
     ["others"] = x => x.Others(),
     ["long-only"] = x => x.LongOnly(),

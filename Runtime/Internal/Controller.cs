@@ -154,7 +154,7 @@ namespace Yamadev.YamaStream
     public bool CanControl => (!IsStarting || AwaitsChosen) && !IsLoading && !Stopped;
     // Whether a screen offers to pause. A video whose end is held stands still
     // while the track goes on, and tells of no pause and no play.
-    public bool OffersPause => IsPlaying || (SyncedState == PlayerState.Playing && _endNews == EndNews.Held) || (IsStarting && CanControl);
+    public bool OffersPause => IsPlaying || IsEndHeld || (IsStarting && CanControl);
     // Nothing plays, for anyone. What this player's own screen shows does not
     // say: a video that failed here may be playing for everyone else. A local
     // player shares nothing, and asks itself.

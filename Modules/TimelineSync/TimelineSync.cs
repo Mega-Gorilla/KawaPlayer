@@ -241,7 +241,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
           {
             if (IsOffLiveTime) CurrentTimeline.time = SharedPlace;
           }
-          else if (_hasPlayed && _videoLost && _controller.HasSharedVideoTime)
+          else if (_hasPlayed && (_videoLost || _controller.IsEndHeld) && _controller.HasSharedVideoTime)
           {
             PlayTimeline(SharedPlace);
           }

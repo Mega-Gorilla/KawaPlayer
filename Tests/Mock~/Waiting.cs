@@ -84,6 +84,25 @@ public partial class Case
     Add(g + "over before its end", r.w.now - at < 3.5, $"seed {seed} {r.w.now - at:0.0}");
   }
 
+  // The chosen one opens for the others as the earlier one is over, or is over for one who is ahead of the others, and
+  // that one takes over before the news of the end gets there.
+  void News()
+  {
+    Begin(people: 3, play: false);
+    bool ahead = rnd.Next(3) == 0;
+    double len = ahead ? 8 : new[] { 5.0, 8.8, 12, 90 }[rnd.Next(4)], w = ahead ? 9 : 9.6 + rnd.NextDouble() * .35;
+    if (ahead) Op(b, "delay 2", () => b.k.LocalDelay = 2f);
+    Two(ahead ? 12 : 8, len, (7, 40), (7, w), (7, w));
+    bool there = ahead ? Until(() => b.vp[vi].url == "https://v/p1" && b.vp[vi].ends > 0, 20) && a.k.IsPlaying
+      : Until(() => b.vp[vi].url == "https://v/p1" && b.k.ActiveHandler.IsReady && !b.k.IsLoading, 20) && a.vp[vi].ends > 0;
+    if (!there || b.k.SyncedState != PS.Playing) { Not(); return; }
+    Op(b, "add", () => b.q.AddTrack(T("add")));
+    double from = r.w.now;
+    bool midway = false;
+    Until(() => { midway |= r.w.now - from > .2 && P(b) > r.w.now - from + (ahead ? 3.5 : 1.5); return Cur() != "p1"; }, 6);
+    Add(h + (ahead ? "ahead: " : "") + "begins midway, or is over at once", midway || Cur() != "p1" && r.w.now - from < len - (ahead ? 2.5 : 1), $"seed {seed} {len} {r.w.now - from:0.0} {P(b):0.0}");
+  }
+
   // b stands short of the end of the earlier one, two seconds behind, and takes over in one way or another.
   void Short()
   {
