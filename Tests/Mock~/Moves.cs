@@ -72,6 +72,7 @@ public partial class Case
     ["section-own"] = x => x.SectionOwn(),
     ["section-while"] = x => x.SectionWhile(),
     ["section-together"] = x => x.SectionTogether(),
+    ["section-pause-off"] = x => x.SectionPauseOff(),
     ["section-loop"] = x => x.SectionLoop(),
     ["section-loop-pause"] = x => x.SectionLoopPause(),
     ["section-loop-told"] = x => x.SectionLoopTold(),

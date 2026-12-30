@@ -1247,7 +1247,7 @@ public partial class Case
     if (Math.Abs(slow - .9f) < .1f) slow += .2f;
     bool fast = rnd.Next(3) == 0;
     SlowOne(slow, fast);
-    int len = rnd.Next(1, 4);
+    int len = rnd.Next(4) == 0 ? 6 : rnd.Next(1, 4);
     Op(a, "section", () => a.k.Repeat = Section(5f, 5f + len));
     double worst = 0;
     double to = r.w.now + 10 + rnd.NextDouble() * 20;
@@ -1264,18 +1264,19 @@ public partial class Case
     double off = r.w.now;
     Until(() => b.vp[vi].todo.Count == 0, 9);
     double back = r.w.now - off;
-    (double behind, double stood, double longest) = SlowFor(8 - back);
+    (double behind, double stood, double longest, int sought) = SlowFor(8 - back);
     // The same seek without a section, in a world of its own.
     Begin(avpro: av);
     SlowOne(slow, fast);
     Go(5);
     Op(a, "seek", () => a.k.SetTime(5f));
-    (double plain, double plainStood, double plainLongest) = SlowFor(8);
-    string s = $"seed {seed} slow {slow:0.00} speed {a.k.Speed} len {len} other {worst:0.00} back {back:0.00} behind {behind:0.00} {plain:0.00} stood {stood:0.00} {plainStood:0.00} longest {longest:0.00} {plainLongest:0.00}";
+    (double plain, double plainStood, double plainLongest, int plainSought) = SlowFor(8);
+    string s = $"seed {seed} slow {slow:0.00} speed {a.k.Speed} len {len} other {worst:0.00} back {back:0.00} behind {behind:0.00} {plain:0.00} stood {stood:0.00} {plainStood:0.00} longest {longest:0.00} {plainLongest:0.00} sought {sought} {plainSought}";
     Add(h + "the other one is moved", worst > .3 * a.k.Speed, s);
     Add(h + "stands long after it is off", back > slow * 2 + .3, s);
     Add(h + "further behind than after a seek", behind > Math.Max(plain + .1 * a.k.Speed, .9 * a.k.Speed), s);
     // Within the 12 s, one more correction may fall in the one than in the other.
+    Add(h + "sought more often than after a seek", sought > plainSought + 1, s);
     Add(h + "stands longer than after a seek", stood > plainStood + slow + .4, s);
     Add(h + "stands longer at a time than after a seek", longest > Math.Max(plainLongest, slow) + .3, s);
   }
@@ -1288,10 +1289,11 @@ public partial class Case
     foreach (var v in b.vp) v.ownSeekF = (int)(slow / .02f);
   }
 
-  // After that wait, within 12 s: how far the other one is behind at most as it plays, how long its picture stands, and at a time.
-  (double, double, double) SlowFor(double wait)
+  // After that wait, within 12 s: how far the other one is behind at most as it plays, how long its picture stands, and at a time, and how often it is sought.
+  (double, double, double, int) SlowFor(double wait)
   {
     Go(wait);
+    int asked = b.vp[vi].asked.Count;
     double behind = 0, stood = 0, longest = 0, now = 0;
     for (int i = 0; i < 120; i++)
     {
@@ -1307,7 +1309,7 @@ public partial class Case
       behind = Math.Max(behind, Math.Abs(P(b) - b.k.SharedVideoTime));
     }
 
-    return (behind, stood, longest);
+    return (behind, stood, longest, b.vp[vi].asked.Count - asked);
   }
 
   // In local mode, paused just after the video has gone past the section's end.
@@ -1453,6 +1455,26 @@ public partial class Case
     int k = a.vp[vi].asked.Count;
     Go(12);
     Add(h + "sought twice", a.vp[vi].asked.Count - k > 4, $"seed {seed} notice {BaseVRCVideoPlayer.NoticeF} {a.vp[vi].asked.Count - k}");
+  }
+
+  // Paused by one among the video's last moments and turned off by the other, as the end of the round before is told late: it stays paused there.
+  void SectionPauseOff()
+  {
+    Begin();
+    BaseVRCVideoPlayer.NoticeF = rnd.Next(9);
+    if (rnd.Next(2) == 0) Op(a, "loop", () => a.k.Loop = true);
+    Op(a, "section", () => a.k.Repeat = Section(43f, 50f));
+    Go(1);
+    Op(a, "seek", () => a.k.SetTime(47f));
+    double at = 49.8 + rnd.NextDouble() * .19;
+    if (!Until(() => P(b) >= at && P(b) > 48, 5)) { Not(); return; }
+    Op(b, "pause", () => b.k.Pause());
+    if (!Until(() => a.k.SyncedState == PlayerState.Paused, 1)) { Not(); return; }
+    Go(.02 * rnd.Next(6));
+    Op(a, "off", () => a.k.Repeat = 0);
+    double place = a.k.SharedVideoTime;
+    Go(3);
+    Add(h + "not paused where it was", !a.k.Paused || !b.k.Paused || Math.Abs(P(a) - place) > .05 || Math.Abs(P(b) - place) > .05, $"seed {seed} notice {BaseVRCVideoPlayer.NoticeF} {place:0.00} {a.k.SyncedState} {P(a):0.00} {P(b):0.00}");
   }
 
   // In local mode, a section to the video's end whose end is told late: the video does not stand at its start for long.

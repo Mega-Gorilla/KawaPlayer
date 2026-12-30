@@ -369,7 +369,7 @@ namespace Yamadev.YamaStream
       // The owner had moved it already, and it waits here to be placed. Not
       // placed right now: Unity Video Player, moved and played from within
       // this notice, often tells of its end again.
-      if (NoticeIsLate) PlaceVideo(Mathf.Min(Time.time + LATE_NOTICE_WAIT, _endDue - END_ROUNDING));
+      if (NoticeIsLate) PlaceVideo(Mathf.Min(Time.time + LATE_NOTICE_WAIT, LateNoticesUntil));
       else if (PlaceBooked) PlaceVideo(Time.time + PLACE_WAIT);
       SettleEnd(true);
     }
@@ -384,8 +384,10 @@ namespace Yamadev.YamaStream
       if (RepeatUtils.IsOn(_repeat) || RepeatUtils.IsOn(_toldRepeat)) _noEndUntil = Time.time + PLACE_WAIT;
     }
 
-    private bool NoticeIsLate => HasSharedVideoTime && !HasSharedLiveTime
-      && Time.time < Mathf.Min(_noEndUntil, _endDue - END_ROUNDING);
+    private bool NoticeIsLate => HasSharedVideoTime && !HasSharedLiveTime && Time.time < LateNoticesUntil;
+
+    // In a pause, no video plays on to its end.
+    private float LateNoticesUntil => SyncedState == PlayerState.Paused ? _noEndUntil : Mathf.Min(_noEndUntil, _endDue - END_ROUNDING);
 
     private void WaitToSettle(float wait)
     {
