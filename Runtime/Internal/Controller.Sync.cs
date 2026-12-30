@@ -89,8 +89,7 @@ namespace Yamadev.YamaStream
           // else's, was paused then, and AVPro tells of no second start. It
           // starts for everyone from the beginning, as at the first start:
           // the place it was paused at has this player's own delay in it.
-          SeekLocal(0f);
-          if (_startRequested) StartAt(0f);
+          StartFromBeginning();
           break;
         case PlayerState.Playing:
           // One that ended here stays there until it is moved from its end.

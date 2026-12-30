@@ -66,7 +66,11 @@ namespace Yamadev.YamaStream
     // The video here is the one that the shared time was taken from, and not
     // another that a load under way at the same time opened: told by its length,
     // as nothing else tells which load a video player answers.
-    private bool HasSharedVideo => Mathf.Abs(Duration - _syncedLength) < 0.5f;
+    private bool HasSharedVideo => IsSameLength(Duration, _syncedLength);
+
+    // 0 is no length. Two live streams are as long.
+    private bool IsSameLength(float one, float other)
+      => one > 0f && other > 0f && (one == other || Mathf.Abs(one - other) < 0.5f);
 
     // The video here stands at its end, while the track goes on.
     public bool IsEndHeld => SyncedState == PlayerState.Playing && _endNews == EndNews.Held;
@@ -75,8 +79,19 @@ namespace Yamadev.YamaStream
     // Without one, it was the track chosen, unless the one it took the place of
     // here was as long: nobody can tell then, and it is played. So is one that
     // never played here and took no other's place: it may be as long as well.
-    private bool AwaitsChosen => HasSharedVideo && (ActiveHandler.TookPlace && Mathf.Abs(Duration - ActiveHandler.ReplacedLength) >= 0.5f
-      || ActiveHandler.HasStarted && (ActiveHandler.GivesWayUntil > 0f || !ActiveHandler.TookPlace));
+    // While a load is unanswered, the first to open is the earlier one, but only
+    // if it is just as long: the chosen one may be nearly so.
+    private bool AwaitsChosen
+    {
+      get
+      {
+        if (!HasSharedVideo) return false;
+        if (ActiveHandler.TookPlace && !IsSameLength(Duration, ActiveHandler.ReplacedLength)) return true;
+        if (ActiveHandler.GivesWayUntil > 0f)
+          return ActiveHandler.HasStarted || ActiveHandler.OpenedFirst && Mathf.Abs(Duration - _syncedLength) < 0.05f;
+        return ActiveHandler.HasStarted && !ActiveHandler.TookPlace;
+      }
+    }
 
     // Stopped, failed, or replaced: neither its end nor a move that waited for
     // it tells anything of the video that comes next.

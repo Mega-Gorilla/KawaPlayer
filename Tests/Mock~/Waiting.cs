@@ -324,6 +324,103 @@ public partial class Case
     Add(h + "cut at the minute", !Plays(b, "p1") || !Plays(a, "p1") || Math.Abs(P(a) - P(b)) > 1.2, $"seed {seed} {Cur()} {P(a):0.0} {P(b):0.0}");
   }
 
+  // b's screen tells whose time is shared, though its own loads did not overlap, it loaded anew, or the one before was a
+  // live stream: once b takes over, the chosen one begins for everyone (F33).
+  void Early()
+  {
+    int way = rnd.Next(5);
+    bool live = way == 4;
+    string g = h + new[] { "open before the pick: ", "loading as it takes over: ", "loaded anew after the swap: ", "loaded anew before the swap: ", "after a live stream: " }[way];
+    Begin(play: false);
+    double len = live ? 40 : rnd.Next(2) == 0 ? 6 : 90, wait = way == 1 ? 9 + rnd.NextDouble() * 6 : 6 + rnd.NextDouble() * 4;
+    Two(live ? double.PositiveInfinity : 32, len, (7, 45), (way < 2 ? 3 : 6.5, way == 3 ? 14 : wait));
+    if (way == 1 || way == 3)
+    {
+      if (!Until(() => a.k.IsPlaying && b.vp[vi].url == (way == 1 ? "https://v/p1" : "https://v/p0") && b.k.IsLoading == (way == 1) || way == 1 && a.k.IsPlaying && b.k.IsLoading, 8)) { Not(); return; }
+      Go(rnd.NextDouble() * 2);
+    }
+    if (way == 3) Op(b, "resync", () => b.k.Reload());
+    if (way != 1)
+    {
+      if (!Until(() => b.vp[vi].url == "https://v/p1" && !b.k.IsLoading && b.k.ActiveHandler.IsReady, 20)) { Not(); return; }
+      Go(rnd.NextDouble() * 4);
+    }
+    if (way == 2)
+    {
+      b.c.LoadTime = _ => 1.5;
+      int k = ready[1];
+      Op(b, "resync", () => b.k.Reload());
+      if (!Until(() => ready[1] > k, 8)) { Not(); return; }
+      Go(rnd.NextDouble() * 2);
+    }
+    if (a.vp[vi].url != "https://v/p0" || !a.k.IsPlaying) { Not(); return; }
+    bool was = b.k.IsLoading;
+    if (way == 1 && !was) { Not(); return; }
+    if (rnd.Next(2) == 0) Op(b, "add", () => b.q.AddTrack(T("add"))); else Op(b, "own", () => b.k.TakeOwnership());
+    Add(g + "does not play from its beginning", !Until(() => Plays(b, "p1") && P(b) < 1, 14), $"seed {seed} {Cur()} {P(b):0.0}");
+    double at = r.w.now;
+    Until(() => Cur() != "p1", 8);
+    Add(g + "over before its end", r.w.now - at < Math.Min(len, 8) - 1, $"seed {seed} {len} {r.w.now - at:0.0}");
+    Add(g + "still taken for a live stream", live && Cur() == "p1" && b.k.HasSharedLiveTime, $"seed {seed}");
+  }
+
+  // The earlier one opens for b once it is over for a, and the chosen one never does: nobody sees the earlier one again,
+  // whoever takes over, before the minute or after it (F38).
+  void LateOpen()
+  {
+    Begin(people: 3, play: false);
+    int way = rnd.Next(4);
+    bool after = way != 3 && rnd.Next(2) == 0;
+    Two(8, 200, (7, -1), (17 + rnd.NextDouble() * 4, -1), (17 + rnd.NextDouble() * 4, -1));
+    double began = r.w.now;
+    if (!Until(() => a.vp[vi].ends > 0, 14)) { Not(); return; }
+    Go(.5);
+    if (way == 0 && !Press(a, true)) { Not(); return; }
+    if (!Until(() => b.vp[vi].url == "https://v/p0" && !b.k.IsLoading && b.k.ActiveHandler.IsReady, 12)) { Not(); return; }
+    Go(after ? began + 61 - r.w.now : rnd.NextDouble() * 10);
+    string g = h + new[] { "played on: ", "takes over: ", "left alone: ", "chosen after all: " }[way] + (after ? "after the minute: " : "");
+    if (Cur() != "p1") { Add(g + "over", false, ""); return; }
+    if (way == 0) { if (!Press(b, false)) { Add(g + "takes no play", true, $"seed {seed}"); return; } }
+    if (way == 1 || way == 3) Op(b, "add", () => b.q.AddTrack(T("add")));
+    if (way == 2) Leave(a);
+    if (way == 3)
+    {
+      foreach (var x in r.cl) x.c.LoadTime = u => 2;
+      Op(b, "pick", () => b.k.PlayTrack(b.pl, 1));
+      Add(g + "does not play", !Until(() => Plays(b, "p1"), 14), $"seed {seed}");
+      return;
+    }
+    bool again = false;
+    Until(() => { again |= r.cl.Any(x => !x.c.gone && Plays(x, "p0")); return Cur() != "p1"; }, began + 66 - r.w.now + 10);
+    Add(g + "the earlier one plays once more", again, $"seed {seed}");
+    Add(g + "no end in sight", Cur() == "p1", $"seed {seed}");
+  }
+
+  // The chosen one is shorter than what tells two videos apart: it is played all the same.
+  void Tiny()
+  {
+    Begin(play: false);
+    Two(15, .4, (7, 5 + rnd.NextDouble() * 6), (7, 5 + rnd.NextDouble() * 6));
+    if (!Until(() => starts[0] > 0, 9) || !Until(() => a.vp[vi].url == "https://v/p1", 14)) { Not(); return; }
+    Add(h + "passed over without being played", !Until(() => starts[0] > 1 && a.vp[vi].url == "https://v/p1", 1), $"seed {seed}");
+  }
+
+  // Nobody else goes on in local mode: the show of the earlier one stops with it, and begins with the chosen one.
+  void LocalEnd()
+  {
+    Begin(local: true, play: false);
+    var t = Timeline(a, "p1");
+    Two(6, 60, (7, 20 + rnd.NextDouble() * 5));
+    if (!Until(() => a.vp[vi].ends > 0, 14)) { Not(); return; }
+    Go(.5);
+    double at = t.time;
+    Go(2);
+    Add(h + "the show goes on with no video", Math.Abs(t.time - at) > .1, $"seed {seed} {at:0.0} {t.time:0.0}");
+    if (!Until(() => Plays(a, "p1"), 20)) { Not(); return; }
+    Go(3);
+    Add(h + "the show is apart from the video", Math.Abs(t.time - P(a)) > .5, $"seed {seed} {t.time:0.0} {P(a):0.0}");
+  }
+
   // Two loads that overlap, in any order for each one, and what people do meanwhile: the picked one is neither passed
   // over nor cut, and starts once it is open for the owner.
   void Storm()

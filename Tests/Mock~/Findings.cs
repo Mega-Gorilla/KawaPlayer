@@ -53,12 +53,15 @@ public partial class Case
       x.c.LoadTime = u => u.EndsWith("A") ? la + j : u.EndsWith("B") ? lb + j : never ? -1 : lc + j;
     }
 
-    var opened = new HashSet<int>();
+    HashSet<int> opened = new(), ended = new();
+    double openedAt = -1;
     var seen = r.sample;
     r.sample = (x, ev) =>
     {
       seen(x, ev);
-      if (ev == "Ready" && x.vp[vi].url == "https://v/C") opened.Add(x.c.id);
+      if (x.vp[vi].url != "https://v/C") return;
+      // Loaded anew after its end, it plays once more: that is known. In local mode each ReSync begins it again.
+      if (ev == "Ready" && !opened.Add(x.c.id) && ended.Remove(x.c.id)) openedAt = -1;
     };
     Op(a, "A", () => a.k.PlayTrack(T("A")));
     Go(5.3 + rnd.NextDouble() * 3);
@@ -70,12 +73,13 @@ public partial class Case
 
     var by = r.cl[rnd.Next(r.cl.Count)];
     Op(by, "C", () => by.k.PlayTrack(T("C")));
-    double picked = r.w.now, over = -1, openedAt = -1;
+    double picked = r.w.now, over = -1;
     bool lost = false;
     var again = Enumerable.Range(0, 1 + rnd.Next(2)).Select(_ => picked + 5.3 + rnd.NextDouble() * 14).OrderBy(x => x).ToList();
     while (r.w.now < picked + 110)
     {
       r.w.Step();
+      foreach (var x in r.cl) if (x.vp[vi].url == "https://v/C" && P(x) >= dc - .1) ended.Add(x.c.id);
       if (again.Count > 0 && r.w.now >= again[0])
       {
         again.RemoveAt(0);
@@ -97,7 +101,7 @@ public partial class Case
     else Add("the picked one is over before it opened", lost && !r.w.errors.Contains("RATE LIMIT"), $"seed {seed}");
     // An earlier one that opens last stays on for everyone: that is known.
     if (!never && dc == 9 && (over >= 0 || o.vp[vi].url == "https://v/C"))
-      Add("a short picked one is not over 30 s after it opened", openedAt > 0 && (over < 0 || over - openedAt > 30), $"seed {seed}");
+      Add("a short picked one is not over 30 s after it opened", openedAt > 0 && (over < 0 || over - openedAt > (local ? 45 : 30)), $"seed {seed}");
     Add("states differ", r.cl.Any(x => x.k.SyncedState != a.k.SyncedState), $"seed {seed}");
   }
 

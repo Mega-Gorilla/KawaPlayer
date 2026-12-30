@@ -21,6 +21,10 @@ namespace Yamadev.YamaStream
     // the track may choose another meanwhile, whose load is then told of first.
     private bool _loadUntold;
 
+    // The owner's place came while the video was loading: whose time is shared
+    // is known once it is ready.
+    private bool _tookOverLoading;
+
     public override void AfterVideoPlayed()
     {
       PlayOn();
@@ -137,7 +141,8 @@ namespace Yamadev.YamaStream
         if (SharesPlayback && !IsStarting) StartAgain();
         ForgetSection();
       }
-      TakeSharedTime();
+      TakeSharedTime(_tookOverLoading);
+      _tookOverLoading = false;
       ApplySyncedState();
       CheckRepeat();
 
@@ -201,16 +206,18 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoStarted()
     {
-      float time = VideoTime;
       // Placed before its start by the time of the video before it, which is
       // gone, as that move may still be under way: it begins at the beginning.
-      if (IsStarting && _startRequested && SharesPlayback && !HasNoLength && _movedTo > 0f)
-      {
-        SeekLocal(0f);
-        if (!_startRequested) return;
-        time = 0f;
-      }
-      StartAt(time);
+      if (IsStarting && _startRequested && SharesPlayback && !HasNoLength && _movedTo > 0f) StartFromBeginning();
+      else StartAt(VideoTime);
+    }
+
+    // With a delay, StartAt makes the one move there is: Unity Video Player
+    // may stand still when it is moved twice.
+    private void StartFromBeginning()
+    {
+      if (_localDelay == 0f || HasNoLength) SeekLocal(0f);
+      if (_startRequested) StartAt(0f);
     }
 
     private void StartAt(float time)
@@ -406,7 +413,8 @@ namespace Yamadev.YamaStream
       if (_autoForward && SharesPlayback) WaitForAutoForward();
       // Before the operation that takes the ownership goes on, and before the
       // video here ends.
-      TakeSharedTime();
+      _tookOverLoading = SharesPlayback && IsLoading;
+      TakeSharedTime(true);
       SendCustomEventDelayedFrames(nameof(_AfterOwnerChanged), 1);
     }
 
@@ -424,20 +432,21 @@ namespace Yamadev.YamaStream
     }
 
     // The owner's video may not be the one that the shared time was taken from.
-    // One that took the place of that one before this player became the owner
-    // begins for everyone then: the time tells nothing of it. Otherwise the time
-    // goes on as its own, or as nobody's while it may still give way, and the
-    // others are told: the next owner would take it for the earlier one's.
-    private void TakeSharedTime()
+    // When this player had that one before, and takes the owner's place (taken),
+    // its video begins for everyone: the time tells nothing of it. Otherwise,
+    // also after the owner's own ReSync, the time goes on as its own, or as
+    // nobody's while it may still give way, and the others are told: the next
+    // owner would take it for the earlier one's.
+    private void TakeSharedTime(bool taken)
     {
-      if (!SharesPlayback || _syncedLive || !ActiveHandler.IsReady || Duration <= 0f || HasSharedVideo) return;
-      if (ActiveHandler.TookPlace && Mathf.Abs(_syncedLength - ActiveHandler.ReplacedLength) < 0.5f)
+      if (!SharesPlayback || !ActiveHandler.IsReady || Duration <= 0f || HasSharedVideo) return;
+      if (taken && IsSameLength(_syncedLength, ActiveHandler.ReplacedLength))
       {
         StartAgain();
         ForgetSection();
         if (SyncedState == PlayerState.Paused) PlaceVideo(0f);
       }
-      else if (HasSyncedVideoTime)
+      else if (HasSyncedVideoTime && !_syncedLive)
       {
         float length = ActiveHandler.GivesWayUntil == 0f ? Duration : 0f;
         if (_syncedLength == length) return;
