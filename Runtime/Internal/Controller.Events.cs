@@ -415,9 +415,9 @@ namespace Yamadev.YamaStream
       // Before the operation that takes the ownership goes on, and before the
       // video here ends.
       _tookOverLoading = SharesPlayback && !ActiveHandler.IsReady;
-      // The operation may be a seek, which places it: moved twice at once, a
-      // video may stand still.
-      if (TakeSharedTime(true)) PlaceVideo(Time.time + HELD_INTERVAL);
+      // A seek (SetTime) places it itself: moved twice at once, a video may
+      // stand still.
+      if (TakeSharedTime(true) && Time.frameCount != _lastSetTimeFrame) PlaceVideo(0f);
       SendCustomEventDelayedFrames(nameof(_AfterOwnerChanged), 1);
     }
 

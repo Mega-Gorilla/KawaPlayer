@@ -473,24 +473,38 @@ public partial class Case
   }
 
   // The earlier one is paused as b, whose chosen one still loads, takes over: b's is moved to its beginning once. So is it
-  // to the place b seeks to, which takes over as well.
+  // to the place b seeks to, which takes over as well. When b takes over by playing, it plays from its beginning.
   void PausedOver()
   {
-    bool seeks = rnd.Next(2) == 0;
+    int way = rnd.Next(3);
+    bool seeks = way == 1, plays = way == 2;
+    double len = plays && rnd.Next(2) == 0 ? 5 : 90;
     Begin(play: false);
     float delay = new[] { 0f, 2, -2 }[rnd.Next(3)];
     if (delay != 0) Op(b, $"delay {delay}", () => b.k.LocalDelay = delay);
-    Two(32, 90, (7, 45), (3, 12));
+    Two(32, len, (7, 45), (3, 12));
     if (!Until(() => a.k.IsPlaying, 8)) { Not(); return; }
-    Go(1);
+    Go(plays ? 1 + rnd.NextDouble() * 4 : 1);
     Op(a, "pause", () => a.k.Pause());
     Go(.5);
     if (!b.k.IsLoading) { Not(); return; }
     int was = b.vp[vi].asked.Count;
-    if (seeks)
+    if (seeks || plays)
     {
       if (!Until(() => b.vp[vi].url == "https://v/p1" && !b.k.IsLoading, 16)) { Not(); return; }
       Go(1.5);
+    }
+    if (plays)
+    {
+      Op(b, "play", () => b.k.Play());
+      double from = 99, on = 0;
+      for (double until = r.w.now + 6; r.w.now < until && Cur() == "p1"; r.w.Step())
+        if (b.vp[vi].IsPlaying) { from = Math.Min(from, b.vp[vi].At); on = Math.Max(on, b.vp[vi].At); }
+      Add(h + "played: not from its beginning, or not on", from > Math.Max(0, delay) + .2 || on < 3, $"seed {seed} {delay} {len} {from:0.0} {on:0.0}");
+      return;
+    }
+    if (seeks)
+    {
       float to = rnd.Next(2) * 11;
       was = b.vp[vi].asked.Count;
       Op(b, $"seek {to}", () => b.k.SetTime(to));
