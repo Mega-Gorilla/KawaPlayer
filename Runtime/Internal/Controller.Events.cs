@@ -202,9 +202,9 @@ namespace Yamadev.YamaStream
     public override void AfterVideoStarted()
     {
       float time = VideoTime;
-      // Placed by the time of the video before it, which is gone: it begins at
-      // the beginning.
-      if (IsStarting && _startRequested && SharesPlayback && !HasNoLength && time > 1f)
+      // Placed before its start by the time of the video before it, which is
+      // gone, as that move may still be under way: it begins at the beginning.
+      if (IsStarting && _startRequested && SharesPlayback && !HasNoLength && _movedTo > 0f)
       {
         SeekLocal(0f);
         if (!_startRequested) return;
@@ -444,7 +444,8 @@ namespace Yamadev.YamaStream
         bool earlier = _syncedLength > 0f;
         _syncedLength = length;
         RequestSerialization();
-        if (earlier) ForgetSection();
+        // The same video may be a little longer elsewhere, which tells nothing.
+        if (earlier && (ActiveHandler.TookPlace || ActiveHandler.GivesWayUntil > 0f)) ForgetSection();
       }
     }
 

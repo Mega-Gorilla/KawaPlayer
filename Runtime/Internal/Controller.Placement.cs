@@ -73,9 +73,10 @@ namespace Yamadev.YamaStream
 
     // That one is over for everyone, and another load may not be answered yet.
     // Without one, it was the track chosen, unless the one it took the place of
-    // here was as long: nobody can tell then, and it is played.
-    private bool AwaitsChosen => ActiveHandler.HasStarted && HasSharedVideo
-      && (ActiveHandler.GivesWayUntil > 0f || !ActiveHandler.TookPlace || Mathf.Abs(Duration - ActiveHandler.ReplacedLength) >= 0.5f);
+    // here was as long: nobody can tell then, and it is played. So is one that
+    // never played here and took no other's place: it may be as long as well.
+    private bool AwaitsChosen => HasSharedVideo && (ActiveHandler.TookPlace && Mathf.Abs(Duration - ActiveHandler.ReplacedLength) >= 0.5f
+      || ActiveHandler.HasStarted && (ActiveHandler.GivesWayUntil > 0f || !ActiveHandler.TookPlace));
 
     // Stopped, failed, or replaced: neither its end nor a move that waited for
     // it tells anything of the video that comes next.
@@ -86,6 +87,7 @@ namespace Yamadev.YamaStream
       _placeAt = 0f;
       _placeHeld = false;
       _moveHeld = false;
+      _movedTo = 0f;
       _beforeBeginning = false;
     }
 

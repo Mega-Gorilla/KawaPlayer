@@ -165,7 +165,9 @@ public partial class Case
     if (Cur() != "p1" || b.vp[vi].url != "https://v/p1" || b.k.IsLoading || !b.k.ActiveHandler.IsReady || b.k.ActiveHandler.GivesWayUntil > 0 || a.k.SyncedState == PS.Paused || b.k.SyncedState == PS.Paused || Owns(b)) { Not(); return; }
     double whole = lenB - 1.6 - Math.Abs(delay);
     // The earlier one opened last for a: it is the one that plays then.
-    bool other = a.vp[vi].url != "https://v/p1", all = !other && seen.All(s => s > lenB - .3 - Math.Abs(delay));
+    bool other = a.vp[vi].url != "https://v/p1", all = !other && seen.All(s => s > lenB - .3 - Math.Abs(delay)) && r.cl.All(x => P(x) > lenB - .6);
+    // Over for a, before it played for b.
+    bool done = !other && seen[0] > lenB - .3 && P(a) > lenB - .6 && a.k.IsStarting && b.k.IsStarting && !b.k.ActiveHandler.HasStarted;
     int way = rnd.Next(6);
     string g = h + new[] { "add: ", "own: ", "leave: ", "pause: ", "play: ", "speed: " }[way];
     double before = seen.Max(), at = P(b);
@@ -186,10 +188,57 @@ public partial class Case
     On(lenB + 8 + late, true);
     if (way == 5) whole = whole / 1.25 - .5;
     double from = b.vp[vi].url == "https://v/p1" ? seen[1] : whole;
+    if (done && way != 2 && way != 3 && way != 4) Add(g + "plays again for the one who saw it, not started for b", seen[0] > before + 1.5, $"seed {seed} {before:0.0} {seen[0]:0.0}");
     if (all) Add(g + "plays again though all saw it", seen[1] > 1.5, $"seed {seed} {seen[1]:0.0}");
     else if (!only) Add(g + "passed over or cut", Cur() != "p1" && before + from < whole, $"seed {seed} {before:0.0}+{from:0.0} of {lenB}");
     Add(g + "no end in sight", Cur() == "p1" && !b.k.IsPlaying, $"seed {seed} {b.k.SyncedState}");
-    Add(g + "the section of the earlier one stays", section && Cur() == "p1" && RepeatUtils.IsOn(b.k.Repeat), $"seed {seed}");
+    if (section) Add(g + "the section of the earlier one stays", Cur() == "p1" && RepeatUtils.IsOn(b.k.Repeat), $"seed {seed}");
+  }
+
+  // The chosen one opened for b in a pause, at the earlier one's place, and b takes over as a has just played on: before or
+  // after it starts there, and while it is still being moved.
+  void Resumed()
+  {
+    Begin(play: false);
+    BaseVRCVideoPlayer.StartF = rnd.Next(7);
+    BaseVRCVideoPlayer.SeekF = rnd.Next(12);
+    double len = rnd.Next(2) == 0 ? 5 : 45;
+    Two(30, len, (7, 12 + rnd.NextDouble() * 8), (7, 6.5 + rnd.NextDouble()));
+    if (!Until(() => Plays(a, "p0") && Plays(b, "p0") && !a.k.IsStarting, 10)) { Not(); return; }
+    Go(.2 + rnd.NextDouble() * 4);
+    if (!Press(a, true) || !Until(() => b.vp[vi].url == "https://v/p1" && b.k.ActiveHandler.IsReady, 10)) { Not(); return; }
+    Go(rnd.NextDouble() * 1.5);
+    if (a.vp[vi].url != "https://v/p0" || !Press(a, false)) { Not(); return; }
+    Go(.1 + rnd.NextDouble() * .4);
+    if (a.vp[vi].url != "https://v/p0") { Not(); return; }
+    if (rnd.Next(2) == 0) Op(b, "add", () => b.q.AddTrack(T("add"))); else Op(b, "own", () => b.k.TakeOwnership());
+    double from = r.w.now;
+    Go(1);
+    Add(h + "begins midway", Cur() != "p1" || P(b) > r.w.now - from + .3, $"seed {seed} {Cur()} {P(b):0.0}");
+    Until(() => Cur() != "p1", 7);
+    if (len < 6) Add(h + "over too soon", r.w.now - from < len - .3, $"seed {seed} {r.w.now - from:0.0}");
+  }
+
+  // One load each, of a video that b's player says is longer: whoever becomes the owner, it goes on, and so does its section.
+  void Lengths()
+  {
+    Begin(play: false);
+    double more = .5 + rnd.NextDouble() * 2;
+    a.c.LoadTime = u => 3;
+    b.c.LoadTime = u => 5;
+    r.w.Dur = u => u.EndsWith("p0") ? 30 : 200;
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => Plays(a, "p0"), 10)) { Not(); return; }
+    r.w.Dur = u => u.EndsWith("p0") ? 30 + more : 200;
+    if (!Until(() => Plays(b, "p0"), 10) || Math.Abs(b.k.Duration - a.k.Duration - more) > .1) { Not(); return; }
+    Go(1);
+    Op(a, "section", () => a.k.Repeat = RepeatUtils.GetPackedData(RepeatUtils.NewRepeatStatus(true, 2, 12)));
+    Go(.5 + rnd.NextDouble() * 3);
+    double was = P(b);
+    if (rnd.Next(2) == 0) Op(b, "add", () => b.q.AddTrack(T("add"))); else Op(b, "own", () => b.k.TakeOwnership());
+    Go(.5);
+    Add(h + "the section is gone", !RepeatUtils.IsOn(a.k.Repeat) || !RepeatUtils.IsOn(b.k.Repeat), $"seed {seed} {more:0.0}");
+    Add(h + "does not go on", !b.k.IsPlaying || Math.Abs(P(b) - was - .5) > .3 && P(b) > 2.6, $"seed {seed} {was:0.0} {P(b):0.0}");
   }
 
   // b stands short of the end of the earlier one, two seconds behind, and takes over in one way or another.
