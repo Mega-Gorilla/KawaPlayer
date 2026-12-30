@@ -38,6 +38,7 @@ public partial class Case
     ["others"] = x => x.Others(),
     ["long-only"] = x => x.LongOnly(),
     ["storm"] = x => x.Storm(),
+    ["handover"] = x => x.Handover(),
     ["limit"] = x => x.Limit(),
     ["limit-edge"] = x => x.LimitEdge(),
     ["known"] = x => x.Known(),

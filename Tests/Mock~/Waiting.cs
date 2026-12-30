@@ -104,6 +104,64 @@ public partial class Case
     Add(h + (ahead ? "ahead: " : own > 0 ? "after one ahead: " : "") + "begins midway, or is over at once", midway || Cur() != "p1" && r.w.now - from < len - (ahead ? 2.5 : 1), $"seed {seed} {len} {r.w.now - from:0.0} {P(b):0.0}");
   }
 
+  // Both loads are answered for both, close together, and b takes over around then, in one way or another: the chosen one
+  // plays through, and is not played again once both saw it to its end.
+  void Handover()
+  {
+    Begin(play: false);
+    double lenB = new[] { 5.0, 8, 30 }[rnd.Next(3)], lenA = new[] { 5.0, 8, 18, 60 }[rnd.Next(4)], late = rnd.Next(4) == 0 ? 25 : 0;
+    if (Math.Abs(lenA - lenB) < .6) lenA += 1.5;
+    float delay = new[] { 0f, 0, 0, .5f, -.5f }[rnd.Next(5)];
+    if (delay != 0) Op(b, $"delay {delay}", () => b.k.LocalDelay = delay);
+    bool section = lenA > 15 && rnd.Next(4) == 0;
+    Two(lenA, lenB, (6.4 + rnd.NextDouble() + late, 1.5 + rnd.NextDouble() * 9), (6.4 + rnd.NextDouble(), 1.5 + rnd.NextDouble() * 9));
+    double began = r.w.now;
+    if (section && Until(() => Plays(a, "p0") && !a.k.IsStarting, 3)) Op(a, "section", () => a.k.Repeat = RepeatUtils.GetPackedData(RepeatUtils.NewRepeatStatus(true, 4, 9)));
+    var seen = new double[2];
+    void On(double s, bool stop)
+    {
+      double e = r.w.now + s;
+      while (r.w.now < e && !(stop && Cur() != "p1"))
+      {
+        double t = r.w.now;
+        r.w.Step();
+        foreach (var x in r.cl) if (!x.c.gone && x.vp[vi].url == "https://v/p1" && x.vp[vi].IsPlaying) seen[x.c.id] += r.w.now - t;
+      }
+    }
+    // Around the moment one of the videos opens or ends for b, or at any time.
+    int about = rnd.Next(4);
+    double limit = began + 40;
+    while (r.w.now < limit && !(about == 0 ? b.vp[vi].url == "https://v/p1" && b.k.ActiveHandler.IsReady : about == 1 ? a.vp[vi].url == "https://v/p1" && a.k.ActiveHandler.IsReady : about == 2 ? b.vp[vi].url == "https://v/p1" && b.vp[vi].ends > 0 : r.w.now > began + 3 + rnd.NextDouble() * 20)) On(.02, false);
+    On(rnd.NextDouble() * (rnd.Next(2) == 0 ? .1 : 2), false);
+    // The earlier one opened last here, or has yet to: it is taken for the chosen one, or waited for.
+    if (Cur() != "p1" || b.vp[vi].url != "https://v/p1" || b.k.IsLoading || !b.k.ActiveHandler.IsReady || b.k.ActiveHandler.GivesWayUntil > 0) { Not(); return; }
+    double whole = lenB - 1.6 - Math.Abs(delay);
+    // The earlier one opened last for a: it is the one that plays then.
+    bool other = a.vp[vi].url != "https://v/p1", all = !other && seen.All(s => s > lenB - .3 - Math.Abs(delay));
+    int way = rnd.Next(6);
+    string g = h + new[] { "add: ", "own: ", "leave: ", "pause: ", "play: ", "speed: " }[way];
+    double before = seen.Max();
+    seen[1] = 0;
+    if (way == 0) Op(b, "add", () => b.q.AddTrack(T("add")));
+    if (way == 1) Op(b, "own", () => b.k.TakeOwnership());
+    if (way == 2) Leave(a);
+    if (way == 3) { if (!Press(b, true)) { Not(); return; } On(.3 + rnd.NextDouble() * 2, false); Press(b, false); }
+    if (way == 4) Op(b, "play", () => b.k.Play());
+    // On AVPro it reloads the video, and may miss a short one.
+    if (way == 5 && vi == 0) { Not(); return; }
+    if (way == 5) Op(b, "speed", () => b.k.Speed = 1.25f);
+    if (way == 2) for (int i = 0; i < 25 && !Owns(b); i++) On(.02, false);
+    // It did nothing: b may not operate yet, or it plays.
+    if (!Owns(b)) { Not(); return; }
+    On(lenB + 8 + late, true);
+    if (way == 5) whole = whole / 1.25 - .5;
+    double from = b.vp[vi].url == "https://v/p1" ? seen[1] : whole;
+    if (all) Add(g + "plays again though all saw it", seen[1] > 1.5, $"seed {seed} {seen[1]:0.0}");
+    else Add(g + "passed over or cut", Cur() != "p1" && before + from < whole, $"seed {seed} {before:0.0}+{from:0.0} of {lenB}");
+    Add(g + "no end in sight", Cur() == "p1" && !b.k.IsPlaying, $"seed {seed} {b.k.SyncedState}");
+    Add(g + "the section of the earlier one stays", section && Cur() == "p1" && RepeatUtils.IsOn(b.k.Repeat), $"seed {seed}");
+  }
+
   // b stands short of the end of the earlier one, two seconds behind, and takes over in one way or another.
   void Short()
   {

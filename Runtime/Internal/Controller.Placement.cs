@@ -71,8 +71,11 @@ namespace Yamadev.YamaStream
     // The video here stands at its end, while the track goes on.
     public bool IsEndHeld => SyncedState == PlayerState.Playing && _endNews == EndNews.Held;
 
-    // That one is over for everyone, and another load is not answered yet.
-    private bool AwaitsChosen => ActiveHandler.HasStarted && ActiveHandler.GivesWayUntil > 0f && HasSharedVideo;
+    // That one is over for everyone, and another load may not be answered yet.
+    // Without one, it was the track chosen, unless the one it took the place of
+    // here was as long: nobody can tell then, and it is played.
+    private bool AwaitsChosen => ActiveHandler.HasStarted && HasSharedVideo
+      && (ActiveHandler.GivesWayUntil > 0f || !ActiveHandler.TookPlace || Mathf.Abs(Duration - ActiveHandler.ReplacedLength) >= 0.5f);
 
     // Stopped, failed, or replaced: neither its end nor a move that waited for
     // it tells anything of the video that comes next.

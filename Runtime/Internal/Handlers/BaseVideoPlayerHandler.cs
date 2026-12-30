@@ -60,6 +60,7 @@ namespace Yamadev.YamaStream
     // none has.
     private float _readyLength = -1f;
     private bool _tookPlace;
+    private float _replacedLength;
     // VRChat turns some loads away within the call that asks for them
     // (RateLimited). That error is told a frame later, as every other answer
     // comes, once those who asked have heard that the load began (#361).
@@ -164,6 +165,7 @@ namespace Yamadev.YamaStream
     public override bool HasStarted => _hasStarted;
 
     public override bool TookPlace => _tookPlace;
+    public override float ReplacedLength => _replacedLength;
 
     public override float GivesWayUntil => _otherUnanswered && _unanswered > 0 ? AnswersUntil : 0f;
 
@@ -485,6 +487,7 @@ namespace Yamadev.YamaStream
       // Asked for twice, one just as long as the last is the same video again.
       float length = Duration;
       _tookPlace = answers && !_loading && _urlChanged && !(_askedAgain && length == _readyLength);
+      _replacedLength = _readyLength;
       _readyLength = length;
       _loading = false;
       _hasStarted = false;
