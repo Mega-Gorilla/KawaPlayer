@@ -94,16 +94,14 @@ namespace Yamadev.YamaStream
     // Without one, it was the track chosen, unless the one it took the place of
     // here was as long: nobody can tell then, and it is played. So is one that
     // never played here and took no other's place: it may be as long as well.
-    // While a load is unanswered, the first to open is the earlier one, but only
-    // if it is just as long: the chosen one may be nearly so.
+    // While a load is unanswered, the first to open is taken for the earlier one.
     private bool AwaitsChosen
     {
       get
       {
         if (!HasSharedVideo) return false;
         if (ActiveHandler.TookPlace && !IsSameLength(Duration, _lengthBefore)) return true;
-        if (ActiveHandler.GivesWayUntil > 0f)
-          return ActiveHandler.HasStarted || ActiveHandler.OpenedFirst;
+        if (ActiveHandler.GivesWayUntil > 0f) return ActiveHandler.HasStarted || ActiveHandler.OpenedFirst;
         return ActiveHandler.HasStarted && !ActiveHandler.TookPlace;
       }
     }
