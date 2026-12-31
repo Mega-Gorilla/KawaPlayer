@@ -143,11 +143,11 @@ namespace Yamadev.YamaStream.Editor
       return module.gameObject.activeSelf && GetModuleRoot(module).activeSelf;
     }
 
-    // Tagged EditorOnly, a module that is off is not built into the world. In
-    // Play, one with a VRCPlayerObject (DefaultUrl's storage) stays, switched
-    // off: ClientSim has copied that object for the player before this runs,
-    // and deletes what is EditorOnly after it, the copy included, which it
-    // then still reads. Its start stops there, and its menu cannot be closed
+    // A module that is off is tagged EditorOnly, but in Play not one with a
+    // VRCPlayerObject (DefaultUrl's storage), which stays, switched off:
+    // ClientSim has copied that object for the player before this runs, and
+    // deletes what is EditorOnly after it, the copy included, which it then
+    // still reads. Its start stops there, and its menu cannot be closed
     // (issue #416).
     private static void LeaveOut(GameObject target)
     {
