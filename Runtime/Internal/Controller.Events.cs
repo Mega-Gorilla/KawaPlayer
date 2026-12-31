@@ -437,7 +437,7 @@ namespace Yamadev.YamaStream
       _tookOverLoading = SharesPlayback && !ActiveHandler.IsReady;
       // A seek (SetTime) places it itself: moved twice at once, a video may
       // stand still.
-      if (TakeSharedTime(true) && Time.frameCount != _lastSetTimeFrame) PlaceVideo(0f);
+      if (TakeSharedTime(true) && Time.frameCount != _lastSetTimeFrame) PlaceVideo(ActiveHandler.MovesLostUntil);
       SendCustomEventDelayedFrames(nameof(_AfterOwnerChanged), 1);
     }
 
@@ -459,28 +459,28 @@ namespace Yamadev.YamaStream
     // its video begins for everyone: the time tells nothing of it. Otherwise,
     // also after the owner's own ReSync, the time goes on for it as it is, and
     // the others are told: the next owner would still take it for the earlier
-    // one's. Whether a pause has to be placed at the beginning.
+    // one's. Below 0, the length is that of the owner's video, and the time was
+    // another's. Whether a pause has to be placed at the beginning.
     private bool TakeSharedTime(bool taken)
     {
-      if (!SharesPlayback || _syncedLength == 0f || !ActiveHandler.IsReady || Duration <= 0f || HasSharedVideo) return false;
+      if (!SharesPlayback || !ActiveHandler.IsReady || Duration <= 0f || HasSharedVideo) return false;
       if (taken && IsSameLength(_syncedLength, _lengthBefore))
       {
         StartAgain();
         ForgetSection();
         return SyncedState == PlayerState.Paused;
       }
-      if (HasSyncedVideoTime && !_syncedLive)
+      float length = MayBeEarlier ? -Duration : 0f;
+      if (!HasSyncedVideoTime || _syncedLive || length == _syncedLength) return false;
+      // The same video may be a little longer elsewhere, which tells nothing.
+      // The rounds made so far go into the time that goes on.
+      if (MayBeEarlier && _syncedLength > 0f && RepeatUtils.IsOn(_repeat))
       {
-        _syncedLength = 0f;
-        RequestSerialization();
-        // The same video may be a little longer elsewhere, which tells nothing.
-        // The rounds made so far go into the time that goes on.
-        if (MayBeEarlier && RepeatUtils.IsOn(_repeat))
-        {
-          ShareVideoPlace();
-          ForgetSection();
-        }
+        ShareVideoPlace();
+        ForgetSection();
       }
+      _syncedLength = length;
+      RequestSerialization();
       return false;
     }
 

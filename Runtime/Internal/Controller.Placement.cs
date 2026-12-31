@@ -103,6 +103,10 @@ namespace Yamadev.YamaStream
     // The video here stands at its end, while the track goes on.
     public bool IsEndHeld => SyncedState == PlayerState.Playing && _endNews == EndNews.Held;
 
+    // So it does for the owner, who took over the time of another video. Nobody
+    // may be left who has that one, so what goes along with it stands as well.
+    public bool IsEndHeldByOwner => IsEndHeld && IsSameLength(Duration, -_syncedLength);
+
     // That one is over for everyone, and another load may not be answered yet.
     // Without one, it was the track chosen, unless the one it took the place of
     // here was as long: nobody can tell then, and it is played. So is one that
@@ -429,10 +433,10 @@ namespace Yamadev.YamaStream
       else SettleEnd(false);
     }
 
-    // Looks once more when no other video can come any more.
-    private bool WaitForChosen()
+    // Looks once more when no other video can come any more, or once the video
+    // here can be moved again.
+    private bool LookAgain(float until)
     {
-      float until = ActiveHandler.GivesWayUntil;
       if (_settleAt == until) return false;
       _settleAt = until;
       SendCustomEventDelayedSeconds(nameof(_SettleWaitingEnd), until - Time.time);
@@ -466,7 +470,7 @@ namespace Yamadev.YamaStream
       if (Time.time < ActiveHandler.GivesWayUntil)
       {
         if (first) _endNews = EndNews.Held;
-        bool news = WaitForChosen() || first;
+        bool news = LookAgain(ActiveHandler.GivesWayUntil) || first;
         // Over for everyone: all wait for the start of the track chosen, which
         // no time is shared for. Another may have the chosen one already.
         if (SharesPlayback && SyncedState == PlayerState.Playing && !_syncedLive && HasSharedVideo)
