@@ -74,8 +74,8 @@ namespace Yamadev.YamaStream.Editor
       var behaviour = gameObject.AddComponent<T>();
       // From SDK 3.10.5, the setup hides the new UdonBehaviour in the inspector
       // from a delayed call. A build's copy of the scene is gone by then, and
-      // the call throws once the build has ended (issue #417). What waited
-      // before the setup is put back, so only the call it added is dropped.
+      // the call throws once the build has ended (issue #417). It is all the
+      // setup leaves for later, so what waited before it is put back.
       var waiting = EditorApplication.delayCall;
       _runBehaviourSetup.Invoke(null, new object[] { behaviour });
       if (!EditorApplication.isPlayingOrWillChangePlaymode) EditorApplication.delayCall = waiting;
