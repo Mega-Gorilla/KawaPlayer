@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Yamadev.YamaStream.UI;
 using UnityEngine.UI;
+using VRC.SDK3.Components;
 
 namespace Yamadev.YamaStream.Editor
 {
@@ -142,6 +143,18 @@ namespace Yamadev.YamaStream.Editor
       return module.gameObject.activeSelf && GetModuleRoot(module).activeSelf;
     }
 
+    // Tagged EditorOnly, a module that is off is not built into the world. In
+    // Play, one with a VRCPlayerObject (DefaultUrl's storage) stays, switched
+    // off: ClientSim has copied that object for the player before this runs,
+    // and deletes what is EditorOnly after it, the copy included, which it
+    // then still reads. Its start stops there, and its menu cannot be closed
+    // (issue #416).
+    private static void LeaveOut(GameObject target)
+    {
+      if (EditorApplication.isPlayingOrWillChangePlaymode && target.GetComponentInChildren<VRCPlayerObject>(true) != null) return;
+      target.tag = "EditorOnly";
+    }
+
     // The root is checked first, so a module switched off at both is still
     // left out with all its parts, not just its own object.
     private static void ProcessModule(YamaPlayerModule module)
@@ -150,12 +163,12 @@ namespace Yamadev.YamaStream.Editor
       var root = GetModuleRoot(module);
       if (!root.activeSelf)
       {
-        root.tag = "EditorOnly";
+        LeaveOut(root);
         return;
       }
       if (!module.gameObject.activeSelf)
       {
-        module.gameObject.tag = "EditorOnly";
+        LeaveOut(module.gameObject);
         return;
       }
       var definition = module.GetComponent<YamaPlayerModuleDefinition>();
