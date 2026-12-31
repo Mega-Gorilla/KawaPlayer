@@ -56,10 +56,12 @@ namespace Yamadev.YamaStream
     // Whether a load for another URL may still be unanswered, however often
     // this one was asked for since.
     private bool _otherUnanswered;
-    // The length of the last video that got ready for this URL, or -1 while
-    // none has.
-    private float _readyLength = -1f;
+    // How many videos have got ready for this URL, and the length of the last
+    // one that did, for this URL or another.
+    private int _opened;
+    private float _readyLength;
     private bool _tookPlace;
+    private bool _mayBeAnother;
     // VRChat turns some loads away within the call that asks for them
     // (RateLimited). That error is told a frame later, as every other answer
     // comes, once those who asked have heard that the load began (#361).
@@ -164,6 +166,8 @@ namespace Yamadev.YamaStream
     public override bool HasStarted => _hasStarted;
 
     public override bool TookPlace => _tookPlace;
+    public override bool MayBeAnother => _mayBeAnother;
+    public override bool OpenedFirst => _opened == 1;
 
     public override float GivesWayUntil => _otherUnanswered && _unanswered > 0 ? AnswersUntil : 0f;
 
@@ -384,9 +388,9 @@ namespace Yamadev.YamaStream
       {
         _askedUrl = url;
         _urlChanged = _unanswered > 0;
-        _readyLength = -1f;
+        _opened = 0;
       }
-      else if (_readyLength != -1f) _urlChanged = false;
+      else if (_opened > 0) _urlChanged = false;
       _otherUnanswered = _unanswered > 0 && (!_askedAgain || _otherUnanswered);
       _unanswered++;
     }
@@ -400,9 +404,11 @@ namespace Yamadev.YamaStream
       return true;
     }
 
+    // One that is still opening is played once it is ready: AVPro, played
+    // before, never tells that it is.
     public override void Play()
     {
-      if (_stopped || IsPlaying || !Utilities.IsValid(_baseVideoPlayer)) return;
+      if (_stopped || IsPlaying || !IsReady) return;
       bool again = _type == VideoPlayerType.UnityVideoPlayer && _movedFromEnd;
       _baseVideoPlayer.Play();
       _placeAgainAt = again ? UnityEngine.Time.time + RESUME_TIME : 0f;
@@ -485,6 +491,10 @@ namespace Yamadev.YamaStream
       // Asked for twice, one just as long as the last is the same video again.
       float length = Duration;
       _tookPlace = answers && !_loading && _urlChanged && !(_askedAgain && length == _readyLength);
+      // Loaded anew once a live stream is over, its URL may give a recording,
+      // which is no other video.
+      _mayBeAnother = answers && _otherUnanswered && !float.IsInfinity(_readyLength);
+      _opened++;
       _readyLength = length;
       _loading = false;
       _hasStarted = false;

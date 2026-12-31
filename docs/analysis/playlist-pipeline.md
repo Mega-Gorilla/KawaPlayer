@@ -426,8 +426,8 @@ OnVideoEnd() → AfterVideoEnded()
     │
     ├── 別の URL の答えが残っているとき (GivesWayUntil) → 知らせずに待つ
     │                     (EndNews.Held)。最後の読み込みから 60 秒の時刻に
-    │                     確かめ直す。全員を開始待ちに戻す
-    │                     (OnEarlierVideoOver)。return
+    │                     確かめ直す。オーナーなら、全員を開始待ちに戻す
+    │                     (HasSharedVideo)。return
     │
     ├── オーナーでない → 知らせるだけ (動画は終わりにいるまま。そのあとオーナーになったら、
     │                     そこで FinishTrack() を呼ぶ。共有の状態が Playing で

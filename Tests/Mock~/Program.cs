@@ -56,6 +56,7 @@ class Program
     {
       BaseVRCVideoPlayer.Overlap = true;
       BaseVRCVideoPlayer.Stands = stands;
+      BaseVRCVideoPlayer.OpenT = 0;
       BaseVRCVideoPlayer.DropEnd = name is "f16" or "f17";
       BaseVRCVideoPlayer.Again = name == "f17" ? 1 + seed % 2 : 0;
       var c = new Case(tally, seed, salt);
@@ -74,6 +75,7 @@ class Program
     BaseVRCVideoPlayer.Overlap = BaseVRCVideoPlayer.DropEnd = false;
     BaseVRCVideoPlayer.Stands = stands;
     BaseVRCVideoPlayer.Again = BaseVRCVideoPlayer.SeekF = BaseVRCVideoPlayer.StallF = BaseVRCVideoPlayer.StartF = 0;
+    BaseVRCVideoPlayer.OpenT = 0;
     BaseVRCVideoPlayer.StartEach = false;
     var bad = new ConcurrentBag<(int seed, string what)>();
     var lines = new ConcurrentDictionary<int, string>();

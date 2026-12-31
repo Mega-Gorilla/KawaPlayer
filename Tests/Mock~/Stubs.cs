@@ -78,6 +78,8 @@ public class Client
   public Func<string, double> LoadTime = s => 2;
   public double Early;
   public Func<string, bool> Fails = s => false;
+  // How long a video is for this client, where that differs from World.Dur.
+  public Func<string, double> Dur;
   public void In(Action a)
   {
     var p = World.Cur;
@@ -536,18 +538,6 @@ namespace UdonSharp
     }
 
     public void SendCustomEventDelayedFrames(string n, int f, VRC.Udon.Common.Enums.EventTiming t = 0) => client.delayed.Add((0, World.W.frame + Math.Max(1, f), this, n));
-    public void SendCustomNetworkEvent(VRC.Udon.Common.Interfaces.NetworkEventTarget to, string n)
-    {
-      var w = World.W;
-      string o = gameObject.name;
-      int i = client.objs[o].IndexOf(this);
-      w.At(w.now + (client.owner[o] == client.id ? 0 : w.Latency), () =>
-      {
-        var c = w.clients.FirstOrDefault(x => x.id == w.serverOwner[o]);
-        if (c != null && !c.gone) c.In(() => c.objs[o][i].SendCustomEvent(n));
-      });
-    }
-
     public void RequestSerialization()
     {
       if (client.owner[gameObject.name] == client.id)
@@ -800,6 +790,11 @@ namespace VRC.SDK3.Video.Components.Base
     // Frames a seek takes, and frames the video stands still after it.
     public static int SeekF, StallF;
 
+    // Seconds a video takes to open once its load is answered: the one before is gone, and nothing is ready yet.
+    // AVPro, played meanwhile, plays it once it is open, and never tells that it is ready.
+    public static double OpenT;
+    bool opening, playedOpening;
+
     public Queue<double> todo = new();
     int seekLeft;
     public int stall;
@@ -866,14 +861,33 @@ namespace VRC.SDK3.Video.Components.Base
         pos = 0;
         atEnd = false;
         todo.Clear();
-        dur = client.w.Dur(s);
+        dur = (client.Dur ?? client.w.Dur)(s);
         started = ended = startSoon = false;
-        h.OnVideoReady();
+        if (OpenT <= 0)
+        {
+          h.OnVideoReady();
+          return;
+        }
+
+        IsReady = playedOpening = false;
+        opening = true;
+        w.At(w.now + OpenT, () => client.In(() =>
+        {
+          if (!opening)
+            return;
+          opening = false;
+          IsReady = true;
+          if (playedOpening && !Uni0) Play();
+          else h.OnVideoReady();
+        }));
       }));
     }
 
+    bool Uni0 => (Yamadev.YamaStream.VideoPlayerType)h.Get("_type") == Yamadev.YamaStream.VideoPlayerType.UnityVideoPlayer;
+
     public void Play()
     {
+      if (opening) playedOpening = true;
       if (!IsReady || ip)
         return;
       if (atEnd && Uni)
@@ -914,7 +928,7 @@ namespace VRC.SDK3.Video.Components.Base
 
     public void Stop()
     {
-      stands = false;
+      stands = opening = false;
       IsPlaying = IsReady = false;
       pos = 0;
       startSoon = false;
@@ -993,14 +1007,5 @@ namespace VRC.SDK3.Video.Components.Base
         h.OnVideoEnd();
       }
     }
-  }
-}
-
-namespace VRC.Udon.Common.Interfaces
-{
-  public enum NetworkEventTarget
-  {
-    All,
-    Owner
   }
 }

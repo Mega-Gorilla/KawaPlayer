@@ -1,6 +1,5 @@
 using UnityEngine;
 using VRC.SDKBase;
-using VRC.Udon.Common.Interfaces;
 
 namespace Yamadev.YamaStream
 {
@@ -59,18 +58,65 @@ namespace Yamadev.YamaStream
     private bool _endedAsOwner;
     // When _SettleWaitingEnd is due, or 0 for never.
     private float _settleAt;
-    // The shared time was taken from the video that is open here.
-    private bool _clockFromHere;
 
     // While its video waits to be placed it is not where it belongs, so that
     // its end, its loop or a repeated section's end is not gone by.
     private bool PlaceBooked => _placeAt > 0f && !_placeHeld;
 
-    // The video here has played, and that of the track chosen may still come.
-    private bool AwaitsChosen => ActiveHandler.HasStarted && Time.time < ActiveHandler.GivesWayUntil;
+    // Counts the tracks loaded here, each selection anew.
+    private int _selection;
+    // The length of the last video that got ready here, with the selection and
+    // the video player it did for, and that of another here before it, for this
+    // selection or the one before. The same video loaded anew leaves the latter
+    // as it is, however its length comes out this time.
+    private float _readyLength;
+    private int _readySelection;
+    private PlayerHandler _readyHandler;
+    private float _lengthBefore;
+
+    // The video here may be the one of the track chosen before: loads for both
+    // were under way at the same time, and nothing tells which of them a video
+    // player answers.
+    private bool MayBeEarlier => ActiveHandler.TookPlace || ActiveHandler.GivesWayUntil > 0f;
+
+    // The video here is the one that the shared time was taken from, where that
+    // one may be the earlier one, and not the other: told by its length.
+    private bool HasSharedVideo => IsSameLength(Duration, _syncedLength);
+
+    // 0 is no length. Two live streams are as long.
+    private bool IsSameLength(float one, float other)
+      => one > 0f && other > 0f && (one == other || Mathf.Abs(one - other) < 0.5f);
 
     // The video here stands at its end, while the track goes on.
     public bool IsEndHeld => SyncedState == PlayerState.Playing && _endNews == EndNews.Held;
+
+    // That one is over for everyone, and another load may not be answered yet.
+    // Without one, it was the track chosen, unless the one it took the place of
+    // here was as long: nobody can tell then, and it is played. So is one that
+    // never played here and took no other's place: it may be as long as well.
+    // While a load is unanswered, the first to open is taken for the earlier one.
+    private bool AwaitsChosen
+    {
+      get
+      {
+        if (!HasSharedVideo) return false;
+        if (ActiveHandler.TookPlace && !IsSameLength(Duration, _lengthBefore)) return true;
+        if (ActiveHandler.GivesWayUntil > 0f) return ActiveHandler.HasStarted || ActiveHandler.OpenedFirst;
+        return ActiveHandler.HasStarted && !ActiveHandler.TookPlace;
+      }
+    }
+
+    private void RememberLength()
+    {
+      float length = Duration;
+      bool another = ActiveHandler.MayBeAnother || _readyHandler != ActiveHandler;
+      if (_readySelection < _selection - 1) _lengthBefore = 0f;
+      else if (ActiveHandler.TookPlace || _readySelection != _selection || another && !IsSameLength(length, _readyLength))
+        _lengthBefore = _readyLength;
+      _readyLength = length;
+      _readySelection = _selection;
+      _readyHandler = ActiveHandler;
+    }
 
     // Stopped, failed, or replaced: neither its end nor a move that waited for
     // it tells anything of the video that comes next.
@@ -78,10 +124,10 @@ namespace Yamadev.YamaStream
     {
       _endNews = EndNews.None;
       _settleAt = 0f;
-      _clockFromHere = false;
       _placeAt = 0f;
       _placeHeld = false;
       _moveHeld = false;
+      _movedTo = 0f;
       _beforeBeginning = false;
     }
 
@@ -334,8 +380,7 @@ namespace Yamadev.YamaStream
     {
       if (_settleAt == 0f || Time.time < _settleAt - DELAYED_EVENT_MARGIN) return;
       _settleAt = 0f;
-      // Paused as the owner's was over, it may stand short of its end here.
-      if (IsStarting && OwnsPlayback && !ActiveHandler.AtEnd) FinishTrack();
+      if (IsStarting) ApplySyncedState();
       else SettleEnd(false);
     }
 
@@ -347,24 +392,6 @@ namespace Yamadev.YamaStream
       _settleAt = until;
       SendCustomEventDelayedSeconds(nameof(_SettleWaitingEnd), until - Time.time);
       return true;
-    }
-
-    // The video that the shared time was taken from is over, while that of the
-    // track chosen may still come: everyone waits for its start, which no time
-    // is shared for. Only the one who shared the time can tell, as another may
-    // have the chosen one already. The owner's own is over a moment later.
-    public void OnEarlierVideoOver()
-    {
-      if (!SharesPlayback || SyncedState != PlayerState.Playing || HasSharedLiveTime || Time.time >= ActiveHandler.GivesWayUntil) return;
-      if (ActiveHandler.HasStarted && _endNews != EndNews.Held)
-      {
-        SendCustomEventDelayedSeconds(nameof(OnEarlierVideoOver), 0.5f);
-        return;
-      }
-      WaitForStart();
-      RequestSerialization();
-      ApplySyncedState();
-      NotifyTrackSynced();
     }
 
     // Asked whenever the answer may have changed: as the video ends (notice),
@@ -386,9 +413,18 @@ namespace Yamadev.YamaStream
       if (Time.time < ActiveHandler.GivesWayUntil)
       {
         if (first) _endNews = EndNews.Held;
-        if (!WaitForChosen() && !first) return;
-        if (_clockFromHere) SendCustomNetworkEvent(NetworkEventTarget.Owner, nameof(OnEarlierVideoOver));
-        NotifyTrackSynced();
+        bool news = WaitForChosen() || first;
+        // Over for everyone: all wait for the start of the track chosen, which
+        // no time is shared for. Another may have the chosen one already.
+        if (SharesPlayback && SyncedState == PlayerState.Playing && !_syncedLive && HasSharedVideo)
+        {
+          WaitForStart();
+          _syncedLength = Duration;
+          RequestSerialization();
+          ApplySyncedState();
+          news = true;
+        }
+        if (news) NotifyTrackSynced();
         return;
       }
       // Paused meanwhile, it waits for the next play.
