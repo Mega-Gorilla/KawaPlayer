@@ -424,18 +424,18 @@ namespace Yamadev.YamaStream
       bool started = !SharesPlayback || HasSyncedVideoTime || IsPicture;
       if (started) _syncedState = (byte)PlayerState.Playing;
       else _syncedState = (byte)PlayerState.Starting;
-      if (ActiveHandler.AtEnd)
+      if (started && !ActiveHandler.AtEnd) ActiveHandler.Play();
+      else
       {
         // In a section that repeats, it goes on from where that is by now.
         if (RepeatsSection && started) PlaceVideo(0f);
         // Paused while its video had ended here already: that has no end to
         // come, and tells nothing of the play, as of a live stream that goes
         // on for the others.
-        else SettleEnd(false);
+        else if (started) SettleEnd(false);
+        else ApplySyncedState();
         NotifyTrackSynced();
       }
-      else if (started) ActiveHandler.Play();
-      else ApplySyncedState();
       Share();
     }
 
@@ -962,6 +962,7 @@ namespace Yamadev.YamaStream
       {
         SetUseFallback(false);
         _errorRetryCount = 0;
+        _selection++;
       }
       _reloading = false;
       _receiving = false;

@@ -427,8 +427,8 @@ OnVideoEnd() → AfterVideoEnded()
     │
     ├── 別の URL の答えが残っているとき (GivesWayUntil) → 知らせずに待つ
     │                     (EndNews.Held)。最後の読み込みから 60 秒の時刻に
-    │                     確かめ直す。全員を開始待ちに戻す
-    │                     (OnEarlierVideoOver)。return
+    │                     確かめ直す。オーナーなら、全員を開始待ちに戻す
+    │                     (HasSharedVideo)。return
     │
     ├── 区間リピート中 (RepeatsSection) → 終わりで待ち、次の周で戻る。return
     │

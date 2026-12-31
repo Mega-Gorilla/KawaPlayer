@@ -1005,6 +1005,24 @@ public partial class Case
     Add(h + "not one track on", Cur() != "p1", $"seed {seed} {Cur()}");
   }
 
+  // The one who takes the owner's place has only the picked video open, while a section has repeated on the earlier one
+  // for some rounds: the section goes, and everyone goes on from where it was, not from where the rounds add up to.
+  void SectionOther()
+  {
+    Begin(play: false);
+    Two(90, 120, (7, 60), (-1, 6));
+    if (!Until(() => a.k.IsPlaying && !b.k.IsLoading && b.vp[vi].url == "https://v/p1", 12)) { Not(); return; }
+    Go(1);
+    Op(a, "section", () => a.k.Repeat = Section(5f, 8f));
+    Go(15 + rnd.NextDouble() * 10);
+    Op(b, "takes the owner's place", () => b.k.TakeOwnership());
+    // A round that ends just then may leave the two in different ones until the next check.
+    Go(3);
+    Add(h + "the section is still on", RepeatUtils.IsOn(a.k.Repeat) || RepeatUtils.IsOn(b.k.Repeat), $"seed {seed}");
+    foreach (var x in r.cl) Add(h + "goes to where the rounds add up to", !x.k.IsPlaying || P(x) > 12, $"seed {seed} c{x.c.id} {P(x):0.0}");
+    Add(h + "the two are apart", Math.Abs(P(a) - P(b)) > 1, $"seed {seed} {P(a):0.0} {P(b):0.0}");
+  }
+
   // One ahead of the others loops by itself at the section's end, and the section is turned off then: it goes back to
   // the others at once, however short the section, and also from the video's very beginning.
   void SectionAhead()
