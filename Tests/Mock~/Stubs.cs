@@ -789,6 +789,11 @@ namespace VRC.SDK3.Video.Components.Base
     // Frames a seek takes, and frames the video stands still after it.
     public static int SeekF, StallF;
 
+    // Seconds a video takes to open once its load is answered: the one before is gone, and nothing is ready yet.
+    // AVPro, played meanwhile, plays it once it is open, and never tells that it is ready.
+    public static double OpenT;
+    bool opening, playedOpening;
+
     public Queue<double> todo = new();
     int seekLeft;
     public int stall;
@@ -857,12 +862,31 @@ namespace VRC.SDK3.Video.Components.Base
         todo.Clear();
         dur = (client.Dur ?? client.w.Dur)(s);
         started = ended = startSoon = false;
-        h.OnVideoReady();
+        if (OpenT <= 0)
+        {
+          h.OnVideoReady();
+          return;
+        }
+
+        IsReady = playedOpening = false;
+        opening = true;
+        w.At(w.now + OpenT, () => client.In(() =>
+        {
+          if (!opening)
+            return;
+          opening = false;
+          IsReady = true;
+          if (playedOpening && !Uni0) Play();
+          else h.OnVideoReady();
+        }));
       }));
     }
 
+    bool Uni0 => (Yamadev.YamaStream.VideoPlayerType)h.Get("_type") == Yamadev.YamaStream.VideoPlayerType.UnityVideoPlayer;
+
     public void Play()
     {
+      if (opening) playedOpening = true;
       if (!IsReady || ip)
         return;
       if (atEnd && Uni)
@@ -903,7 +927,7 @@ namespace VRC.SDK3.Video.Components.Base
 
     public void Stop()
     {
-      stands = false;
+      stands = opening = false;
       IsPlaying = IsReady = false;
       pos = 0;
       startSoon = false;

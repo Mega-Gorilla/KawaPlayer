@@ -104,6 +104,34 @@ public partial class Case
     Add(h + (ahead ? "ahead: " : own > 0 ? "after one ahead: " : "") + "begins midway, or is over at once", midway || Cur() != "p1" && r.w.now - from < len - (ahead ? 2.5 : 1), $"seed {seed} {len} {r.w.now - from:0.0} {P(b):0.0}");
   }
 
+  // Someone presses play, or pause, while the chosen one is opening: the earlier one is gone, and nothing is ready.
+  void Opening()
+  {
+    Begin(play: false);
+    double load = 14 + rnd.NextDouble() * 6, open = BaseVRCVideoPlayer.OpenT = .1 + rnd.NextDouble() * .7;
+    Two(30, 60, (7, load), (7, load + rnd.Next(3) - 1));
+    var by = rnd.Next(2) == 0 ? a : b;
+    if (!Until(() => r.cl.All(x => x.k.IsPlaying), 9)) { Not(); return; }
+    int way = rnd.Next(4);
+    string g = h + new[] { "paused, then played: ", "paused: ", "paused and played: ", "taken over: " }[way];
+    Go(1 + rnd.NextDouble() * 2);
+    if (way == 0) Press(by, true);
+    if (!Until(() => by.vp[vi].url == "https://v/p1" && !by.vp[vi].IsReady, 14)) { Not(); return; }
+    Go(rnd.NextDouble() * (open - .06));
+    if (way == 0) Op(by, "play", () => by.k.Play());
+    if (way is 1 or 2) Op(by, "pause", () => by.k.Pause());
+    if (way == 2) Op(by, "play", () => by.k.Play());
+    if (way == 3) Op(by, "add", () => by.q.AddTrack(T("add")));
+    if (way == 1) { Go(3); Op(by, "play", () => by.k.Play()); }
+    double from = r.w.now;
+    Go(3.5);
+    foreach (var x in r.cl)
+    {
+      Add(g + "does not play", !Plays(x, "p1"), $"seed {seed} c{x.c.id} {x.k.SyncedState}");
+      Add(g + "does not play from its beginning", P(x) > r.w.now - from + 1.2, $"seed {seed} c{x.c.id} {P(x):0.0}");
+    }
+  }
+
   // Both loads are answered for both, close together, and b takes over around then, in one way or another: the chosen one
   // plays through, and is not played again once both saw it to its end.
   void Handover()

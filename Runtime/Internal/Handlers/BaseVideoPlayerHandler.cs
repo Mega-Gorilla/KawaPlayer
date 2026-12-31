@@ -404,9 +404,11 @@ namespace Yamadev.YamaStream
       return true;
     }
 
+    // One that is still opening is played once it is ready: AVPro, played
+    // before, never tells that it is.
     public override void Play()
     {
-      if (_stopped || IsPlaying || !Utilities.IsValid(_baseVideoPlayer)) return;
+      if (_stopped || IsPlaying || !IsReady) return;
       bool again = _type == VideoPlayerType.UnityVideoPlayer && _movedFromEnd;
       _baseVideoPlayer.Play();
       _placeAgainAt = again ? UnityEngine.Time.time + RESUME_TIME : 0f;

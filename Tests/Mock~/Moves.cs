@@ -34,6 +34,7 @@ public partial class Case
     ["leaves"] = x => x.Leaves(),
     ["first-end"] = x => x.FirstEnd(),
     ["news"] = x => x.News(),
+    ["opening"] = x => x.Opening(),
     ["short"] = x => x.Short(),
     ["others"] = x => x.Others(),
     ["long-only"] = x => x.LongOnly(),
