@@ -404,7 +404,10 @@ PlayTrack()
                                                │   Idle     → Handler.Stop()
                                                │
                                                ├── 新しい共有の時刻が届いた場合:
-                                               │   └── FollowSharedTime()
+                                               │   └── FollowSharedTime() (再生中
+                                               │       で、区間の周の分を引いただけ
+                                               │       なら、いるべき位置が変わる人だ
+                                               │       けが動く: IsRoundsTaken)
                                                │       PlaceVideo(0)。動かした
                                                │       直後で、次のシークが失われるかも
                                                │       しれないあいだ (MovesLostUntil)
@@ -419,10 +422,10 @@ VRChat の **サーバーの時刻** を使う。だれが、いつ値を送り�
 
 ```csharp
 // Controller.Sync.cs と Controller.Placement.cs
-ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay
+ShareVideoTime(time):                 // 始まり・ループ: 動画の実際の位置、SetTime: time - _localDelay (区間リピート中は、区間の中へ折り返して)
     _syncedLength = 前の曲の動画かもしれないなら Duration、それ以外は 0
     _ownerLength = 0
-    _syncedVideoTime = Clamp(time, 0, Duration)
+    _syncedVideoTime = Clamp(time, 0, Duration)                      // 長さが分からないあいだは、上は切らない
     _syncedServerTimeMs = Networking.GetServerTimeInMilliseconds()   // 自分は合わせ終えたものとして覚える
 
 SharedVideoPlace():                   // 全員にとっての今の位置
@@ -430,15 +433,20 @@ SharedVideoPlace():                   // 全員にとっての今の位置
     return _syncedVideoTime + offset
 
 ShareVideoPlace():                    // 再生・一時停止・速度の変更の前
-    SharedVideoPlace() を、今の時刻で共有し直す
+    SharedVideoPlace() を、今の時刻で共有し直す                       // 区間リピート中は、区間の中へ折り返して
+
+OwnVideoPlace():                      // 自分の動画がいるべき位置
+    一時停止中に自分で選んだ位置 (_placeChosen) があれば、それ       // 区間リピート中は、覚えず、使わない
+    return SharedVideoPlace() + _localDelay                          // 区間リピート中は、区間の中へ折り返して
 
 EnsureVideoTime(force):               // ライブ配信 (IsLive) では何もしない
-    place = SharedVideoPlace() + _localDelay
+    place = OwnVideoPlace()
+    roundDue = 区間リピート中で、共有の位置からのずらし方が、前に動かした先と違う   // 次の周
     leavesBeginning = 前は place < 0 (_beforeBeginning) で、今は place >= 0
     targetTime = Clamp(place, 0, Duration)
-    if force または leavesBeginning または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
-        SeekLocal(targetTime)            // 動画プレイヤーに渡すのは PlaceAt()。Unity Video Player が
-                                         // 最後のコマを流しているときは、保留する (HoldMove)
+    if force または leavesBeginning または roundDue または |VideoTime - targetTime| / Speed >= SYNC_MARGIN (0.9秒):
+        SeekLocal(targetTime)            // Unity Video Player が最後のコマを流しているときは、
+                                         // 保留する (HoldMove)
 ```
 
 **特徴**:
@@ -506,15 +514,19 @@ ErrorRetry()
 OnVideoEnd()
     │
     ▼
-Controller.AfterVideoEnded()                 (Controller.Events.cs)
+Controller.AfterVideoEnded()                 (Controller.Placement.cs)
     │
-    ├── 位置を合わせるのを待っているとき (PlaceBooked):
-    │   └── 知らせずに (EndNews.Held)、1 秒待ってから合わせる。そこも終わりなら、
+    ├── 位置を合わせるのを待っているとき (PlaceBooked) と、
+    │   区間リピートで戻す前の終わりの知らせ (NoticeIsLate):
+    │   └── 知らせずに (EndNews.Held)、1 秒 (後のほうは最大 0.1 秒) 待ってから合わせる。そこも終わりなら、
     │       SettleEnd() が続きを決める → return
     │
     ├── 別の URL の答えが残っているとき (GivesWayUntil):
     │   └── 知らせずに待つ (EndNews.Held)。最後の読み込みから 60 秒の時刻に
     │       確かめ直す。オーナーなら、全員を開始待ちに戻す (HasSharedVideo) → return
+    │
+    ├── 区間リピート中 (RepeatsSection):
+    │   └── 知らせずに (EndNews.Held) 終わりで待ち、次の周で戻る (_CheckRepeat) → return
     │
     ├── オーナー or ローカル:
     │   ├── _forwardInterval >= 0:

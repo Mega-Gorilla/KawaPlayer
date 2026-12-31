@@ -28,6 +28,8 @@ namespace Yamadev.YamaStream
     public override void AfterVideoPlayed()
     {
       PlayOn();
+      // Its end may come before the look that was due while it was paused.
+      CheckRepeat();
       _playbackNotice++;
       int notice = _playbackNotice;
       int len = _listeners.Length;
@@ -106,6 +108,7 @@ namespace Yamadev.YamaStream
       {
         _syncedState = (byte)PlayerState.Idle;
         _repeat = 0;
+        _toldRepeat = 0;
       }
       // Read before the track goes, and told only once all is settled.
       if (_stopEndsShared && !_isLocal) UpdateSharedTitle();
@@ -144,6 +147,7 @@ namespace Yamadev.YamaStream
       }
       TakeSharedTime(_tookOverLoading);
       _tookOverLoading = false;
+      if (OwnsPlayback) MendSection(false);
       ApplySyncedState();
       CheckRepeat();
 
@@ -152,6 +156,7 @@ namespace Yamadev.YamaStream
       // The owner's video gives way at about the same time as one here, and a
       // new shared time is then on its way.
       if (ActiveHandler.TookPlace && !OwnsPlayback) PlaceVideo(Time.time + PLACE_WAIT);
+      else if (_isLocal) FollowSection();
       else PlaceVideo(0f);
       // It was stopped meanwhile, or a listener told that it plays chose
       // another track.
@@ -196,7 +201,9 @@ namespace Yamadev.YamaStream
     // The section was chosen on the video that gave way.
     private void ForgetSection()
     {
-      if (RepeatUtils.IsOn(_repeat)) SyncedRepeat = 0;
+      if (!RepeatUtils.IsOn(_repeat)) return;
+      _repeat = 0;
+      TellRepeat();
     }
 
     private void WaitForStart()
@@ -213,11 +220,11 @@ namespace Yamadev.YamaStream
       else StartAt(VideoTime);
     }
 
-    // With a delay, StartAt makes the one move there is: Unity Video Player
-    // may stand still when it is moved twice.
+    // With a delay, or a section that repeats, StartAt makes the one move there
+    // is: Unity Video Player may stand still when it is moved twice.
     private void StartFromBeginning()
     {
-      if (_localDelay == 0f || HasNoLength) SeekLocal(0f);
+      if ((_localDelay == 0f && !RepeatsSection) || HasNoLength) SeekLocal(0f);
       if (_startRequested) StartAt(0f);
     }
 
@@ -237,11 +244,12 @@ namespace Yamadev.YamaStream
         _startRequested = false;
         _syncedState = (byte)PlayerState.Playing;
         _syncedLive = HasNoLength;
-        ShareVideoTime(_syncedLive ? 0f : time);
+        ShareVideoTime(_syncedLive ? 0f : PickInSection(time));
         RequestSerialization();
         // Everyone starts at the same place, and only then does the owner's
-        // delay move the owner's own video.
-        if (_localDelay != 0f) PlaceVideo(0f);
+        // delay move the owner's own video. A section chosen by a script before
+        // the start begins at its own.
+        if (_localDelay != 0f || RepeatsSection) PlaceVideo(0f);
         // A listener told of that move stopped it or chose another track.
         if (Stopped || IsLoading) return;
       }
@@ -273,6 +281,18 @@ namespace Yamadev.YamaStream
       DropHeldMove();
       // The owner had moved it already, and it waits here to be placed.
       if (PlaceBooked) return;
+      // Nor is one told late, from before the last round, where the video is
+      // now. A section that repeats up to the video's end goes back to its own
+      // start with its next round (_CheckRepeat).
+      if (NoticeIsLate) return;
+      // It is no longer where it was put, unless that was only a moment ago:
+      // on one's own, a late one comes this far.
+      if (Time.time >= _endDue - END_ROUNDING) _movedTo = -1f;
+      if (RepeatsSection)
+      {
+        _loopedInSection = true;
+        return;
+      }
       if (SharesPlayback && !IsLive)
       {
         ShareVideoTime(0f);
@@ -454,16 +474,23 @@ namespace Yamadev.YamaStream
       float length = MayBeEarlier || _syncedLength > 0f ? Duration : 0f;
       if (!HasSyncedVideoTime || _syncedLive || length == _ownerLength) return false;
       // The same video may be a little longer elsewhere, which tells nothing.
-      if (MayBeEarlier && _syncedLength > 0f && _ownerLength == 0f) ForgetSection();
+      // The rounds made so far go into the time that goes on.
+      if (MayBeEarlier && _syncedLength > 0f && _ownerLength == 0f && RepeatUtils.IsOn(_repeat))
+      {
+        ShareVideoPlace();
+        ForgetSection();
+      }
       _ownerLength = length;
       RequestSerialization();
       return false;
     }
 
-    // What the owner before left for the new one: a track that ended here
-    // first, or a start that all wait for.
+    // What the owner before left for the new one: a section chosen before that
+    // one knew the video's length, a track that ended here first, or a start
+    // that all wait for.
     private void TakeOverPlayback()
     {
+      MendSection(true);
       if (SyncedState == PlayerState.Playing) SettleEnd(false);
       // What was sent as the ownership moved may not have reached everyone. A
       // video whose start this player had not heard of may play already for

@@ -81,6 +81,39 @@ public partial class Case
     ["s22"] = x => x.S22(),
     ["s23"] = x => x.S23(),
     ["s24"] = x => x.S24(),
+    ["section"] = x => x.Section(),
+    ["section-late-end"] = x => x.SectionLateEnd(),
+    ["section-paused"] = x => x.SectionPaused(),
+    ["section-late-loop"] = x => x.SectionLateLoop(),
+    ["section-put"] = x => x.SectionPut(),
+    ["section-edge"] = x => x.SectionEdge(),
+    ["section-left"] = x => x.SectionLeft(),
+    ["section-seeks"] = x => x.SectionSeeks(),
+    ["section-taken"] = x => x.SectionTaken(),
+    ["section-other"] = x => x.SectionOther(),
+    ["section-ahead"] = x => x.SectionAhead(),
+    ["section-notice"] = x => x.SectionNotice(),
+    ["section-held"] = x => x.SectionHeld(),
+    ["section-off"] = x => x.SectionOff(),
+    ["section-round"] = x => x.SectionRound(),
+    ["section-end"] = x => x.SectionEnd(),
+    ["section-slow"] = x => x.SectionSlow(),
+    ["section-past"] = x => x.SectionPast(),
+    ["section-again"] = x => x.SectionAgain(),
+    ["section-near"] = x => x.SectionNear(),
+    ["section-own"] = x => x.SectionOwn(),
+    ["section-while"] = x => x.SectionWhile(),
+    ["section-together"] = x => x.SectionTogether(),
+    ["section-pause-off"] = x => x.SectionPauseOff(),
+    ["section-loop"] = x => x.SectionLoop(),
+    ["section-loop-pause"] = x => x.SectionLoopPause(),
+    ["section-loop-told"] = x => x.SectionLoopTold(),
+    ["section-told"] = x => x.SectionTold(),
+    ["section-stood"] = x => x.SectionStood(),
+    ["section-unanswered"] = x => x.SectionUnanswered(),
+    ["section-limit"] = x => x.SectionLimit(),
+    ["section-picked"] = x => x.SectionPicked(),
+    ["section-local"] = x => x.SectionLocal(),
     ["held-then"] = x => x.HeldThen(),
     ["starts"] = x => x.Starts(),
     ["fallback"] = x => x.Fallback(),
@@ -146,6 +179,8 @@ public partial class Case
     {
       double want = x == by && !playing ? to : Math.Clamp(shared + gone + (local ? 0 : x.k.LocalDelay), 0, dur);
       Add(g + (x == by ? "the one who chose is elsewhere" : "the other one is elsewhere"), Math.Abs(P(x) - want) > off, $"seed {seed} {P(x):0.00} want {want:0.00}");
+      // Slides take their page from it (issue #398).
+      if (!playing) Add(g + "the place told is not the video's", Math.Abs(P(x) - x.k.SharedVideoTime) > .05, $"seed {seed} {P(x):0.00} {x.k.SharedVideoTime:0.00}");
       Add(g + "plays or stands otherwise", x.vp[vi].IsPlaying != playing, $"seed {seed} c{x.c.id}");
     }
   }

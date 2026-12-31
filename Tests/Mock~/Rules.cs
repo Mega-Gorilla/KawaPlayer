@@ -32,13 +32,15 @@ public class Rules
     if (k.Stopped || k.IsLoading)
       Fail(3, at > 0 || settle > 0 || held || ended || now != EndNews.None, "something waits for a video that is gone");
     // Paused or about to start, whoever plays on asks once more.
-    Fail(6, now == EndNews.Held && ended && !booked && settle == 0 && k.SyncedState == PlayerState.Playing, "nothing will settle the end that is held");
+    Fail(6, now == EndNews.Held && ended && !booked && settle == 0 && !SectionLooks() && k.SyncedState == PlayerState.Playing, "nothing will settle the end that is held");
     Fail(7, at > 0 && !Due("_PlaceWaitingVideo", at), "nothing will place the video that waits");
     Fail(7, settle > 0 && !Due("_SettleWaitingEnd", settle), "nothing will settle the end at its time");
     Fail(8, held && at == 0, "nothing will make the move that is held");
     Fail(8, held && ended, "a move is held for a video that has ended");
     Fail(9, before == (EndNews.Told, playback) && now == EndNews.Held, "the end is held again after it was told");
 
+    // A section that repeats goes back from there with its next round.
+    bool SectionLooks() => RepeatUtils.IsOn(k.Repeat) && (float)k.Get("_sectionCheckAt") > 0 && Due("_CheckRepeat", (float)k.Get("_sectionCheckAt"));
     bool Due(string name, float time) => c.delayed.Any(x => x.b == k && x.ev == name && x.t < time + .1);
     void Fail(int rule, bool broken, string what)
     {

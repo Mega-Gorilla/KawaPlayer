@@ -39,7 +39,8 @@ namespace Yamadev.YamaStream
     private const int MOVE_ROUNDS = 3;
     private bool _tellingMove;
     private bool _moveUntold;
-    private float _movedTo;
+    // Or -1 for nowhere, as with a video just loaded, or one that has looped.
+    private float _movedTo = -1f;
 
     // When _PlaceWaitingVideo is due, or 0 for never. One wait at a time: the
     // events sent for the others find that it is not their time.
@@ -52,6 +53,18 @@ namespace Yamadev.YamaStream
     // The shared place cannot give it back: this player's delay may put it
     // before the beginning or after the end, where nothing is shared.
     private float _placeChosen = -1f;
+
+    // When the video, played on from where it was last put, comes to its end.
+    private float _endDue;
+    // Until then, an end or a loop that is told may be from before the move.
+    private float _noEndUntil;
+    // It looped by itself in a section that repeats, and has not been put back.
+    private bool _loopedInSection;
+    // How exact that is, as the length of a video is not.
+    private const float END_ROUNDING = 0.1f;
+    // Before a video that ended while it was taken back is put there again:
+    // some frames, and less than what is left to a real end (END_ROUNDING).
+    private const float LATE_NOTICE_WAIT = 0.1f;
 
     private EndNews _endNews;
     // Whether this player was the owner as its video ended.
@@ -132,14 +145,18 @@ namespace Yamadev.YamaStream
       _placeAt = 0f;
       _placeHeld = false;
       _moveHeld = false;
-      _movedTo = 0f;
       _beforeBeginning = false;
+      _noEndUntil = 0f;
+      _loopedInSection = false;
+      _movedTo = -1f;
     }
 
     #region The place chosen in a pause
+    // In a section that repeats, the shared place, which is then within it,
+    // gives it back by itself.
     private void RememberPlace(float time)
     {
-      if (SyncedState == PlayerState.Paused && Duration > 0f) _placeChosen = Mathf.Clamp(time, 0f, Duration);
+      if (SyncedState == PlayerState.Paused && !RepeatsSection && Duration > 0f) _placeChosen = Mathf.Clamp(time, 0f, Duration);
     }
 
     // The shared time has changed, or this player's delay, or the track.
@@ -160,13 +177,16 @@ namespace Yamadev.YamaStream
 
     #region Placing
     // Where this player's video belongs: at the place everyone has and its own
-    // delay, or where it was put here in a pause. That stays exact in the
-    // pause: a rounding just short of the end would start the video again.
+    // delay, gone round within the section that repeats, or where it was put
+    // here in a pause. A live stream is moved by none of them. The place put in
+    // a pause stays exact in it: a rounding just short of the end would start
+    // the video again.
     private float OwnVideoPlace()
     {
-      if (_syncedLive) return SharedVideoPlace();
-      if (_placeChosen >= 0f) return _placeChosen + (SharedVideoPlace() - _syncedVideoTime);
-      return SharedVideoPlace() + _localDelay;
+      // Read once: at the end of a round, the clock may go on between two.
+      float shared = SharedVideoPlace();
+      float place = shared + OwnOffset(shared);
+      return RepeatsSection ? Mathf.Max(place, SectionStart) : place;
     }
 
     // Places the video where it belongs, now or at that time: 0 for now. It is
@@ -209,8 +229,23 @@ namespace Yamadev.YamaStream
     // end by itself, so the move that was held is made.
     private void PlacePaused()
     {
-      if (_moveHeld) SeekLocal(_movedTo);
-      else PlaceVideo(ActiveHandler.MovesLostUntil);
+      if (_moveHeld) MakeHeldMove();
+      else if (!_isLocal) PlaceVideo(ActiveHandler.MovesLostUntil);
+      else if (PlaceBooked) PutBack();
+    }
+
+    // On one's own there is no shared place to go by. A video that ended and
+    // was played on from where it was put may have begun again from its start.
+    private void PutBack()
+    {
+      if (VideoTime < _movedTo - END_ROUNDING) SeekLocal(_movedTo);
+    }
+
+    // In a section that repeats, the next round may have begun since.
+    private void MakeHeldMove()
+    {
+      if (RepeatsSection && HasSharedVideoTime) PlaceVideo(0f);
+      else SeekLocal(_movedTo);
     }
 
     // A move made meanwhile has placed it, unless it may be lost (MoveVideo).
@@ -229,8 +264,9 @@ namespace Yamadev.YamaStream
           HoldMove();
           return;
         }
-        PlaceAt(_movedTo);
+        MakeHeldMove();
       }
+      else if (_isLocal) PutBack();
       else PlaceVideo(lost ? at : 0f);
       ForgetPlaceChosenOncePlaced();
       // It came to its end meanwhile, and that is where it has to be.
@@ -262,26 +298,16 @@ namespace Yamadev.YamaStream
         return;
       }
 
+      bool roundDue = RepeatsSection && BelongsElsewhere;
       float place = OwnVideoPlace();
       bool leavesBeginning = _beforeBeginning && place >= 0f;
       _beforeBeginning = place < 0f;
       float targetTime = Mathf.Clamp(place, 0, Duration);
       // In seconds of real time.
-      if (force || leavesBeginning || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
-        PlaceAt(targetTime);
+      if (force || leavesBeginning || roundDue || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(_speed, 0.1f) >= SYNC_MARGIN)
+        SeekLocal(targetTime);
 
       _lastSync = Time.time;
-    }
-
-    // The owner's video, which goes back at the end of a repeated section, is
-    // not taken past it, where the video may end.
-    private void PlaceAt(float time)
-    {
-      if (SyncedState == PlayerState.Playing && OwnsPlayback
-        && RepeatUtils.IsOn(_repeat) && time > RepeatUtils.GetEndTime(_repeat))
-        SetTime(RepeatUtils.GetStartTime(_repeat));
-      else
-        SeekLocal(time);
     }
 
     // Whoever seeks has settled what is shared before this: a listener told of
@@ -294,12 +320,20 @@ namespace Yamadev.YamaStream
       bool sure = Time.time >= ActiveHandler.MovesLostUntil;
       DropHeldMove();
       _movedTo = time;
+      _ownOffset = time - SharedVideoPlace();
       _lastMoveTime = Time.time;
       if (ShowsLastPictures && time >= Duration - ActiveHandler.LastPictures) HoldMove();
-      else ActiveHandler.Time = time;
+      else
+      {
+        ExpectNoEnd(time);
+        _loopedInSection = false;
+        ActiveHandler.Time = time;
+      }
       // The one that waits is made all the same when this one may be lost or
       // is held, or an end is still to be told with it (_PlaceWaitingVideo).
       if (sure && !_moveHeld && !ActiveHandler.AtEnd) _placeAt = 0f;
+      // Without a shared place, the video would be asked before the seek is done.
+      if (HasSharedVideoTime) CheckRepeat();
 
       _moveUntold = true;
       if (_tellingMove) return;
@@ -316,8 +350,15 @@ namespace Yamadev.YamaStream
         }
       }
       _tellingMove = false;
-      // One that has ended plays on from there.
-      if (ActiveHandler.MovedFromEnd) ApplySyncedState();
+      if (!ActiveHandler.MovedFromEnd) return;
+      // One that plays already was told late of an end from before, and has its
+      // own still to come. One that has ended plays on from there.
+      if (IsPlaying)
+      {
+        ActiveHandler.DropEnd();
+        _endNews = EndNews.None;
+      }
+      ApplySyncedState();
     }
 
     // Without a length yet, there are none.
@@ -372,9 +413,25 @@ namespace Yamadev.YamaStream
       // The owner had moved it already, and it waits here to be placed. Not
       // placed right now: Unity Video Player, moved and played from within
       // this notice, often tells of its end again.
-      if (PlaceBooked) PlaceVideo(Time.time + PLACE_WAIT);
+      if (NoticeIsLate) PlaceVideo(Mathf.Min(Time.time + LATE_NOTICE_WAIT, LateNoticesUntil));
+      else if (PlaceBooked) PlaceVideo(Time.time + PLACE_WAIT);
       SettleEnd(true);
     }
+
+    // A section that repeats up to the video's end takes the video back as it
+    // ends, and that end, or the loop, may be told only after the move, also
+    // once the section is off. A real one comes only once the video has played
+    // from where it was put.
+    private void ExpectNoEnd(float time)
+    {
+      _endDue = Time.time + (Duration - time) / Mathf.Max(_speed, 0.01f);
+      if (RepeatUtils.IsOn(_repeat) || RepeatUtils.IsOn(_toldRepeat)) _noEndUntil = Time.time + PLACE_WAIT;
+    }
+
+    private bool NoticeIsLate => HasSharedVideoTime && !HasSharedLiveTime && Time.time < LateNoticesUntil;
+
+    // In a pause, no video plays on to its end.
+    private float LateNoticesUntil => SyncedState == PlayerState.Paused ? _noEndUntil : Mathf.Min(_noEndUntil, _endDue - END_ROUNDING);
 
     public void _SettleWaitingEnd()
     {
@@ -406,6 +463,14 @@ namespace Yamadev.YamaStream
       // It may have to be elsewhere, or the track goes on with the video that
       // is still to come.
       if (PlaceBooked)
+      {
+        if (first) _endNews = EndNews.Held;
+        return;
+      }
+      // It waits there for the next round of the section that repeats
+      // (_CheckRepeat), and is asked again if that is turned off before. There
+      // is no round while all wait for the start.
+      if (RepeatsSection && !IsStarting)
       {
         if (first) _endNews = EndNews.Held;
         return;

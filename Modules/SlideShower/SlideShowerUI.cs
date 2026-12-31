@@ -37,6 +37,10 @@ namespace Yamadev.YamaStream.Modules.SlideShower
     private bool _slideModeShown;
     private int _shownPage = int.MinValue;
     private int _shownPageCount = int.MinValue;
+    // Looking for the page reads other behaviours, which makes garbage, so it
+    // is done a few times a second, and at once after a page turned here.
+    private const float PAGE_CHECK_INTERVAL = 0.1f;
+    private float _nextPageCheck;
     // A page turn waiting for the end of the frame (see TakeSeek), and the
     // page a seek chose.
     private const int TurnNone = 0;
@@ -66,7 +70,9 @@ namespace Yamadev.YamaStream.Modules.SlideShower
 
     private void LateUpdate()
     {
-      if (_slideModeShown) UpdatePageDisplay();
+      if (!_slideModeShown || Time.time < _nextPageCheck) return;
+      _nextPageCheck = Time.time + PAGE_CHECK_INTERVAL;
+      UpdatePageDisplay();
     }
 
     private void UpdateDisplay()
@@ -228,6 +234,7 @@ namespace Yamadev.YamaStream.Modules.SlideShower
     {
       int turn = _pendingTurn;
       _pendingTurn = TurnNone;
+      _nextPageCheck = 0f;
       if (turn == TurnNone || !Utilities.IsValid(_slideShower) || !_slideShower.SlideMode) return;
 
       _askingTurn = true;

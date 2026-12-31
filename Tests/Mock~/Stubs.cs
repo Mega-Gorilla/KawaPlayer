@@ -350,6 +350,8 @@ namespace UnityEngine
 
   public static class Mathf
   {
+    public static float Floor(float a) => (float)System.Math.Floor(a);
+    public static float Round(float a) => (float)Math.Round(a);
     public static float Max(float a, float b) => Math.Max(a, b);
     public static int Max(int a, int b) => Math.Max(a, b);
     public static float Min(float a, float b) => a < b ? a : b;
@@ -788,6 +790,16 @@ namespace VRC.SDK3.Video.Components.Base
 
     // Frames a seek takes, and frames the video stands still after it.
     public static int SeekF, StallF;
+    // For one player alone, in place of SeekF.
+    public int ownSeekF;
+    int SeekFrames => ownSeekF > 0 ? ownSeekF : SeekF;
+    // Frames until the end, or the loop, is told.
+    public static int NoticeF;
+    void Tell(Action notice)
+    {
+      if (NoticeF == 0) notice();
+      else client.w.At(client.w.now + NoticeF * .02, () => client.In(notice));
+    }
 
     // Seconds a video takes to open once its load is answered: the one before is gone, and nothing is ready yet.
     // AVPro, played meanwhile, plays it once it is open, and never tells that it is ready.
@@ -812,10 +824,18 @@ namespace VRC.SDK3.Video.Components.Base
       movedAt = World.W.now;
       asked.Add(t);
       stands = Stands && Uni && IsPlaying && pos >= dur - 0.034 && t >= dur - 0.034;
-      if (SeekF > 0 || todo.Count > 0)
+      if (SeekFrames > 0 || todo.Count > 0)
       {
         if (todo.Count == 0)
-          seekLeft = SeekF;
+          seekLeft = SeekFrames;
+        // While one seek is made, only the last of those asked for waits, as in both of VRChat's video players.
+        if (todo.Count > 1)
+        {
+          double first = todo.Dequeue();
+          todo.Clear();
+          todo.Enqueue(first);
+        }
+
         todo.Enqueue(Math.Min(Math.Max(0, t), dur));
         return;
       }
@@ -965,7 +985,7 @@ namespace VRC.SDK3.Video.Components.Base
         {
           pos = todo.Dequeue();
           ended = false;
-          seekLeft = SeekF;
+          seekLeft = SeekFrames;
           if (todo.Count == 0)
             stall = StallF;
         }
@@ -992,7 +1012,7 @@ namespace VRC.SDK3.Video.Components.Base
       if (Loop)
       {
         pos = 0;
-        h.OnVideoLoop();
+        Tell(h.OnVideoLoop);
         return;
       }
 
@@ -1003,7 +1023,7 @@ namespace VRC.SDK3.Video.Components.Base
       {
         ended = true;
         ends++;
-        h.OnVideoEnd();
+        Tell(h.OnVideoEnd);
       }
     }
   }

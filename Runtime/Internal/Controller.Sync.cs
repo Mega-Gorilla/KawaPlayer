@@ -45,6 +45,10 @@ namespace Yamadev.YamaStream
     // The shared time last placed by: a new one is the owner's seek, pause or
     // play, and is followed exactly, while other synced changes are not.
     private int _appliedSyncedServerTimeMs = 0;
+    // What was shared with it, and how fast the shared place went on from
+    // there: 0 in a pause.
+    private float _appliedSyncedVideoTime = 0f;
+    private float _appliedRate = 0f;
     private float _localDelay = 0;
 
     // A load can finish before or after the owner's state arrives. Both
@@ -134,9 +138,11 @@ namespace Yamadev.YamaStream
     private void ShareVideoTime(float time)
     {
       ForgetPlaceChosen();
-      _syncedLength = MayBeEarlier ? Duration : 0f;
+      // One that is loading gives no length to end at.
+      float duration = Duration;
+      _syncedLength = MayBeEarlier ? duration : 0f;
       _ownerLength = 0f;
-      _syncedVideoTime = Mathf.Clamp(time, 0f, Duration);
+      _syncedVideoTime = Mathf.Max(duration > 0f ? Mathf.Min(time, duration) : time, 0f);
       MarkSharedTime(SharedClockNow());
     }
 
@@ -146,6 +152,118 @@ namespace Yamadev.YamaStream
       if (SyncedState != PlayerState.Playing) return _syncedVideoTime;
       return _syncedVideoTime + SecondsSinceSyncedVideoTime() * (_syncedLive ? 1f : _speed);
     }
+
+    // The section that repeats (issue #398). The shared time runs on past its
+    // end, and every player works out from it, for themselves, which round this
+    // is and where in it the video belongs. So the owner sends no time each
+    // round, and a player whose seek takes long moves nobody else.
+    private const float SECTION_CHECK_INTERVAL = 0.5f;
+    // In local mode, by the video itself.
+    private const float LOCAL_SECTION_CHECK_INTERVAL = 0.1f;
+    // One shorter would seek all the time (FitSection).
+    private const float SHORTEST_SECTION = 1f;
+    // The start may come out a little before itself, once a delay was taken
+    // off and put on again: that is not the end of the round before.
+    private const float SECTION_ROUNDING = 0.005f;
+    // How far from the shared place this player's video was last put (MoveVideo).
+    private float _ownOffset;
+
+    // The same on every player, also on one whose own video has failed and
+    // gives no length: it may be the owner, and pause or turn the section off.
+    // Without a shared time yet, _syncedLive tells of the track before.
+    private bool RepeatsSection => RepeatUtils.IsOn(_repeat) && !(_syncedLive && HasSyncedVideoTime) && !IsLive;
+    private float SectionStart => RepeatUtils.GetStartTime(_repeat);
+    private float SectionEnd => RepeatUtils.GetEndTime(_repeat);
+    // Its last few milliseconds are the next round's already (RoundsBefore).
+    private bool IsInSection(float place) => place >= SectionStart && place < SectionEnd - SECTION_ROUNDING;
+
+    // The place someone picks, or a video starts at: outside the section that
+    // repeats, the section's start.
+    private float PickInSection(float place) => RepeatsSection && !IsInSection(place) ? SectionStart : place;
+
+    // Gone round within the section that repeats, if one does.
+    private float InSection(float place) => RepeatsSection ? Mathf.Max(place - RoundsBefore(place), SectionStart) : place;
+
+    // How long the rounds before a place took.
+    private float RoundsBefore(float place)
+    {
+      if (!RepeatsSection) return 0f;
+      float length = SectionEnd - SectionStart;
+      return Mathf.Floor((place - SectionStart + SECTION_ROUNDING) / length) * length;
+    }
+
+    private float OwnOffset(float shared)
+    {
+      if (_syncedLive) return 0f;
+      if (_placeChosen >= 0f && !RepeatsSection) return _placeChosen - _syncedVideoTime;
+      return _localDelay - RoundsBefore(shared + _localDelay);
+    }
+
+    // Whether this player's video was last put in another round, or by another
+    // section, than it belongs in.
+    private bool BelongsElsewhere => Mathf.Abs(OwnOffset(SharedVideoPlace()) - _ownOffset) > SECTION_ROUNDING * 2f;
+
+    // Turned on, off or changed, by whoever it was, the section can put this
+    // player's video, which has a delay of its own, elsewhere: in a pause, where
+    // a place chosen does not hold in a section, exactly. One at its end waited
+    // there for a round that may not come now, and so did one that looped by
+    // itself, a little ahead of everyone. Before TellRepeat.
+    private void FollowSection()
+    {
+      if (HasSharedVideoTime)
+      {
+        // In a pause always: nothing tells whether the video is where it was
+        // last put, and nothing puts it right until it plays.
+        if (SyncedState == PlayerState.Paused || _placeChosen >= 0f || BelongsElsewhere || _loopedInSection
+          || (RepeatUtils.IsOn(_toldRepeat) && ActiveHandler.AtEnd)) FollowSharedTime();
+      }
+      // While it plays, or a seek into the section may be under way,
+      // _CheckRepeat does.
+      else if (_isLocal && SyncedState == PlayerState.Paused && RepeatsSection && !IsInSection(VideoTime)
+        && (!IsInSection(_movedTo) || Time.time - _lastMoveTime >= AFTER_MOVE_WAIT)) SeekLocal(SectionStart);
+    }
+
+    // How far the new shared place is behind the one gone by until now.
+    private float TakenFromPlace()
+    {
+      float since = (float)Networking.CalculateServerDeltaTime(_syncedServerTimeMs * 0.001, _appliedSyncedServerTimeMs * 0.001);
+      return _appliedSyncedVideoTime + since * _appliedRate - _syncedVideoTime;
+    }
+
+    // Whether that is only the rounds of the section that was on until now
+    // (ChangeSection). No video has to move for that: each goes on in the round
+    // it was last put in.
+    private bool IsRoundsTaken(float taken)
+    {
+      if (_repeat == _toldRepeat || !RepeatUtils.IsOn(_toldRepeat) || _syncedLive) return false;
+      if (_appliedSyncedServerTimeMs == 0 || !HasSyncedVideoTime) return false;
+      float length = RepeatUtils.GetEndTime(_toldRepeat) - RepeatUtils.GetStartTime(_toldRepeat);
+      return Mathf.Abs(taken - Mathf.Round(taken / length) * length) <= SECTION_ROUNDING * 2f;
+    }
+
+    private void MarkRateApplied() => _appliedRate = SyncedState == PlayerState.Playing ? _speed : 0f;
+
+    // What is shared is the section that repeats, so that everyone sees the
+    // one that does: long enough, and within the video.
+    // One turned on before the length was known is mended once it is
+    // (MendSection).
+    private ulong FitSection(ulong repeat)
+    {
+      if (!RepeatUtils.IsOn(repeat)) return repeat;
+      float start = RepeatUtils.GetStartTime(repeat);
+      float end = Mathf.Max(RepeatUtils.GetEndTime(repeat), start + SHORTEST_SECTION);
+      float duration = Duration;
+      if (duration > 0f && end > duration)
+      {
+        end = duration;
+        start = Mathf.Clamp(start, 0f, Mathf.Max(end - SHORTEST_SECTION, 0f));
+      }
+      return RepeatUtils.GetPackedData(RepeatUtils.NewRepeatStatus(true, start, end));
+    }
+
+    // By the owner, once its video is ready, or by the next one, whose video
+    // may have been ready before.
+    private void MendSection(bool placed) => ChangeSection(FitSection(_repeat), placed);
 
     // Local mode and a picture have no place but the video's own.
     public bool HasSharedVideoTime => !_isLocal && !IsPicture && HasSyncedVideoTime;
@@ -166,7 +284,9 @@ namespace Yamadev.YamaStream
       {
         if (!HasSharedVideoTime) return VideoTime;
         float place = Mathf.Max(OwnVideoPlace(), 0f);
-        return Duration > 0f && !_syncedLive ? Mathf.Min(place, Duration) : place;
+        if (_syncedLive) return place;
+        float duration = Duration;
+        return duration > 0f ? Mathf.Min(place, duration) : place;
       }
     }
 
@@ -176,14 +296,14 @@ namespace Yamadev.YamaStream
     private void ShareVideoPlace()
     {
       if (!SharesPlayback || !HasSyncedVideoTime) return;
+      // A round the video has yet to go back for is still to be made.
       float place = SharedVideoPlace();
-      MovePlaceChosen(place - _syncedVideoTime);
-      _syncedVideoTime = place;
-      // While this player's video is held up, the shared time may run past the
-      // end of a repeated section, which it goes back at. A live stream has none.
-      if (RepeatUtils.IsOn(_repeat) && !_syncedLive)
-        _syncedVideoTime = Mathf.Min(_syncedVideoTime, RepeatUtils.GetEndTime(_repeat) - _localDelay);
+      float own = place + _ownOffset;
+      float inSection = InSection(place);
+      MovePlaceChosen(inSection - _syncedVideoTime);
+      _syncedVideoTime = inSection;
       MarkSharedTime(SharedClockNow());
+      _ownOffset = own - _syncedVideoTime;
     }
 
     // 0 means that there is no shared time.
@@ -208,6 +328,8 @@ namespace Yamadev.YamaStream
     {
       _syncedServerTimeMs = serverTimeMs;
       _appliedSyncedServerTimeMs = serverTimeMs;
+      _appliedSyncedVideoTime = _syncedVideoTime;
+      _ownOffset = OwnOffset(SharedVideoPlace());
     }
 
     // Made of the time and of who selects: two players who each take the
@@ -271,7 +393,11 @@ namespace Yamadev.YamaStream
       if (!string.IsNullOrEmpty(title) && TrackUtils.GetUrl(Track).Get() == SharedUrl) _title = title;
     }
 
-    public override void OnPreSerialization() => UpdateSharedTitle();
+    public override void OnPreSerialization()
+    {
+      UpdateSharedTitle();
+      MarkRateApplied();
+    }
 
     // The player the owner shares, or the one in use when the shared index
     // is not one of ours.
@@ -333,11 +459,20 @@ namespace Yamadev.YamaStream
       if (newTrack) LoadTrackLocal(track, false);
 
       ApplySyncedState();
-      if (_syncedServerTimeMs != _appliedSyncedServerTimeMs)
+      bool moved = _syncedServerTimeMs != _appliedSyncedServerTimeMs;
+      if (moved)
       {
-        _appliedSyncedServerTimeMs = _syncedServerTimeMs;
-        FollowSharedTime();
+        float taken = TakenFromPlace();
+        moved = !IsRoundsTaken(taken);
+        if (!moved) _ownOffset += taken;
       }
+
+      _appliedSyncedServerTimeMs = _syncedServerTimeMs;
+      _appliedSyncedVideoTime = _syncedVideoTime;
+      MarkRateApplied();
+      if (moved) FollowSharedTime();
+      else if (_repeat != _toldRepeat) FollowSection();
+      if (_repeat != _toldRepeat) TellRepeat();
       if (SyncedState == PlayerState.Playing) SettleEnd(false);
       NotifyTrackSynced();
     }

@@ -33,7 +33,7 @@ public partial class Case
   readonly int seed;
   readonly Random rnd;
   readonly List<string> tr = new();
-  readonly int[] ends = new int[8], ready = new int[8], loads = new int[8], starts = new int[8];
+  readonly int[] loops = new int[8], ends = new int[8], ready = new int[8], loads = new int[8], starts = new int[8];
   Run r;
   Cl a, b;
   bool av;
@@ -57,9 +57,11 @@ public partial class Case
     vi = av ? 0 : 1;
     h = av ? "AVPro " : "Unity ";
     BaseVRCVideoPlayer.SeekF = rnd.Next(2) * 4;
-    BaseVRCVideoPlayer.StallF = 0;
+    BaseVRCVideoPlayer.StallF = BaseVRCVideoPlayer.NoticeF = 0;
     BaseVRCVideoPlayer.StartF = rnd.Next(2) * 3;
     BaseVRCVideoPlayer.StartEach = !av;
+    // A scene may begin again: what went wrong before counts.
+    if (r != null) wrong ??= r.w.errors.FirstOrDefault();
     r = new Run(new Sc { people = local ? 1 : people, local = local, fwd = fwd });
     a = r.cl[0];
     b = r.cl[^1];
@@ -67,6 +69,7 @@ public partial class Case
     {
       if (Redraws(ev)) redraw[x.c.id] = true;
       if (ev == "Ended") ends[x.c.id]++;
+      if (ev == "Looped") loops[x.c.id]++;
       if (ev == "Ready") ready[x.c.id]++;
       if (ev == "Loaded") loads[x.c.id]++;
       if (ev == "Started") starts[x.c.id]++;
@@ -97,10 +100,12 @@ public partial class Case
     Go(4);
   }
 
+  string wrong;
+
   public void End(bool show)
   {
     if (r == null) return;
-    var error = r.w.errors.FirstOrDefault();
+    var error = wrong ?? r.w.errors.FirstOrDefault();
     Add("exceptions", error != null, $"seed {seed} {error}");
     if (show)
       foreach (var t in tr)
