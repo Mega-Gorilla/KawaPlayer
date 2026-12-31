@@ -25,7 +25,8 @@ namespace Yamadev.YamaStream
     [UdonSynced] private int _syncedServerTimeMs = 0;
     // How long the video is that the shared time was taken from, while it may be
     // the one of the track chosen before (MayBeEarlier), also once that one is
-    // over and all wait for the next. 0 for any other: a time to go by as it is.
+    // over and all wait for the next. Below 0, that of the owner's video, where
+    // the time was another's (TakeSharedTime). 0: a time to go by as it is.
     [UdonSynced] private float _syncedLength = 0;
     // The shared time is that of a live stream, told by the owner's video as it
     // began: a player whose own is still loading, or has failed, cannot tell.
@@ -76,11 +77,19 @@ namespace Yamadev.YamaStream
           {
             if (Time.time < ActiveHandler.GivesWayUntil)
             {
-              if (WaitForChosen()) NotifyTrackSynced();
+              if (LookAgain(ActiveHandler.GivesWayUntil)) NotifyTrackSynced();
             }
             else if (ActiveHandler.AtEnd) SettleEnd(false);
             // Paused as the owner's was over, it stands short of its end here.
             else FinishTrack();
+            break;
+          }
+          // Moved a moment ago, by the time of the video before it: moved once
+          // more now, for the beginning, it might stand still.
+          if (Time.time < ActiveHandler.MovesLostUntil)
+          {
+            if (IsPlaying) ActiveHandler.Pause();
+            LookAgain(ActiveHandler.MovesLostUntil);
             break;
           }
           _startRequested = true;

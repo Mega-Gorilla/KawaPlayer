@@ -240,6 +240,9 @@ public partial class Case
     Go(.1 + rnd.NextDouble() * .4);
     if (a.vp[vi].url != "https://v/p0") { Not(); return; }
     if (rnd.Next(2) == 0) Op(b, "add", () => b.q.AddTrack(T("add"))); else Op(b, "own", () => b.k.TakeOwnership());
+    // Placed a moment ago, it waits up to a second before it is moved once more.
+    Go(.1);
+    Add(h + "does not begin", !Until(() => !b.k.IsStarting, 1.1), $"seed {seed} {Cur()}");
     double from = r.w.now;
     Go(1);
     Add(h + "begins midway", Cur() != "p1" || P(b) > r.w.now - from + .3, $"seed {seed} {Cur()} {P(b):0.0}");
@@ -307,6 +310,7 @@ public partial class Case
         bool again = false;
         Until(() => { again |= r.cl.Any(x => Plays(x, "p0")); return false; }, 12);
         Add(g + "the earlier one plays once more", again, $"seed {seed}");
+        Add(g + "does not go on to the next one", Cur() == "p1", $"seed {seed} {Cur()}");
         return;
       }
     }
@@ -390,6 +394,89 @@ public partial class Case
     Until(() => Cur() != "p1", 8);
     Add(g + "over before its end", r.w.now - at < Math.Min(len, 8) - 1, $"seed {seed} {len} {r.w.now - at:0.0}");
     Add(g + "still taken for a live stream", live && Cur() == "p1" && b.k.HasSharedLiveTime, $"seed {seed}");
+  }
+
+  // The owner's place goes to one who has the chosen one open alone, or was theirs from the start, and then to one who
+  // still watches the earlier one: once that is over there, everyone waits for the chosen one, and so does the show (F35).
+  void Returns()
+  {
+    int way = rnd.Next(4);
+    // After: the place changes hands once the earlier one is over here, as the news of someone who left comes late.
+    bool two = rnd.Next(3) == 0, alone = two || rnd.Next(2) == 0, after = rnd.Next(2) == 0;
+    Begin(people: two ? 2 : 3, play: false);
+    string g = h + new[] { "leaves again: ", "taken back: ", "theirs from the start, leaves: ", "theirs from the start, taken: " }[way] + (after ? "after its end: " : "") + (two ? "two people: " : alone ? "" : "another has it as well: ");
+    double load = 24 + rnd.NextDouble() * 8, len = rnd.Next(3) == 0 ? 40 : 90, never = rnd.Next(2) == 0 ? -1 : 40;
+    var t = r.cl.Select(x => Timeline(x, "p1")).ToArray();
+    (double, double) early = (7, load), chosen = (never, 2.5);
+    var (mine, theirs) = way < 2 ? (early, chosen) : (chosen, early);
+    if (two) Two(8, len, mine, theirs);
+    else Two(8, len, mine, alone ? early : chosen, theirs);
+    double began = r.w.now;
+    Cl to = way < 2 ? b : a, last = way < 2 ? a : b;
+    if (!Until(() => Plays(to, "p1") && Plays(last, "p0"), 12)) { Not(); return; }
+    Go(rnd.NextDouble() * 2);
+    if (way < 2) { Op(b, "add", () => b.q.AddTrack(T("add"))); Go(.3 + rnd.NextDouble() * 2); }
+    if (last.vp[vi].ends > 0) { Not(); return; }
+    if (after)
+    {
+      if (!Until(() => last.vp[vi].ends > 0, 12)) { Not(); return; }
+      Go(rnd.NextDouble() * 3);
+      if (Cur() != "p1" || Plays(last, "p1")) { Not(); return; }
+    }
+    if (way % 2 == 0) { Leave(to); if (way == 0) { r.w.serverOwner.Keys.ToList().ForEach(o => { r.w.serverOwner[o] = last.c.id; }); foreach (var x in r.cl.Where(x => !x.c.gone)) { var cc = x.c; foreach (var o in r.w.serverOwner.Keys.ToList()) { var oo = o; r.w.At(r.w.now + r.w.Latency, () => cc.OwnerIs(oo, last.c.id)); } } } else if (Owner() != last) Go(.2); }
+    else Op(last, "add", () => last.q.AddTrack(T("add2")));
+    Go(.3);
+    if (!Owns(last)) Op(last, "own", () => last.k.TakeOwnership());
+    if (!Until(() => last.vp[vi].ends > 0, 12)) { Not(); return; }
+    Go(1);
+    double was = t[last.c.id].time;
+    Go(2);
+    Add(g + "the show goes on with no video", t[last.c.id].on || Math.Abs(t[last.c.id].time - was) > .1, $"seed {seed} {was:0.0} {t[last.c.id].time:0.0}");
+    Add(g + "the chosen one is over", Cur() != "p1", $"seed {seed} {Cur()}");
+    if (!Until(() => Plays(last, "p1") || Cur() != "p1", began + load + 8 - r.w.now)) { Add(g + "does not play", true, $"seed {seed} {Cur()}"); return; }
+    Add(g + "does not play from its beginning", Cur() != "p1" || P(last) > 2.5, $"seed {seed} {Cur()} {P(last):0.0}");
+    Go(5);
+    foreach (var x in r.cl.Where(x => !x.c.gone && Plays(x, "p1"))) Add(g + "apart later", Math.Abs(P(x) - P(last)) > 1.2, $"seed {seed} c{x.c.id} {P(x):0.0} {P(last):0.0}");
+  }
+
+  // b takes over just as the chosen one gets ready there, placed by the time of the earlier one: Unity Video Player is
+  // not moved twice within a moment, and it begins at its beginning (F40).
+  void JustReady()
+  {
+    Begin(play: false);
+    bool paused = rnd.Next(2) == 0, late = rnd.Next(3) == 0;
+    double len = new[] { 90.0, 90, 6 }[rnd.Next(3)], own = new[] { 0, 0, -1.5, 1.5 }[rnd.Next(4)];
+    if (own != 0) Op(b, $"delay {own}", () => b.k.LocalDelay = (float)own);
+    // Late: the time of the earlier one gets there as the chosen one is ready already.
+    double open = late ? 7 - 5.3 : 5 + rnd.NextDouble() * 6;
+    Two(32, len, (7, 45), (3, Math.Max(open, 1.2)));
+    if (!late && !Until(() => a.k.IsPlaying, 5)) { Not(); return; }
+    if (paused && !late) { Go(rnd.NextDouble() * 2); Op(a, "pause", () => a.k.Pause()); }
+    int n = b.vp[vi].asked.Count, over = b.vp[vi].ends;
+    if (!Until(() => b.vp[vi].url == "https://v/p1" && !b.k.IsLoading && b.k.ActiveHandler.IsReady, 14)) { Not(); return; }
+    if (late && !Until(() => b.vp[vi].asked.Count > n || b.k.SyncedState == PS.Playing, 4)) { Not(); return; }
+    var at = new System.Collections.Generic.List<double>();
+    double got = r.w.now, e = got + rnd.NextDouble() * (rnd.Next(2) == 0 ? .1 : 1.1);
+    bool twice = false;
+    // A move before its end is done by then.
+    void Watch()
+    {
+      for (; n < b.vp[vi].asked.Count; n++) if (r.w.now < got + .95) at.Add(r.w.now);
+      if (b.vp[vi].ends > over) { over = b.vp[vi].ends; at.Clear(); }
+      twice |= at.Count > 1;
+    }
+    Watch();
+    while (r.w.now < e) { r.w.Step(); Watch(); }
+    if (a.vp[vi].url != "https://v/p0" || b.k.IsStarting || paused && !late && b.k.SyncedState != PS.Paused) { Not(); return; }
+    Op(b, "add", () => b.q.AddTrack(T("add")));
+    double from = r.w.now;
+    while (r.w.now < from + 3) { Watch(); r.w.Step(); }
+    string g = h + (paused && !late ? "paused: " : "") + (late ? "the time comes late: " : "") + (own != 0 ? "with a delay: " : "");
+    Add(g + "moved twice within 0.9 s of getting ready", twice, $"seed {seed} {string.Join(' ', at.Select(x => $"{x - 100:0.00}"))}");
+    if (paused && !late) { Add(g + "does not stand at its beginning", b.k.IsPlaying || Math.Abs(P(b) - Math.Max(0, own)) > .3, $"seed {seed} {P(b):0.0}"); Op(b, "play", () => b.k.Play()); Go(2); }
+    else Add(g + "does not play from its beginning", !Plays(b, "p1") || P(b) - Math.Max(0, own) > r.w.now - from + .5, $"seed {seed} {Cur()} {P(b):0.0}");
+    Until(() => Cur() != "p1", 8);
+    Add(g + "over before its end", r.w.now - from < Math.Min(len, 8) - 1 - Math.Max(0, own), $"seed {seed} {len} {r.w.now - from:0.0}");
   }
 
   // The same, where b's video of the chosen track is loaded anew and comes out a little longer, or fails at first and is
