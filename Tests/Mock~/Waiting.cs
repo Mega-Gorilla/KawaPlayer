@@ -401,9 +401,10 @@ public partial class Case
   void Returns()
   {
     int way = rnd.Next(4);
-    bool two = rnd.Next(3) == 0, alone = two || rnd.Next(2) == 0;
+    // After: the place changes hands once the earlier one is over here, as the news of someone who left comes late.
+    bool two = rnd.Next(3) == 0, alone = two || rnd.Next(2) == 0, after = rnd.Next(2) == 0;
     Begin(people: two ? 2 : 3, play: false);
-    string g = h + new[] { "leaves again: ", "taken back: ", "theirs from the start, leaves: ", "theirs from the start, taken: " }[way] + (two ? "two people: " : alone ? "" : "another has it as well: ");
+    string g = h + new[] { "leaves again: ", "taken back: ", "theirs from the start, leaves: ", "theirs from the start, taken: " }[way] + (after ? "after its end: " : "") + (two ? "two people: " : alone ? "" : "another has it as well: ");
     double load = 24 + rnd.NextDouble() * 8, len = rnd.Next(3) == 0 ? 40 : 90, never = rnd.Next(2) == 0 ? -1 : 40;
     var t = r.cl.Select(x => Timeline(x, "p1")).ToArray();
     (double, double) early = (7, load), chosen = (never, 2.5);
@@ -416,6 +417,12 @@ public partial class Case
     Go(rnd.NextDouble() * 2);
     if (way < 2) { Op(b, "add", () => b.q.AddTrack(T("add"))); Go(.3 + rnd.NextDouble() * 2); }
     if (last.vp[vi].ends > 0) { Not(); return; }
+    if (after)
+    {
+      if (!Until(() => last.vp[vi].ends > 0, 12)) { Not(); return; }
+      Go(rnd.NextDouble() * 3);
+      if (Cur() != "p1" || Plays(last, "p1")) { Not(); return; }
+    }
     if (way % 2 == 0) { Leave(to); if (way == 0) { r.w.serverOwner.Keys.ToList().ForEach(o => { r.w.serverOwner[o] = last.c.id; }); foreach (var x in r.cl.Where(x => !x.c.gone)) { var cc = x.c; foreach (var o in r.w.serverOwner.Keys.ToList()) { var oo = o; r.w.At(r.w.now + r.w.Latency, () => cc.OwnerIs(oo, last.c.id)); } } } else if (Owner() != last) Go(.2); }
     else Op(last, "add", () => last.q.AddTrack(T("add2")));
     Go(.3);

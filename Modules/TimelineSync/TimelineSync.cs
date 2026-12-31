@@ -219,6 +219,13 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       FollowSharedState();
     }
 
+    // The video here may have ended while the owner before was at another one,
+    // with which the timeline went on.
+    public override void AfterOwnerChanged()
+    {
+      if (Utilities.IsValid(_controller) && _controller.IsEndHeld) FollowSharedState();
+    }
+
     // Follows what is shared where the video here tells nothing of it. Once
     // started, the video goes on for everyone else after an error here, and so
     // does the timeline, with their pauses and plays. A video that got ready
