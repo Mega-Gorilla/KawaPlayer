@@ -12,6 +12,8 @@ namespace UnityEngine.Playables
   public class PlayableDirector : Behaviour
   {
     public bool enabled = true;
+    // Longer than every video here.
+    public double duration => 1e6;
     double t0, since, pd;
     long pf = -1;
     public double time

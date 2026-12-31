@@ -81,7 +81,7 @@ The shared track changes only when a track is selected or stopped (`ShareTrack`)
 
 Nobody places a live stream. The owner tells with the shared time, as playback begins, that it is one (`_syncedLive`), and the shared time is then the time since it began. `IsLive` goes by that before this player's own length, so a track that began as live stays live for everyone until it is chosen again, also for one whose reload gives a recording once the stream is over: no seek, section or delay there.
 
-TimelineSync goes by `SharedVideoTime` and the shared state, not by the video alone: a timeline starts once the video moves (`HasStarted`), not when it is asked to play, and one that has played for the track goes on with everyone else's when this player's own video fails, also on a live stream. Without a shared time (`HasSharedVideoTime`: local mode, a picture) it follows the video. Where it stands, starts and is put again, case by case, is in `docs/analysis/playback-sync.md`.
+TimelineSync goes by `SharedVideoTime` and the shared state, not by the video alone: with a video that is ready here, a timeline starts once that video moves (`HasStarted`), not when it is asked to play, and it goes on with everyone else's when the video fails later, also on a live stream; without one (still loading, failed, or never shown) it starts as everyone's playback does (issue #400). Without a shared time (`HasSharedVideoTime`: local mode, a picture) it follows the video. Where it stands, starts and is put again, case by case, is in `docs/analysis/playback-sync.md`.
 
 Reload is each player's own and sends nothing (issue #232): it also brings back a video stopped on an error, or one still loading 15 s after the load began (a slower load is left alone), but not while the shared state is stopped, and the reload button shows when it would do something. A retry and a reload load the shared track (`TrackToLoadAgain`), as a player's own copy may be gone; only local mode loads its own `Track`. Reloads and retries are kept 5.1 s apart, requests while waiting making one reload: a request is dropped when a retry or a new track has loaded since it (two loads at the same 5.1 s otherwise), one made after that load runs 5.1 s after it, and the reload a change of speed or resolution needs waits for a load under way (`ReloadForSettings`).
 
@@ -144,7 +144,7 @@ KawaPlayer-specific modules (the reason this fork exists):
 Inherited from upstream YamaPlayer:
 - AudioLinkAdaptor, AutoPlay, LTCGIAdaptor, LightVolumeAdaptor
 - PermissionManagement, Persistence, PitchShifter, SlideShower
-- TimelineSync, VideoInfoDownloader
+- TimelineSync, VideoInfoDownloader. TimelineSync plays a Unity Timeline with a video (what starts it is told under Core Runtime above): once a second the Timeline is checked against the shared place (no video here, live streams) or, in local mode, against the video (issue #399), and a change of speed, which the Timeline does not follow, puts it back, also for the one who made it, whose video is not moved: in that video's place, or in the shared one without a video, on a live stream, or while a seek may still be under way (within 3 s of the last placing), and then the video is asked once that is over. The details are in `docs/analysis/playback-sync.md`
 
 ### Prefabs
 

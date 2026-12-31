@@ -784,19 +784,395 @@ public partial class Case
     return Until(() => P(b) >= 49.9, 2) && Cur() == "p0" && ends[1] == 0 && (float)b.k.Get("_placeAt") > 0f;
   }
 
+  // A listener told before the timeline is, which picks another place as it hears of a pause.
+  class Rewinds : YamaPlayerListener
+  {
+    public Controller k;
+    public override void AfterVideoPaused() => k.SetTime(0f);
+  }
+
+  // A pause that comes while a seek is under way: the timeline stands where the video is put, not where it was before.
+  void LinePaused()
+  {
+    Begin(play: false);
+    bool other = rnd.Next(2) == 0;
+    if (other) b.c.In(() => b.k.AddListener(new Rewinds { k = b.k }));
+    var line = Timeline(b, "p0");
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(5);
+    if (rnd.Next(2) == 0) Delay(b);
+    Op(a, "seek 25", () => a.k.SetTime(25f));
+    Go(3);
+    BaseVRCVideoPlayer.SeekF = 10 + rnd.Next(20);
+    if (!other)
+    {
+      int k = ready[1];
+      Op(b, "resync", () => b.k.Reload());
+      if (!Until(() => ready[1] > k, 9)) { Not(); return; }
+      Go(rnd.NextDouble() * .3);
+    }
+
+    Op(a, "pause", () => a.k.Pause());
+    Go(.3);
+    string g = h + (other ? "another listener goes back: " : "right after a ReSync: ");
+    double least = 99, e = r.w.now + 2;
+    while (r.w.now < e)
+    {
+      r.w.Step();
+      least = Math.Min(least, line.time);
+    }
+
+    if (!other) Add(g + "it jumps back", least < 20, $"seed {seed} {least:0.00}");
+    Add(g + "it stands elsewhere than the video", Math.Abs(line.time - P(b)) > .02, $"seed {seed} {line.time:0.00} {P(b):0.00}");
+    Op(a, "play", () => a.k.Play());
+    Go(4);
+    // The video stands while the seek of the play is under way.
+    Add(g + "it is off the video once it plays", Math.Abs(line.time - P(b)) > .1 + BaseVRCVideoPlayer.SeekF * .02, $"seed {seed} {line.time:0.00} {P(b):0.00}");
+  }
+
+  // The video shows after its timeline went on without it, and is itself moved to its place before the two are compared.
+  // Someone may seek meanwhile, or this player, at another speed, goes back to 1x.
+  void LineLateVideo()
+  {
+    Begin(play: false);
+    BaseVRCVideoPlayer.StartF = rnd.Next(30);
+    BaseVRCVideoPlayer.SeekF = rnd.Next(30);
+    double load = 3 + rnd.NextDouble() * 3;
+    b.c.LoadTime = _ => load;
+    if (rnd.Next(2) == 0) Delay(b);
+    int how = rnd.Next(4);
+    if (how == 2)
+    {
+      // Slow enough to start for the controller to move it.
+      BaseVRCVideoPlayer.StartF = 40 + rnd.Next(40);
+      Op(b, "speed 1.5", () => b.k.Speed = 1.5f);
+      Go(1);
+    }
+
+    var line = Timeline(b, "p0", out var sync);
+    int k = ready[1];
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => line.on, 12) || !Until(() => ready[1] > k, 12)) { Not(); return; }
+    // Compared once: a seek after that leaves the video behind for as long as it takes.
+    bool compared = false;
+    if (how == 1)
+    {
+      Go(rnd.NextDouble() * 4);
+      Op(a, "seek 20", () => a.k.SetTime(20f));
+      Until(() =>
+      {
+        if (P(b) > 19 || b.k.SharedVideoTime > 17) return true;
+        compared = b.k.HasStarted && (float)sync.Get("_videoCheckSince") <= 0f;
+        return false;
+      }, 2);
+    }
+    else if (how == 2)
+    {
+      Go(1 + rnd.NextDouble() * 7);
+      Op(b, "speed 1", () => b.k.Speed = 1f);
+    }
+
+    // The last move, by whom it may be, has been compared too. Left alone, the timeline follows the video once.
+    // More than once only where the controller, which had left the video where it was, moves it after all: with that move,
+    // and once more by what the seek took.
+    int jumps = 0, moved = 0, asked = b.vp[vi].asked.Count;
+    double was = line.time, e = r.w.now + 14;
+    while (r.w.now < e)
+    {
+      r.w.Step();
+      if (jumps == 1 && b.vp[vi].asked.Count > asked) moved++;
+      asked = b.vp[vi].asked.Count;
+      if (Math.Abs(line.time - was - (line.on ? .02 : 0)) > .3) jumps++;
+      was = line.time;
+    }
+
+    if (how == 0 || how == 3) Add(h + "the timeline jumps twice", jumps > 1 + 2 * moved, $"seed {seed} {jumps}");
+    Until(() => r.w.now > b.ev.Last(x => x.ev is "Time" or "Started").t + 9, 13);
+    Add(h + (how == 2 ? "speed: " : how == 1 ? "seek: " : "") + "the timeline is off the video", !line.on || Math.Abs(line.time - P(b)) > .15 + (compared ? BaseVRCVideoPlayer.SeekF * .02 : 0), $"seed {seed} {line.time:0.00} {P(b):0.00}");
+  }
+
+  // No video here, or not yet, and a delay that has this player begin later than everyone: the opening is shown once, and
+  // the timeline goes on without waiting for the video to start.
+  void LineBeginning()
+  {
+    Begin(play: false, dur: 20);
+    BaseVRCVideoPlayer.StartF = rnd.Next(2) * 125;
+    float delay = -.3f - (float)rnd.NextDouble() * 2;
+    // It gets ready while the timeline still stands, a little after the owner's video starts, or later.
+    double starts = 1.5 + BaseVRCVideoPlayer.StartF * .02;
+    double load = new[] { 900, 900, starts + 2.5, starts + .2 - rnd.NextDouble() * delay }[rnd.Next(4)];
+    b.c.LoadTime = _ => load;
+    Op(b, $"delay {delay:0.00}", () => b.k.LocalDelay = delay);
+    var line = Timeline(b, "p0");
+    // Other things at once, for one that never has a video: a loop, a section shorter than the delay, or a shorter delay.
+    int how = load > 99 ? rnd.Next(4) : 0;
+    string g = h + new[] { "", "loop: ", "short section: ", "delay cut: " }[how];
+    if (how == 1) Op(a, "loop", () => a.k.Loop = true);
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => b.k.SyncedState == PS.Playing, 9)) { Not(); return; }
+    double from = r.w.now, settled = from;
+    if (how == 2)
+    {
+      Go(.1);
+      Op(a, "section", () => a.k.Repeat = RepeatUtils.GetPackedData(RepeatUtils.NewRepeatStatus(true, 0f, .8f)));
+    }
+
+    double cut = from + rnd.NextDouble() * -delay;
+    int back = 0, waiting = 0;
+    double was = 0, e = from + (how == 1 || how == 2 ? 30 : 12);
+    bool off = false;
+    while (r.w.now < e)
+    {
+      if (how == 3 && settled == from && r.w.now >= cut)
+      {
+        Op(b, "delay 0", () => b.k.LocalDelay = 0f);
+        settled = r.w.now + 1.1;
+      }
+
+      r.w.Step();
+      if (line.time < was - .15 && was < 10) back++;
+      was = line.time;
+      waiting = Math.Max(waiting, b.c.delayed.Count(x => x.ev == "_LeaveBeginning"));
+      if (r.w.now < settled || b.k.HasStarted && b.k.IsPlaying && !b.k.IsLoading) continue;
+      double want = b.k.SharedVideoTime;
+      off |= Math.Abs(line.time - want) > .15 || want > .15 && !line.on;
+    }
+
+    if (how != 2)
+    {
+      Add(g + "the opening is shown again", back > 0, $"seed {seed} {delay:0.00} {back}");
+      Add(g + "elsewhere than its place, or standing", off, $"seed {seed} {delay:0.00} {load:0.00}");
+    }
+
+    // Another is sent only for a sooner beginning: once here, as the delay is cut.
+    Add(g + "more than two events wait", waiting > 2, $"seed {seed} {delay:0.00} {waiting}");
+  }
+
+  // The track is paused before the video here is ready, and the viewer picks a place that this player's delay puts
+  // elsewhere than the shared one, and plays: the timeline starts where the video was put.
+  void LinePicked()
+  {
+    Begin(play: false);
+    double load = 4 + rnd.NextDouble();
+    b.c.LoadTime = _ => load;
+    Op(b, "delay", () => b.k.LocalDelay = .3f + (float)rnd.NextDouble() * .4f);
+    var line = Timeline(b, "p0");
+    int k = ready[1];
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => a.k.IsPlaying, 9)) { Not(); return; }
+    Go(.5);
+    Op(a, "pause", () => a.k.Pause());
+    if (!Until(() => ready[1] > k, 12)) { Not(); return; }
+    Go(1);
+    Op(b, "seek 0", () => b.k.SetTime(0f));
+    // The check made once a second may come between the play and the start.
+    Go(.5 + rnd.NextDouble());
+    Op(b, "play", () => b.k.Play());
+    double most = 0;
+    for (double e = r.w.now + 12; r.w.now < e;)
+    {
+      r.w.Step();
+      if (P(b) > .1) most = Math.Max(most, Math.Abs(line.time - P(b)));
+    }
+
+    Add(h + "the timeline is off the video", !line.on || most > .15, $"seed {seed} {most:0.00}");
+  }
+
+  // One that stands before the beginning, and gets a video meanwhile or not: its delay is changed, or someone seeks, and
+  // it goes on from where it belongs then, once, and stands no longer than it has to.
+  void LineStand()
+  {
+    Begin(play: false, dur: 40);
+    BaseVRCVideoPlayer.StartF = rnd.Next(25);
+    float delay = -.6f - (float)rnd.NextDouble() * 2;
+    // Ready before the timeline begins, or never.
+    double starts = 1.5 + BaseVRCVideoPlayer.StartF * .02, load = rnd.Next(2) == 0 ? 900 : starts + .2 - rnd.NextDouble() * delay;
+    b.c.LoadTime = _ => load;
+    Op(b, $"delay {delay:0.00}", () => b.k.LocalDelay = delay);
+    var line = Timeline(b, "p0", out var sync);
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => b.k.SyncedState == PS.Playing, 9)) { Not(); return; }
+    int how = rnd.Next(3);
+    string g = h + new[] { "delay longer: ", "delay shorter: ", "seek: " }[how];
+    Go(rnd.NextDouble() * -delay * .8);
+    bool early = false;
+    for (int i = 1 + rnd.Next(3); i > 0 && how < 2; i--)
+    {
+      float to = b.k.LocalDelay + (how == 0 ? -.05f : .05f) * (1 + rnd.Next(16));
+      if (to < -5 || to > -.05f) break;
+      // One that has begun with its video goes with it.
+      bool stood = (bool)sync.Get("_standing");
+      Op(b, $"delay {to:0.00}", () => b.k.LocalDelay = to);
+      for (double e = r.w.now + .02 + rnd.NextDouble() * .3; r.w.now < e;)
+      {
+        r.w.Step();
+        early |= stood && b.k.TimeToBeginning > .1 && line.time > .02;
+      }
+    }
+
+    // By as much as is left until then, whether the video here has started or not.
+    Add(g + "it begins too soon", early && how == 0, $"seed {seed} {delay:0.00} {load:0.00}");
+
+    if (how == 2) Op(a, "seek", () => a.k.SetTime((float)rnd.NextDouble() * 2));
+    // What is shared takes some frames to come, and so does the timeline's word to begin.
+    Go(.3);
+    double was = line.time, worst = 0, first = -1;
+    int back = 0;
+    for (double e = r.w.now + 5; r.w.now < e;)
+    {
+      r.w.Step();
+      if (line.time < was - .15) back++;
+      if (first < 0 && line.time > 0) first = line.time;
+      was = line.time;
+      // One that has just got ready is moved a little later, and the timeline with it.
+      if ((float)b.k.Get("_placeAt") > 0f) continue;
+      // It may stand still with the video, but not where the video is going on already.
+      double want = b.k.SharedVideoTime;
+      if (want > .3 || line.time > .3) worst = Math.Max(worst, Math.Min(Math.Abs(line.time - want), b.k.IsLoading ? 99 : Math.Abs(line.time - P(b))));
+    }
+
+    Add(g + "the opening is shown again", back > 0 && worst > .3, $"seed {seed} {delay:0.00} {back}");
+    Add(g + "elsewhere than its place", worst > .3 || !line.on, $"seed {seed} {delay:0.00} {load:0.00} {worst:0.00} {line.on}");
+  }
+
+  // A ReSync while the first load is slow, and both get ready: the timeline is compared with the later video as well.
+  void LineTwice()
+  {
+    Begin(play: false);
+    BaseVRCVideoPlayer.StartF = 5 + rnd.Next(15);
+    BaseVRCVideoPlayer.SeekF = 5 + rnd.Next(20);
+    double first = 16.5 + rnd.NextDouble() * 4;
+    b.c.LoadTime = _ => first;
+    var line = Timeline(b, "p0");
+    int k = ready[1];
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(15.5);
+    double second = first - 15.5 + .5 + rnd.NextDouble() * 12;
+    b.c.LoadTime = _ => second;
+    Op(b, "resync", () => b.k.Reload());
+    if (!Until(() => ready[1] > k + 1, 25)) { Not(); return; }
+    Go(17);
+    Add(h + "the timeline is off the video", !line.on || Math.Abs(line.time - P(b)) > .15, $"seed {seed} {line.time:0.00} {P(b):0.00}");
+  }
+
+  // Issue #399, in local mode: paused in the middle of seeks, played on in the middle of one, or stood still to load, the
+  // video and the timeline are together again some seconds later.
+  void LineLocal()
+  {
+    Begin(local: true);
+    var line = Timeline(a, "p0");
+    Op(a, "stop", () => a.k.Stop());
+    Go(6);
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => line.on && P(a) > 1, 12)) { Not(); return; }
+    BaseVRCVideoPlayer.SeekF = 20 + rnd.Next(60);
+    int how = rnd.Next(3);
+    string g = h + new[] { "paused in seeks: ", "played on in a seek: ", "stood still: " }[how];
+    if (how == 1) { Op(a, "pause", () => a.k.Pause()); Go(.5); }
+    for (int i = how == 2 ? 0 : 1 + rnd.Next(4); i > 0; i--)
+    {
+      Op(a, "seek", () => a.k.SetTime(5 + (float)rnd.NextDouble() * 30));
+      Go(rnd.NextDouble() * .4);
+    }
+
+    if (how == 0) Op(a, "pause", () => a.k.Pause());
+    if (how == 1) Op(a, "play", () => a.k.Play());
+    if (how == 2) a.vp[vi].stall = 50 + rnd.Next(250);
+    // Seeks asked for one after another take their time one after another as well.
+    double jumped = r.w.now, off = r.w.now, last = P(a);
+    for (double end = r.w.now + 12; r.w.now < end;)
+    {
+      Go(.02);
+      if (Math.Abs(P(a) - last) > .1 || a.vp[vi].stall > 0) jumped = r.w.now;
+      last = P(a);
+      if ((how != 0 && !line.on) || Math.Abs(line.time - P(a)) > (how == 0 ? .02 : .31)) off = r.w.now;
+    }
+
+    Add(g + "the timeline follows late", off > jumped + 4.2, $"seed {seed} {off - jumped:0.00}");
+    Add(g + "the timeline is off the video", (how != 0 && !line.on) || Math.Abs(line.time - P(a)) > (how == 0 ? .02 : .31), $"seed {seed} {line.time:0.00} {P(a):0.00}");
+  }
+
+  // In local mode, another video opens in place of the one that plays: a track picked while another loads, or a ReSync while
+  // the first load is slow. The timeline goes on from where the new one is.
+  void LineSwap()
+  {
+    Begin(local: true, play: false);
+    var line = Timeline(a, "p1");
+    bool again = rnd.Next(2) == 0;
+    double first = again ? 16.5 + rnd.NextDouble() * 3 : 3 + rnd.NextDouble() * 3, second = 0;
+    a.c.LoadTime = _ => first;
+    int k = ready[0];
+    Op(a, "first", () => a.k.PlayTrack(a.pl, again ? 1 : 0));
+    Go(again ? 15.5 : .5 + rnd.NextDouble() * 2);
+    second = first + 1 + rnd.NextDouble() * 6;
+    a.c.LoadTime = _ => second;
+    Op(a, "second", () => { if (again) a.k.Reload(); else a.k.PlayTrack(a.pl, 1); });
+    if (!Until(() => ready[0] > k + 1, 30) || !Until(() => P(a) > .1, 2)) { Not(); return; }
+    Add(h + (again ? "resync: " : "picked: ") + "the timeline is off the new video", !line.on || Math.Abs(line.time - P(a)) > .1, $"seed {seed} {line.time:0.00} {P(a):0.00}");
+  }
+
+  // Without a video, the smallest change of the delay that can be made on the screen moves the timeline as well, by as
+  // much, also in a pause.
+  void LineDelay()
+  {
+    Begin(play: false);
+    b.c.LoadTime = _ => 900;
+    var line = Timeline(b, "p0");
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => b.k.SyncedState == PS.Playing, 9)) { Not(); return; }
+    Go(2 + rnd.NextDouble() * 5);
+    bool paused = rnd.Next(2) == 0;
+    if (paused) { Op(a, "pause", () => a.k.Pause()); Go(.5); }
+    for (int i = rnd.Next(1, 4); i > 0; i--)
+    {
+      double before = line.time - b.k.SharedVideoTime;
+      Op(b, "delay", () => b.k.LocalDelay += rnd.Next(2) == 0 ? .05f : -.05f);
+      Go(.04);
+      Add(h + (paused ? "paused: " : "") + "off its place", Math.Abs(line.time - b.k.SharedVideoTime) > .03, $"seed {seed} {before:0.000} {line.time - b.k.SharedVideoTime:0.000}");
+      Go(rnd.NextDouble());
+    }
+  }
+
+  // Ready before everyone's start, its video starts later than theirs by less than is put right: the timeline runs from
+  // the start on without a jump.
+  void LinePrepared()
+  {
+    Begin(play: false);
+    var line = Timeline(b, "p0");
+    b.c.LoadTime = _ => 1;
+    a.c.LoadTime = _ => 2;
+    BaseVRCVideoPlayer.StartF = 2 + rnd.Next(42);
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    if (!Until(() => line.on, 9)) { Not(); return; }
+    int back = 0;
+    double was = line.time;
+    for (double e = r.w.now + 14; r.w.now < e;)
+    {
+      r.w.Step();
+      if (line.time < was - .3 && !b.vp[vi].asked.Any(x => x > 1)) back++;
+      was = line.time;
+    }
+
+    Add(h + "the timeline goes back", back > 0, $"seed {seed} {BaseVRCVideoPlayer.StartF} {back}");
+  }
+
   // A timeline that goes along with that track at x.
-  PlayableDirector Timeline(Cl x, string track)
+  PlayableDirector Timeline(Cl x, string track) => Timeline(x, track, out _);
+
+  PlayableDirector Timeline(Cl x, string track, out TimelineSync sync)
   {
     var d = new PlayableDirector { gameObject = new GameObject { name = "timeline" } };
+    TimelineSync m = null;
     x.c.In(() =>
     {
-      var m = new TimelineSync { gameObject = new GameObject { name = "TimelineSync" }, _controller = x.k };
+      m = new TimelineSync { gameObject = new GameObject { name = "TimelineSync" }, _controller = x.k };
       x.c.owner["TimelineSync"] = 0;
       m.Set("_urls", new[] { "https://v/" + track });
       m.Set("_timelines", new[] { d });
       m.Set("_hideOnStop", new[] { false });
       m.Start();
     });
+    sync = m;
     return d;
   }
 
