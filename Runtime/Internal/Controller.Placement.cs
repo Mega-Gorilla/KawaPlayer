@@ -80,8 +80,9 @@ namespace Yamadev.YamaStream
     private bool MayBeEarlier => ActiveHandler.TookPlace || ActiveHandler.GivesWayUntil > 0f;
 
     // The video here is the one that the shared time was taken from, where that
-    // one may be the earlier one, and not the other: told by its length.
-    private bool HasSharedVideo => IsSameLength(Duration, _syncedLength);
+    // one may be the earlier one, and not the other: told by its length. Taken
+    // over by another owner, that time belongs to no video any more.
+    private bool HasSharedVideo => _ownerLength == 0f && IsSameLength(Duration, _syncedLength);
 
     // 0 is no length. Two live streams are as long.
     private bool IsSameLength(float one, float other)
@@ -92,7 +93,7 @@ namespace Yamadev.YamaStream
 
     // So it does for the owner, who took over the time of another video. Nobody
     // may be left who has that one, so what goes along with it stands as well.
-    public bool IsEndHeldByOwner => IsEndHeld && IsSameLength(Duration, -_syncedLength);
+    public bool IsEndHeldByOwner => IsEndHeld && IsSameLength(Duration, _ownerLength);
 
     // That one is over for everyone, and another load may not be answered yet.
     // Without one, it was the track chosen, unless the one it took the place of
@@ -197,12 +198,19 @@ namespace Yamadev.YamaStream
       if (_placeAt == 0f || Time.time >= at) PlaceVideo(at);
     }
 
+    // Everyone is to begin, and the owner's video still stands elsewhere than
+    // at the beginning: in a pause, where that place is shared already, or as
+    // the start is waited for (ApplySyncedState).
+    private bool BeginsOnceMoved => PlaceBooked && HasSyncedVideoTime && _syncedVideoTime == 0f && !_syncedLive;
+    private bool StartsFromElsewhere => IsStarting && !_startRequested && ActiveHandler.IsReady && !HasNoLength
+      && (_movedTo > 0f || ActiveHandler.HasStarted) && !AwaitsChosen;
+
     // Paused by this player. A video paused among its last pictures does not
     // end by itself, so the move that was held is made.
     private void PlacePaused()
     {
       if (_moveHeld) SeekLocal(_movedTo);
-      else PlaceVideo(0f);
+      else PlaceVideo(ActiveHandler.MovesLostUntil);
     }
 
     // A move made meanwhile has placed it, unless it may be lost (MoveVideo).

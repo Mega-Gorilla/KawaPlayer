@@ -438,23 +438,24 @@ namespace Yamadev.YamaStream
     // When this player had that one before, and takes the owner's place (taken),
     // its video begins for everyone: the time tells nothing of it. Otherwise,
     // also after the owner's own ReSync, the time goes on for it as it is, and
-    // the others are told: the next owner would still take it for the earlier
-    // one's. Below 0, the length is that of the owner's video, and the time was
-    // another's. Whether a pause has to be placed at the beginning.
+    // the others are told what the owner has open now (_ownerLength). So it does
+    // where the owner before had the same one open: it has gone on by that time
+    // already. Whether a pause has to be placed at the beginning.
     private bool TakeSharedTime(bool taken)
     {
       if (!SharesPlayback || !ActiveHandler.IsReady || Duration <= 0f || HasSharedVideo) return false;
-      if (taken && IsSameLength(_syncedLength, _lengthBefore))
+      if (taken && IsSameLength(_syncedLength, _lengthBefore)
+        && !IsSameLength(_syncedLength, Duration) && !IsSameLength(_ownerLength, Duration))
       {
         StartAgain();
         ForgetSection();
         return SyncedState == PlayerState.Paused;
       }
-      float length = MayBeEarlier ? -Duration : 0f;
-      if (!HasSyncedVideoTime || _syncedLive || length == _syncedLength) return false;
+      float length = MayBeEarlier || _syncedLength > 0f ? Duration : 0f;
+      if (!HasSyncedVideoTime || _syncedLive || length == _ownerLength) return false;
       // The same video may be a little longer elsewhere, which tells nothing.
-      if (MayBeEarlier && _syncedLength > 0f) ForgetSection();
-      _syncedLength = length;
+      if (MayBeEarlier && _syncedLength > 0f && _ownerLength == 0f) ForgetSection();
+      _ownerLength = length;
       RequestSerialization();
       return false;
     }
