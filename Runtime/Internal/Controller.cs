@@ -419,6 +419,7 @@ namespace Yamadev.YamaStream
     {
       if (!CanControl || IsPlaying) return;
       TakeOwnership();
+      if (SharesPlayback && BeginsOnceMoved) ResetSyncedVideoTime();
       ShareVideoPlace();
       // Paused while the start was waited for: it is waited for again.
       bool started = !SharesPlayback || HasSyncedVideoTime || IsPicture;
@@ -446,6 +447,7 @@ namespace Yamadev.YamaStream
       if ((IsStarting && !CanControl) || SyncedState == PlayerState.Idle || (SyncedState == PlayerState.Paused && !IsPlaying)) return;
       bool wasPlaying = IsPlaying;
       TakeOwnership();
+      if (SharesPlayback && StartsFromElsewhere) ShareVideoTime(PickInSection(0f));
       ShareVideoPlace();
       _syncedState = (byte)PlayerState.Paused;
       if (_moveHeld) RememberPlace(_movedTo);

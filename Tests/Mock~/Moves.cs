@@ -41,6 +41,8 @@ public partial class Case
     ["early"] = x => x.Early(),
     ["returns"] = x => x.Returns(),
     ["just-ready"] = x => x.JustReady(),
+    ["moment"] = x => x.Moment(),
+    ["chain"] = x => x.Chain(),
     ["anew"] = x => x.Anew(),
     ["older"] = x => x.Older(),
     ["row"] = x => x.Row(),
