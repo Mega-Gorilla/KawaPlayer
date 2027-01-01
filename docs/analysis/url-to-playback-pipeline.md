@@ -308,14 +308,14 @@ Controller.AfterVideoStarted()              (Controller.Events.cs:103-112)
 
 別の UdonBehaviour のプロパティを読むと（`_controller.Stopped` など）、そのたびにごみ（GC のメモリ）が出る。毎フレーム動く処理は、それを読む回数を減らしてある（#356）。
 
-**Controller.Update()** (Controller.cs):
+**Controller.Update()** (`Controller.Placement.cs`)
 ```csharp
 private void Update()
 {
     // 1 秒ごとにだけハンドラーに聞く。再生中でなければ 1 秒後にまた聞く
     if (Time.time - _lastSync <= SYNC_INTERVAL) return;
+    _lastSync = Time.time;
     if (IsPlaying) CheckVideoTime();  // 時刻同期チェック
-    else _lastSync = Time.time;
 }
 ```
 

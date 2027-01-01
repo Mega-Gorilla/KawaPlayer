@@ -73,7 +73,6 @@ namespace Yamadev.YamaStream
     private int _chosenPlaylistIndex;
     private int _chosenTrackIndex;
     private string _chosenPlaylistKey = string.Empty;
-    private int _lastSetTimeFrame = 0;
     private float _lastLoadTime = 0f;
     private bool _checkRepeatRunning = false;
     private string _uiLanguage = string.Empty;
@@ -108,16 +107,6 @@ namespace Yamadev.YamaStream
       InitializeAudio();
 
       RegisterHandlerListeners();
-    }
-
-    // The time is checked before the handler is asked: IsPlaying is a call
-    // into another behaviour, whose answer made garbage, and was asked every
-    // frame (#356). While not playing, it is asked again a second later.
-    private void Update()
-    {
-      if (Time.time - _lastSync <= SYNC_INTERVAL) return;
-      if (IsPlaying) CheckVideoTime();
-      else _lastSync = Time.time;
     }
 
     // Whoever plays, stops, seeks or changes a setting that everyone shares
@@ -760,43 +749,6 @@ namespace Yamadev.YamaStream
       }
 
       SendCustomEventDelayedSeconds(nameof(_CheckRepeat), 0.5f);
-    }
-
-    public void SetTime(float time)
-    {
-      if (!CanControl || IsLive || IsPicture || Time.frameCount == _lastSetTimeFrame) return;
-      _lastSetTimeFrame = Time.frameCount;
-
-      TakeOwnership();
-      if (SharesPlayback)
-      {
-        if (IsStarting)
-        {
-          _syncedState = (byte)PlayerState.Playing;
-          ApplySyncedState();
-        }
-        // Chosen on this player's screen, whose delay the others do not have.
-        ShareVideoTime(time - _localDelay);
-        RememberPlace(time);
-        _beforeBeginning = false;
-        RequestSerialization();
-      }
-      PrintLog($"{ActiveHandler.Type.GetString()}: Set video time: {time}.");
-      MoveVideo(time);
-    }
-
-    // Places this player's video by the shared time, without sharing a time:
-    // following the shared time is not a seek by the owner. Going through
-    // SetTime made the owner send everyone the time they already had, each
-    // time its own video drifted or reloaded (issue #235). The one seek a frame
-    // is for shared ones: a script may pause and then seek, or seek and then
-    // change the delay.
-    private void SeekLocal(float time)
-    {
-      if (IsLive) return;
-
-      PrintLog($"{ActiveHandler.Type.GetString()}: Follow the shared time: {time}.");
-      MoveVideo(time);
     }
 
     public object[] Track

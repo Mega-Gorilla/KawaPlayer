@@ -131,13 +131,10 @@ namespace Yamadev.YamaStream
       // A ready peer is still waiting. Keep the owner's retry count until
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
-      _lastCheckedVideoTime = -1f;
       // The video of the track chosen before may have got ready first and
       // played until now (BaseVideoPlayerHandler): what it left is over.
       _startRequested = false;
-      ForgetVideoPlace();
-      RememberLength();
-      if (ActiveHandler.TookPlace) ForgetPlaceChosen();
+      RecordReadyVideo();
       if (ActiveHandler.TookPlace && OwnsPlayback)
       {
         if (SharesPlayback && !IsStarting) StartAgain();

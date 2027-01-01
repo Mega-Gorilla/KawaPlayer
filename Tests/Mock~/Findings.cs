@@ -451,18 +451,24 @@ public partial class Case
     Add(h + "a is not at the beginning", Math.Abs(P(a)) > .02, $"seed {seed} {P(a):0.00}");
   }
 
-  // Play before the move is made. A shared zero is not a restart (F43).
-  void F43()
+  // Resume before the queued seek. The local choice wins first (F43).
+  // After drift checks resume, only this player should have the extra 3 s.
+  void ResumeWithDelay(float chosen)
   {
     Begin(avpro: seed % 2 == 0);
     BaseVRCVideoPlayer.StartF = BaseVRCVideoPlayer.SeekF = 0;
-    if (!ChooseInPause(3f, .08, .20, .5f)) { Add(h + "no Ready", true, $"seed {seed}"); return; }
+    const float delay = 3f;
+    if (!ChooseInPause(delay, .08, .20, chosen)) { Add(h + "no Ready", true, $"seed {seed}"); return; }
     Go(.10);
     Op(b, "resume", () => b.k.Play());
     Go(.28);
     Add(h + "waited to start again", b.k.SyncedState != PS.Playing, $"seed {seed}");
     Go(1);
-    Add(h + "lost the chosen place on resume", Math.Abs(P(b) - 1.78) > .06, $"seed {seed} {P(b):0.00}");
+    Add(h + "lost the chosen place on resume", Math.Abs(P(b) - (chosen + 1.28)) > .06, $"seed {seed} {P(b):0.00}");
+    Go(6);
+    double shared = Math.Max(0, chosen - delay) + 7.28;
+    Add(h + "peer moved off the shared clock", Math.Abs(P(a) - shared) > .06, $"seed {seed} {P(a):0.00}");
+    Add(h + "local delay not restored", Math.Abs(P(b) - (shared + delay)) > .06, $"seed {seed} {P(b):0.00}");
   }
 
   // b has told its end, and plays in the pause while a place waits, or none does: over once.

@@ -7,14 +7,6 @@ namespace Yamadev.YamaStream
 {
   public partial class Controller
   {
-    // Every client checks its video against the shared time once a second,
-    // and seeks only when it is 0.9 s of real time off (issue #235). The 0.9 s
-    // is VizVid's, though VizVid checks every 0.5 s and measures the 0.9 s in
-    // video time, not real time. The 0.3 s used before was less than what a
-    // seek itself costs, so a client that seeked was off again by the next
-    // check. They were fields, but no inspector showed them, and a value saved
-    // in a world would have kept the old timing.
-    private const float SYNC_INTERVAL = 1f;
     [UdonSynced] private float _syncedVideoTime = 0;
     // The server time (Networking.GetServerTimeInMilliseconds) when
     // _syncedVideoTime was taken, or 0 while there is none. GetNetworkDateTime,
@@ -39,20 +31,13 @@ namespace Yamadev.YamaStream
     private int _appliedTrackVersion = 0;
     private string _appliedUrl = string.Empty;
     private int _appliedHandlerIndex = 0;
-    private float _lastSync = 0;
-    // Where the video was at the last check.
-    private float _lastCheckedVideoTime = -1f;
     // The shared time last placed by: a new one is the owner's seek, pause or
     // play, and is followed exactly, while other synced changes are not.
     private int _appliedSyncedServerTimeMs = 0;
-    private float _localDelay = 0;
 
     // A load can finish before or after the owner's state arrives. Both
     // paths use this decision, as does a new owner already ready to start.
     private bool _startRequested;
-    // This player's delay puts its video before the beginning, where it cannot
-    // be: it is placed once the shared place has gone far enough.
-    private bool _beforeBeginning;
 
     private void ApplySyncedState()
     {
@@ -70,38 +55,7 @@ namespace Yamadev.YamaStream
       switch (SyncedState)
       {
         case PlayerState.Starting:
-          if (!SharesPlayback)
-          {
-            // It started here before someone still loading, who had not heard
-            // of that, became the owner: the start is theirs to give now.
-            if (IsPlaying) ActiveHandler.Pause();
-            break;
-          }
-          if (_startRequested) break;
-          // Seen already, it is not played again in place of the track chosen.
-          if (AwaitsChosen)
-          {
-            if (ActiveHandler.AtEnd) SettleEnd(false);
-            // Paused as the owner's was over, it stands short of its end here.
-            else if (!WaitForAnswer(false)) FinishTrack();
-            break;
-          }
-          // Moved a moment ago, by the time of the video before it: moved once
-          // more now, for the beginning, it might stand still.
-          if (Time.time < ActiveHandler.MovesLostUntil)
-          {
-            if (IsPlaying) ActiveHandler.Pause();
-            if (LookAgain(ActiveHandler.MovesLostUntil)) NotifyTrackSynced();
-            break;
-          }
-          _startRequested = true;
-          ActiveHandler.Play();
-          if (!_startRequested || !ActiveHandler.HasStarted) break;
-          // One that started here before, while the player was someone
-          // else's, was paused then, and AVPro tells of no second start. It
-          // starts for everyone from the beginning, as at the first start:
-          // the place it was paused at has this player's own delay in it.
-          StartFromBeginning();
+          ApplyStartingState();
           break;
         case PlayerState.Playing:
           // One that ended here stays there until it is moved from its end.
@@ -113,22 +67,37 @@ namespace Yamadev.YamaStream
       }
     }
 
-    public float LocalDelay
+    private void ApplyStartingState()
     {
-      get => _localDelay;
-      set
+      // A new owner may still be loading even if playback already began here.
+      if (!SharesPlayback)
       {
-        if (value == _localDelay) return;
-        _localDelay = value;
-        ForgetPlaceChosen();
-        PlaceVideo(0f);
-        int len = _listeners.Length;
-        for (int i = 0; i < len; i++)
-        {
-          var listener = _listeners[i];
-          if (Utilities.IsValid(listener)) listener.AfterLocalDelayChanged(_localDelay);
-        }
+        if (IsPlaying) ActiveHandler.Pause();
+        return;
       }
+      if (_startRequested) return;
+
+      // Do not replay the previous video while waiting for the selected one.
+      if (AwaitsChosen)
+      {
+        if (ActiveHandler.AtEnd) SettleEnd(false);
+        else if (!WaitForAnswer(false)) FinishTrack();
+        return;
+      }
+
+      // A second seek just after Ready may leave the player stuck.
+      if (Time.time < ActiveHandler.MovesLostUntil)
+      {
+        if (IsPlaying) ActiveHandler.Pause();
+        if (LookAgain(ActiveHandler.MovesLostUntil)) NotifyTrackSynced();
+        return;
+      }
+
+      _startRequested = true;
+      ActiveHandler.Play();
+      // Play may have called AfterVideoStarted already. AVPro can also
+      // resume a previously started video without a second start callback.
+      if (_startRequested && ActiveHandler.HasStarted) StartFromBeginning();
     }
 
     private void ShareVideoTime(float time)
