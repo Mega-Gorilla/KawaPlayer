@@ -62,7 +62,11 @@ namespace Yamadev.YamaStream
         StopAndReport();
         return;
       }
-      if (Stopped || IsLoading || !ActiveHandler.IsReady) return;
+      if (Stopped || IsLoading) return;
+      // The next video can already be opening. It cannot cancel the previous
+      // end until Ready arrives on time, even if the two callbacks race.
+      if (IsStarting && SharesPlayback && SettleAnswer(false)) return;
+      if (!ActiveHandler.IsReady) return;
       switch (SyncedState)
       {
         case PlayerState.Starting:

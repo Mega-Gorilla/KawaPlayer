@@ -302,6 +302,7 @@ namespace Yamadev.YamaStream
       _lastMoveTime = Time.time;
       if (ShowsLastPictures && time >= Duration - ActiveHandler.LastPictures) HoldMove();
       else ActiveHandler.Time = time;
+      if (ActiveHandler.MovedFromEnd) _answerUntil = 0f;
       // The one that waits is made all the same when this one may be lost or
       // is held, or an end is still to be told with it (_PlaceWaitingVideo).
       if (sure && !_moveHeld && !ActiveHandler.AtEnd) _placeAt = 0f;
@@ -427,11 +428,18 @@ namespace Yamadev.YamaStream
       return true;
     }
 
-    // Ready has already replaced the video. Settle the previous end before
-    // clearing it, just as if the delayed check had run first.
-    private bool FinishLateAnswer()
+    // The same deadline applies at Ready, on the delayed check and on resume.
+    // A late Ready in a pause must leave the end pending until the owner plays.
+    private bool SettleAnswer(bool ready)
     {
-      if (!AnswerExpired || SyncedState == PlayerState.Paused) return false;
+      if (_answerUntil == 0f) return false;
+      if (!AnswerExpired)
+      {
+        if (ready) return false;
+        LookAgain(_answerUntil);
+        return true;
+      }
+      if (SyncedState == PlayerState.Paused) return OwnsPlayback;
       if (_endNews == EndNews.Held && EndsTrack) CompleteEnd();
       else if (IsStarting && OwnsPlayback) FinishTrack();
       else return false;

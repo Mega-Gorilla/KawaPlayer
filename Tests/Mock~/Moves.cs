@@ -58,6 +58,7 @@ public partial class Case
     ["limit-edge"] = x => x.LimitEdge(),
     ["f43"] = x => x.F43(),
     ["f44"] = x => x.F44(),
+    ["held"] = x => x.HeldAnswer(),
     ["single"] = x => x.SingleLoad(),
     ["f45"] = x => x.F45(),
     ["known"] = x => x.Known(),

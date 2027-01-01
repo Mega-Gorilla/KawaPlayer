@@ -82,6 +82,38 @@ public partial class Case
     Add("wrong end count", ends[0] != (chosen ? 0 : 1), $"{what} {ends[0]}");
   }
 
+  // A is over. B can still be opening at the deadline, or first become ready
+  // while paused. Count from the actual load, including the time spent opening.
+  void HeldAnswer()
+  {
+    double ready = new[] { -1.0, 59.96, 60.0, 60.02, 60.48 }[seed / 16 % 5];
+    bool pause = (seed & 2) != 0, checkFirst = (seed & 4) != 0;
+    Begin(play: false, avpro: seed % 2 == 0);
+    BaseVRCVideoPlayer.StartF = BaseVRCVideoPlayer.SeekF = 0;
+    double opening = (seed & 8) != 0 ? .6 : 0;
+    BaseVRCVideoPlayer.OpenT = opening;
+    Two(4, 30, (7, ready < 0 ? -1 : ready - opening - .001));
+    double began = a.c.lastLoad;
+    Go(30);
+    if (pause) Add("cannot pause", !Press(a, true), $"seed {seed}");
+    Go(began + 59.94 - r.w.now);
+    for (int j = 0; j < 4; j++) r.w.Step(checkFirst);
+    bool chosen = ready > 0 && ready <= 60;
+    string what = $"seed {seed} ready {ready} opening {opening}";
+    if (pause)
+    {
+      Go(2);
+      Add("advanced while paused", Cur() != "p1" || ends[0] != 0 || a.k.IsPlaying, what);
+      Add("cannot resume", !Press(a, false), what);
+    }
+    int wantedEnds = chosen ? 0 : 1;
+    Add("wrong end count at decision", ends[0] != wantedEnds, what);
+    Go(6);
+    string expected = chosen ? "p1" : "p2";
+    Add("wrong track", Cur() != expected || r.cl.Any(x => !Plays(x, expected)), what);
+    Add("wrong end count", ends[0] != wantedEnds, what);
+  }
+
   // A move back is on its way as b's video ends. Its show must stand with it (F45).
   void F45()
   {

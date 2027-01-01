@@ -127,7 +127,7 @@ namespace Yamadev.YamaStream
 
     public override void AfterVideoReady()
     {
-      if (FinishLateAnswer()) return;
+      if (SettleAnswer(true)) return;
       // A ready peer is still waiting. Keep the owner's retry count until
       // playback really starts: Ready followed by an error is not success.
       if (!IsStarting) _errorRetryCount = 0;
