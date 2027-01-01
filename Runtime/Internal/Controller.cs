@@ -422,7 +422,12 @@ namespace Yamadev.YamaStream
       bool started = !SharesPlayback || HasSyncedVideoTime || IsPicture;
       if (started) _syncedState = (byte)PlayerState.Playing;
       else _syncedState = (byte)PlayerState.Starting;
-      if (started && !ActiveHandler.AtEnd) ActiveHandler.Play();
+      if (started && !ActiveHandler.AtEnd)
+      {
+        // Ready can have replaced the video while paused, even in local mode.
+        if (SettleAnswer(false)) return;
+        ActiveHandler.Play();
+      }
       else
       {
         // Paused while its video had ended here already: that has no end to

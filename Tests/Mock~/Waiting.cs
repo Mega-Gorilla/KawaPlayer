@@ -86,32 +86,48 @@ public partial class Case
   // while paused. Count from the actual load, including the time spent opening.
   void HeldAnswer()
   {
-    double ready = new[] { -1.0, 59.96, 60.0, 60.02, 60.48 }[seed / 16 % 5];
-    bool pause = (seed & 2) != 0, checkFirst = (seed & 4) != 0;
-    Begin(play: false, avpro: seed % 2 == 0);
+    double ready = new[] { -1.0, 59.96, 60.0, 60.02, 60.48 }[seed / 8 % 5];
+    int action = seed / 40 % 11;
+    // Keep playing (shared or local), then pause with no seek, seek to the
+    // end, or seek back. Resume as the owner, locally or as the other person.
+    bool pause = action >= 2, back = action >= 8;
+    int who = pause ? (action - 2) % 3 : action;
+    bool local = who == 1, checkFirst = (seed & 2) != 0;
+    Begin(local: local, play: false, avpro: seed % 2 == 0);
     BaseVRCVideoPlayer.StartF = BaseVRCVideoPlayer.SeekF = 0;
-    double opening = (seed & 8) != 0 ? .6 : 0;
+    double opening = (seed & 4) != 0 ? .6 : 0;
     BaseVRCVideoPlayer.OpenT = opening;
     Two(4, 30, (7, ready < 0 ? -1 : ready - opening - .001));
     double began = a.c.lastLoad;
+    var person = who == 2 ? b : a;
+    int id = person.c.id;
+    string what = $"seed {seed} ready {ready} opening {opening}";
     Go(30);
-    if (pause) Add("cannot pause", !Press(a, true), $"seed {seed}");
+    if (pause) Add("cannot pause", !Press(a, true), what);
+    if (action >= 5)
+    {
+      Go(1);
+      Op(a, "seek", () => a.k.SetTime(back ? 1f : 4f));
+    }
     Go(began + 59.94 - r.w.now);
     for (int j = 0; j < 4; j++) r.w.Step(checkFirst);
-    bool chosen = ready > 0 && ready <= 60;
-    string what = $"seed {seed} ready {ready} opening {opening}";
     if (pause)
     {
       Go(2);
-      Add("advanced while paused", Cur() != "p1" || ends[0] != 0 || a.k.IsPlaying, what);
-      Add("cannot resume", !Press(a, false), what);
+      Add("advanced while paused", Cur() != "p1" || ends.Any(n => n != 0) || r.cl.Any(x => x.k.IsPlaying), what);
+      Add("cannot resume", !Press(person, false), what);
     }
-    int wantedEnds = chosen ? 0 : 1;
-    Add("wrong end count at decision", ends[0] != wantedEnds, what);
-    Go(6);
+    bool chosen = ready > 0 && (ready <= 60 || back);
+    Add("wrong end count at decision", ends[id] != (chosen || back ? 0 : 1), what);
+    if (back && ready < 0)
+    {
+      Go(1);
+      Add("lost the move back", !Plays(person, "p0") || Math.Abs(P(person) - 2) > .25, what);
+    }
+    Go(9);
     string expected = chosen ? "p1" : "p2";
     Add("wrong track", Cur() != expected || r.cl.Any(x => !Plays(x, expected)), what);
-    Add("wrong end count", ends[0] != wantedEnds, what);
+    Add("wrong end count", ends[id] != (chosen ? 0 : 1), what);
   }
 
   // A move back is on its way as b's video ends. Its show must stand with it (F45).

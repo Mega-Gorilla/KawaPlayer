@@ -407,7 +407,10 @@ namespace Yamadev.YamaStream
 
     // Ready wins on the deadline frame, regardless of the order of the two
     // callbacks. A check on that frame simply asks again on the next one.
-    private bool AnswerExpired => _answerUntil > 0f && Time.time > _answerUntil;
+    // Load time + 60 and the clock on that frame can round to adjacent
+    // floats. Allow one representable step at the deadline (23 fraction bits).
+    private const float FLOAT_PRECISION = 1f / (1 << 23);
+    private bool AnswerExpired => _answerUntil > 0f && Time.time - _answerUntil > _answerUntil * FLOAT_PRECISION;
 
     private bool WaitForAnswer(bool first)
     {
@@ -429,7 +432,7 @@ namespace Yamadev.YamaStream
     }
 
     // The same deadline applies at Ready, on the delayed check and on resume.
-    // A late Ready in a pause must leave the end pending until the owner plays.
+    // Anyone can resume. Keep the end pending on each player during a pause.
     private bool SettleAnswer(bool ready)
     {
       if (_answerUntil == 0f) return false;
@@ -439,7 +442,7 @@ namespace Yamadev.YamaStream
         LookAgain(_answerUntil);
         return true;
       }
-      if (SyncedState == PlayerState.Paused) return OwnsPlayback;
+      if (SyncedState == PlayerState.Paused) return true;
       if (_endNews == EndNews.Held && EndsTrack) CompleteEnd();
       else if (IsStarting && OwnsPlayback) FinishTrack();
       else return false;
