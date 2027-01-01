@@ -35,6 +35,75 @@ public partial class Case
     Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
   }
 
+  // One unanswered load alone never starts the overlap timeout.
+  void SingleLoad()
+  {
+    Begin(play: false, avpro: seed % 2 == 0);
+    a.c.LoadTime = _ => 62;
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(61);
+    Add(h + "single load timed out", Cur() != "p0" || b.k.IsPlaying || ends[0] != 0, $"seed {seed}");
+    Go(3);
+    Add(h + "single load did not play", r.cl.Any(x => !Plays(x, "p0") || x.vp[vi].urlsAsked != 1), $"seed {seed}");
+  }
+
+  // The earlier one reaches the end again while a move is due. Vary the answer,
+  // early events, a dropped frame and the order of Ready and the end check (F44).
+  void F44()
+  {
+    double load = new[] { -1.0, 59.96, 60.0, 60.02 }[seed % 4];
+    bool gap = (seed & 8) != 0, delayedFirst = (seed & 16) != 0;
+    Begin(play: false, avpro: false);
+    BaseVRCVideoPlayer.StartF = BaseVRCVideoPlayer.SeekF = 0;
+    Two(4, 30, (7, load));
+    double began = a.c.lastLoad;
+    foreach (var x in r.cl) x.c.Early = (seed & 4) == 0 ? 0 : .005;
+    Go(30);
+    Add("cannot pause", !Press(a, true), $"seed {seed}");
+    Go(began + 31 - r.w.now);
+    Op(a, "seek", () => a.k.SetTime(3.965f));
+    Go(began + 59.94 - r.w.now);
+    Add("cannot resume", !Press(a, false), $"seed {seed}");
+    Until(() => Plays(a, "p1"), began + 59.98 - r.w.now);
+    if (!Plays(a, "p1")) r.w.Step(delayedFirst, gap ? .04 : .02);
+
+    // The first frame after 60 s is too late, even for a Ready due on a missed frame.
+    bool chosen = load == 59.96 || load == 60 && !gap;
+    Until(() => Cur() != "p1" || Plays(a, "p1"), 1);
+    double at = r.w.now - began;
+    string what = $"seed {seed} at {at:0.00}";
+    Add("wrong decision frame", Math.Abs(at - (chosen ? load : 60.02)) > .001, what);
+    Go(5);
+    string expected = chosen ? "p1" : "p2";
+    Add("wrong track", Cur() != expected || r.cl.Any(x => !Plays(x, expected)),
+      $"{what} {Cur()} {a.vp[vi].url} {b.vp[vi].url}");
+    if (chosen) Add("not from the beginning", r.cl.Any(x => Math.Abs(P(x) - 5) > .5),
+      $"{what} {P(a):0.00} {P(b):0.00}");
+    Add("wrong end count", ends[0] != (chosen ? 0 : 1), $"{what} {ends[0]}");
+  }
+
+  // A move back is on its way as b's video ends. Its show must stand with it (F45).
+  void F45()
+  {
+    Begin(dur: 10, avpro: seed % 2 == 0, play: false);
+    BaseVRCVideoPlayer.StartF = BaseVRCVideoPlayer.SeekF = 0;
+    var show = Timeline(b, "p0");
+    Op(a, "p0", () => a.k.PlayTrack(a.pl, 0));
+    Go(6.2);
+    Op(a, "seek", () => a.k.SetTime(8.35f));
+    b.c.LoadTime = _ => 1.4;
+    int k = ready[1];
+    Op(b, "resync", () => b.k.Reload());
+    if (!Until(() => ready[1] > k, 4)) { Add(h + "no Ready", true, $"seed {seed}"); return; }
+    Op(a, "back", () => a.k.SetTime(2f));
+    Add(h + "end not held", !Until(() => b.k.IsEndHeld, .8), $"seed {seed}");
+    Go(.18);
+    Add(h + "show ran past the end", show.on || Math.Abs(show.time - 10) > .02, $"seed {seed} {show.time:0.00}");
+    Go(1.6);
+    Add(h + "show did not follow the move", !show.on || !Plays(b, "p0") || Math.Abs(P(b) - show.time) > .1,
+      $"seed {seed} {P(b):0.00} {show.time:0.00}");
+  }
+
   // The one whose choice it was leaves while the earlier one plays, or once it is over.
   void Leaves()
   {

@@ -21,10 +21,14 @@ public class World
   public Action stepped;
   public Func<string, double> Dur = s => 200;
   public void At(double t, Action a) => net.Enqueue(a, (t, seq++));
-  public void Step()
+  // Ready and a delayed event due on the same frame can arrive in either order.
+  public void Step(bool delayedFirst = false, double seconds = .02)
   {
-    now += 0.02;
+    now += seconds;
     frame++;
+    if (delayedFirst)
+      foreach (var c in clients)
+        if (!c.gone) c.In(c.RunDelayed);
     while (net.TryPeek(out _, out var k) && k.Item1 <= now)
     {
       var a = net.Dequeue();
@@ -94,7 +98,7 @@ public class Client
     }
   }
 
-  public void Step() => In(() =>
+  public void RunDelayed()
   {
     for (int i = 0; i < delayed.Count;)
     {
@@ -108,7 +112,11 @@ public class Client
       else
         i++;
     }
+  }
 
+  public void Step() => In(() =>
+  {
+    RunDelayed();
     foreach (var p in players)
       w.Run(p.Tick);
     foreach (var b in all)

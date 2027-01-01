@@ -245,7 +245,7 @@ namespace Yamadev.YamaStream.Modules.TimelineSync
       {
         case PlayerState.Playing:
           // Nobody else goes on where nothing is shared.
-          bool goesOn = _controller.HasSharedVideoTime && !_controller.IsEndHeldByOwner;
+          bool goesOn = _controller.HasSharedVideoTime && !_controller.StandsAtEnd;
           if (_running)
           {
             if (_controller.IsEndHeld && !goesOn) PauseTimeline(StoppedPlace);

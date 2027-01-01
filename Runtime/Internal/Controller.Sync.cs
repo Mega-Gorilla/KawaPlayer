@@ -77,13 +77,9 @@ namespace Yamadev.YamaStream
           // Seen already, it is not played again in place of the track chosen.
           if (AwaitsChosen)
           {
-            if (Time.time < ActiveHandler.GivesWayUntil)
-            {
-              if (LookAgain(ActiveHandler.GivesWayUntil)) NotifyTrackSynced();
-            }
-            else if (ActiveHandler.AtEnd) SettleEnd(false);
+            if (ActiveHandler.AtEnd) SettleEnd(false);
             // Paused as the owner's was over, it stands short of its end here.
-            else FinishTrack();
+            else if (!WaitForAnswer(false)) FinishTrack();
             break;
           }
           // Moved a moment ago, by the time of the video before it: moved once

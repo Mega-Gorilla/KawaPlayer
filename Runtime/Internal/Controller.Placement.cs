@@ -58,6 +58,9 @@ namespace Yamadev.YamaStream
     private bool _endedAsOwner;
     // When _SettleWaitingEnd is due, or 0 for never.
     private float _settleAt;
+    // The handler counts the answer before AfterVideoReady. Keep the deadline
+    // we were waiting for, independently of when the next check runs.
+    private float _answerUntil;
 
     // While its video waits to be placed it is not where it belongs, so that
     // its end, its loop or a repeated section's end is not gone by.
@@ -91,9 +94,10 @@ namespace Yamadev.YamaStream
     // The video here stands at its end, while the track goes on.
     public bool IsEndHeld => SyncedState == PlayerState.Playing && _endNews == EndNews.Held;
 
-    // So it does for the owner, who took over the time of another video. Nobody
-    // may be left who has that one, so what goes along with it stands as well.
-    public bool IsEndHeldByOwner => IsEndHeld && IsSameLength(Duration, _ownerLength);
+    // What goes along with the video stands as well: until it is placed, and
+    // for the owner who took over the time of another video, which nobody may
+    // be left to have.
+    public bool StandsAtEnd => IsEndHeld && (PlaceBooked || IsSameLength(Duration, _ownerLength));
 
     // That one is over for everyone, and another load may not be answered yet.
     // Without one, it was the track chosen, unless the one it took the place of
@@ -127,8 +131,7 @@ namespace Yamadev.YamaStream
     // it tells anything of the video that comes next.
     private void ForgetVideoPlace()
     {
-      _endNews = EndNews.None;
-      _settleAt = 0f;
+      ClearEnd();
       _placeAt = 0f;
       _placeHeld = false;
       _moveHeld = false;
@@ -200,8 +203,10 @@ namespace Yamadev.YamaStream
 
     // Everyone is to begin, and the owner's video still stands elsewhere than
     // at the beginning: in a pause, where that place is shared already, or as
-    // the start is waited for (ApplySyncedState).
-    private bool BeginsOnceMoved => PlaceBooked && HasSyncedVideoTime && _syncedVideoTime == 0f && !_syncedLive;
+    // the start is waited for (ApplySyncedState). Not where this player chose
+    // the place, which the delay may bring to 0 for the others.
+    private bool BeginsOnceMoved => PlaceBooked && _placeChosen < 0f
+      && HasSyncedVideoTime && _syncedVideoTime == 0f && !_syncedLive;
     private bool StartsFromElsewhere => IsStarting && !_startRequested && ActiveHandler.IsReady && !HasNoLength
       && (_movedTo > 0f || ActiveHandler.HasStarted) && !AwaitsChosen;
 
@@ -353,10 +358,17 @@ namespace Yamadev.YamaStream
     #endregion
 
     #region The end
+    private void ClearEnd()
+    {
+      _endNews = EndNews.None;
+      _settleAt = 0f;
+      _answerUntil = 0f;
+    }
+
     // It plays, also from where it was moved back to from its end.
     private void PlayOn()
     {
-      _endNews = EndNews.None;
+      ClearEnd();
       if (ActiveHandler.PlaceAgainAt > 0f) PlaceVideo(ActiveHandler.PlaceAgainAt);
       ForgetPlaceChosenOncePlaced();
     }
@@ -369,10 +381,6 @@ namespace Yamadev.YamaStream
         return;
       }
       DropHeldMove();
-      // The owner had moved it already, and it waits here to be placed. Not
-      // placed right now: Unity Video Player, moved and played from within
-      // this notice, often tells of its end again.
-      if (PlaceBooked) PlaceVideo(Time.time + PLACE_WAIT);
       SettleEnd(true);
     }
 
@@ -390,8 +398,54 @@ namespace Yamadev.YamaStream
     {
       if (_settleAt == until) return false;
       _settleAt = until;
-      SendCustomEventDelayedSeconds(nameof(_SettleWaitingEnd), until - Time.time);
+      float left = until - Time.time;
+      if (left <= DELAYED_EVENT_MARGIN) SendCustomEventDelayedFrames(nameof(_SettleWaitingEnd), 1);
+      else SendCustomEventDelayedSeconds(nameof(_SettleWaitingEnd), left);
       return true;
+    }
+
+    // Ready wins on the deadline frame, regardless of the order of the two
+    // callbacks. A check on that frame simply asks again on the next one.
+    private bool AnswerExpired => _answerUntil > 0f && Time.time > _answerUntil;
+
+    private bool WaitForAnswer(bool first)
+    {
+      float until = ActiveHandler.GivesWayUntil;
+      bool changed = first || until != _answerUntil;
+      _answerUntil = until;
+      if (until == 0f || AnswerExpired) return false;
+      LookAgain(until);
+      // When the owner's earlier video ends, nobody should follow its time.
+      if (SharesPlayback && SyncedState == PlayerState.Playing && !_syncedLive && HasSharedVideo)
+      {
+        WaitForStart();
+        _syncedLength = Duration;
+        RequestSerialization();
+        changed = true;
+      }
+      if (changed) NotifyTrackSynced();
+      return true;
+    }
+
+    // Ready has already replaced the video. Settle the previous end before
+    // clearing it, just as if the delayed check had run first.
+    private bool FinishLateAnswer()
+    {
+      if (!AnswerExpired || SyncedState == PlayerState.Paused) return false;
+      if (_endNews == EndNews.Held && EndsTrack) CompleteEnd();
+      else if (IsStarting && OwnsPlayback) FinishTrack();
+      else return false;
+      return true;
+    }
+
+    // Only a real move back should postpone the decision about the other load.
+    private void CheckEndPlace()
+    {
+      if (!PlaceBooked || ActiveHandler.GivesWayUntil == 0f || SyncedState != PlayerState.Playing
+        || !HasSyncedVideoTime || IsLive || RepeatUtils.IsOn(_repeat)) return;
+      float rest = Duration - OwnVideoPlace();
+      if (rest <= 0f) _placeAt = 0f;
+      else LookAgain(Time.time + rest / Mathf.Max(_speed, 0.1f));
     }
 
     // Asked whenever the answer may have changed: as the video ends (notice),
@@ -401,46 +455,40 @@ namespace Yamadev.YamaStream
     {
       if (Stopped || IsLoading || !ActiveHandler.AtEnd) return;
       bool first = notice && _endNews == EndNews.None;
-      if (first) _endedAsOwner = OwnsPlayback;
+      if (first)
+      {
+        _endedAsOwner = OwnsPlayback;
+        _endNews = EndNews.Held;
+      }
 
-      // It may have to be elsewhere, or the track goes on with the video that
-      // is still to come.
+      CheckEndPlace();
       if (PlaceBooked)
       {
-        if (first) _endNews = EndNews.Held;
+        // Moving and playing in Unity's end callback can trigger another end.
+        if (notice) PlaceVideo(Time.time + PLACE_WAIT);
+        if (first) NotifyTrackSynced();
         return;
       }
-      if (Time.time < ActiveHandler.GivesWayUntil)
-      {
-        if (first) _endNews = EndNews.Held;
-        bool news = LookAgain(ActiveHandler.GivesWayUntil) || first;
-        // Over for everyone: all wait for the start of the track chosen, which
-        // no time is shared for. Another may have the chosen one already.
-        if (SharesPlayback && SyncedState == PlayerState.Playing && !_syncedLive && HasSharedVideo)
-        {
-          WaitForStart();
-          _syncedLength = Duration;
-          RequestSerialization();
-          ApplySyncedState();
-          news = true;
-        }
-        if (news) NotifyTrackSynced();
-        return;
-      }
+      if (WaitForAnswer(first)) return;
       // Paused meanwhile, it waits for the next play.
       if (SyncedState == PlayerState.Paused && !first) return;
       // The start is the owner's to give, and so is what comes in its place.
       if (IsStarting && !OwnsPlayback) return;
+      CompleteEnd();
+    }
 
-      // A live stream loaded again after it was over, as a recording, may have
-      // ended here while it went on for the others: that ends no track, whoever
-      // the owner is by now.
-      bool finishes = OwnsPlayback && (_endedAsOwner || !HasSharedLiveTime);
+    // A recording of a live stream may end here while the others still watch
+    // the stream. Taking ownership later does not end it for everyone.
+    private bool EndsTrack => OwnsPlayback && (_endedAsOwner || !HasSharedLiveTime);
+
+    private void CompleteEnd()
+    {
+      _answerUntil = 0f;
       // Read before the track ends, which forgets it.
       bool told = _endNews == EndNews.Told;
       _endNews = EndNews.Told;
       if (!told) _noticesUnderWay++;
-      if (finishes) FinishTrack();
+      if (EndsTrack) FinishTrack();
       if (told) return;
 
       int playback = _playbackNotice;

@@ -421,27 +421,48 @@ public partial class Case
     if (pending && left) Add(what + ": the last place is left out", !a.vp[vi].asked.Skip(asked).Any(x => x > to - .02), $"seed {seed}");
   }
 
-  // b chooses a place in a pause while an earlier one waits to be made: that one does not take its place.
-  void F19()
+  // b chooses a place in a pause while an earlier one waits to be made.
+  bool ChooseInPause(float delay, double afterReady, double afterSeek, float to)
   {
-    Begin();
     Op(a, "pause", () => a.k.Pause());
     Op(a, "seek 20", () => a.k.SetTime(20f));
     Go(1);
-    float delay = .2f + (float)rnd.NextDouble() * 2;
     Op(b, $"delay {delay:0.00}", () => b.k.LocalDelay = delay);
     Go(3);
     int k = ready[1];
     Op(b, "resync", () => b.k.Reload());
-    if (!Until(() => ready[1] > k, 8)) { Not(); return; }
-    Go(.05 + rnd.NextDouble() * .6);
+    if (!Until(() => ready[1] > k, 8)) return false;
+    Go(afterReady);
     Op(a, "seek 12", () => a.k.SetTime(12f));
-    Go(.15 + rnd.NextDouble());
-    float to = (float)rnd.NextDouble() * delay;
+    Go(afterSeek);
     Op(b, $"seek {to:0.00}", () => b.k.SetTime(to));
+    return true;
+  }
+
+  void F19()
+  {
+    Begin();
+    float delay = .2f + (float)rnd.NextDouble() * 2;
+    double afterReady = .05 + rnd.NextDouble() * .6, afterSeek = .15 + rnd.NextDouble();
+    float to = (float)rnd.NextDouble() * delay;
+    if (!ChooseInPause(delay, afterReady, afterSeek, to)) { Not(); return; }
     Go(3);
     Add(h + "the place chosen is lost", Math.Abs(P(b) - to) > .02, $"seed {seed} {P(b):0.00} want {to:0.00}");
     Add(h + "a is not at the beginning", Math.Abs(P(a)) > .02, $"seed {seed} {P(a):0.00}");
+  }
+
+  // Play before the move is made. A shared zero is not a restart (F43).
+  void F43()
+  {
+    Begin(avpro: seed % 2 == 0);
+    BaseVRCVideoPlayer.StartF = BaseVRCVideoPlayer.SeekF = 0;
+    if (!ChooseInPause(3f, .08, .20, .5f)) { Add(h + "no Ready", true, $"seed {seed}"); return; }
+    Go(.10);
+    Op(b, "resume", () => b.k.Play());
+    Go(.28);
+    Add(h + "waited to start again", b.k.SyncedState != PS.Playing, $"seed {seed}");
+    Go(1);
+    Add(h + "lost the chosen place on resume", Math.Abs(P(b) - 1.78) > .06, $"seed {seed} {P(b):0.00}");
   }
 
   // b has told its end, and plays in the pause while a place waits, or none does: over once.
@@ -617,7 +638,7 @@ public partial class Case
     Until(() => Cur() != "p1", began + 63 - r.w.now);
     double over = r.w.now - began;
     Go(2);
-    // Within the same frame, the answer and the end of the wait may come either way.
+    // F44 tests the boundary frame explicitly in both callback orders.
     if (Math.Abs(load - 60) < .03) { Not(); return; }
     if (load < 60) Add(h + "opened within the minute: does not play", Cur() != "p1" || a.vp[vi].url != "https://v/p1" || !a.k.IsPlaying, $"seed {seed} {load:0.00} {Cur()}");
     else Add(h + "not over at the minute", Cur() != "p2" || Math.Abs(over - 60) > .1, $"seed {seed} {load:0.00} {over:0.00} {Cur()}");
