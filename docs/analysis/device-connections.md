@@ -232,8 +232,9 @@ E3 の `SendCustomVideoEvent(名前)` は、リスナー全員に `SendCustomEve
 
 | 欄 | 渡す値 | 呼ぶ名前 | 返す値 | 入れる処理 |
 | --- | --- | --- | --- | --- |
-| `_urlInterceptor` | `interceptUrl`・`interceptSource` | `OnUrlSubmitted` | `interceptHandled`（`true` なら UIController は動画として再生しない） | `PlaylistLoaderBuildProcess`（URL 欄のある UI だけ） |
-| `_playlistRefreshHandler` | `refreshUrl`・`refreshSource` | `OnPlaylistRefreshRequested` | 無し | `PlaylistLoaderBuildProcess`（すべての UI） |
+| `_urlInterceptor` | `interceptUrl`・`interceptSource`・`interceptAddOnly`（再生せずに足すだけか） | `OnUrlSubmitted` | `interceptHandled`（`true` なら UIController は動画として再生しない） | `PlaylistLoaderBuildProcess`（URL 欄のある UI だけ） |
+| `_playlistRefreshHandler` | `refreshUrl`・`refreshKey`・`refreshSource`<br>`shareUrl` | `OnPlaylistRefreshRequested`<br>`OnShareUrlAsked` | 無し<br>`shareUrlOk`（URL を写すために見せてよいか） | `PlaylistLoaderBuildProcess`（すべての UI） |
+| `SearchPage._handler`（検索のページ、#145） | `searchSource`・`searchInput`・`searchPickKey`・`searchPickNumber`（ページは `searchFieldUrl` を読む） | `OnSearchSubmitted`・`OnSearchResultPicked`・`OnSearchResultAddPicked`・`OnSearchAddPressed`・`OnSearchPlaylistsChanged` | 無し（`PlaylistSearch` が、ページのメソッドを型で呼んで答える） | `PlaylistLoaderBuildProcess`（URL 欄とダイアログのある UI だけ） |
 
 ### 4.7 窓口（E8）とモジュールの自前の配る先
 
