@@ -188,6 +188,117 @@ public partial class Case
     Add(h + "stalled handover", Owns(a) || (mode < 8 && (!Owns(b) || !Plays(b, "p0"))) || Cur() != "p0", why);
   }
 
+  // Both candidates must agree on who acts first after the pair changes.
+  void OwnerPair()
+  {
+    int mode = seed / 2 % 6;
+    Begin(people: mode == 2 || mode == 3 ? 4 : 3, dur: 180, avpro: seed % 2 == 0);
+    var first = r.cl[1];
+    var second = r.cl[2];
+    string why = $"seed {seed} mode {mode}";
+    double offset = seed / 12 % 25 * .04;
+    if (mode <= 1)
+    {
+      // A sleeps. One candidate is congested and the other wakes during
+      // the second turn, just as the congestion clears.
+      var sleeper = mode == 0 ? first : second;
+      var busy = mode == 0 ? second : first;
+      busy.c.clogged = true;
+      Suspend(a, true);
+      if (mode == 1) Go(1.2);
+      Suspend(sleeper, true);
+      Go(16 + offset);
+      Suspend(sleeper, false);
+      busy.c.clogged = false;
+      Go(5);
+    }
+    else if (mode == 5)
+    {
+      // Both candidates can miss a brief sleep between two timer ticks.
+      first.c.clogged = true;
+      Suspend(a, true);
+      Go(15.5 + offset);
+      Suspend(first, true);
+      Go(.35);
+      first.c.clogged = false;
+      Suspend(first, false);
+      Go(5);
+    }
+    else if (mode == 3)
+    {
+      // A spectator outside the pair must not restart the waiting period.
+      a.c.dropEvents = 100;
+      for (int i = 0; i < 24; i++) { Suspend(b, i % 2 == 0); Go(1); }
+    }
+    else
+    {
+      // A responds once, then falls silent. Change the first or second
+      // candidate while the response is in flight.
+      a.c.dropHeartbeats = true;
+      a.c.eventDelay = .08;
+      if (mode == 4) Suspend(first, true);
+      var probing = mode == 4 ? second : first;
+      Add(h + "no initial probe", !Until(() => probing.c.sentEvents > 0, 20), why);
+      Go(offset);
+      if (mode == 2) Suspend(second, true);
+      else Suspend(first, false);
+      Add(h + "no initial response", !Until(() => a.c.sentEvents > 0, 1), why);
+      a.c.dropEvents = 100;
+      Go(32);
+    }
+    Add(h + "wrong candidate", !Owns(first), why);
+    Add(h + "claim count", r.cl.Sum(x => x.c.ownerClaims) != 1, why);
+  }
+
+  // B recovers q1 from the queue before A's selection arrives. C receives
+  // B's selection before the queue, then takes over the same short track.
+  void QueueHandover()
+  {
+    Begin(people: 3, play: false, fwd: 0, avpro: seed % 2 == 0);
+    var mid = r.cl[1];
+    r.w.Dur = url => url.EndsWith("p0") ? 4 : url.EndsWith("q1") ? 3 : 100;
+    Op(a, "play", () => {
+      a.k.PlayTrack(a.pl, 0);
+      a.q.AddTracks(new[] { T("q1"), T("q2") });
+    });
+    Go(4);
+    if (seed / 2 % 2 == 0) mid.c.Due("C", r.w.now + 8);
+    b.c.Due("Q", r.w.now + 10 + seed / 4 % 6 * .5);
+    string why = $"seed {seed}";
+    Add(h + "no first track", !Until(() => Cur() == "q1", 4), why);
+    Go(.25);
+    Suspend(a, true);
+    Add(h + "no first handover", !Until(() => Owns(mid), 5), why);
+    Go(.4);
+    Add(h + "wrong ordering", TrackUtils.GetTitle(b.k.Track) != "q1" || b.q.TrackCount != 2, why);
+    Suspend(mid, true);
+    Go(20);
+    Add(h + "wrong final track", !Owns(b) || Cur() != "q2" || b.q.TrackCount != 0, why);
+    Add(h + "duplicate history", string.Join(",", b.h.Tracks.Select(TrackUtils.GetTitle)) != "p0,q1", why);
+  }
+
+  // The last visible row is gone, but the previous owner already chose it.
+  // Vary local delay so the old video ends around the frame of the handover.
+  void QueueLast()
+  {
+    Begin(play: false, fwd: 0, avpro: seed % 2 == 0);
+    r.w.Dur = url => url.EndsWith("p0") ? 4 : 100;
+    Op(a, "single", () => {
+      a.k.PlayTrack(a.pl.GetTrack(0));
+      a.q.AddTrack(T("q1"));
+    });
+    Go(4);
+    b.c.In(() => b.k.LocalDelay = -(1f + seed / 2 % 65 * .02f));
+    b.c.Due("C", r.w.now + 8);
+    string why = $"seed {seed}";
+    Add(h + "no first track", !Until(() => Cur() == "q1", 4), why);
+    Go(.25);
+    Add(h + "queue did not arrive first", b.q.TrackCount != 0 || TrackUtils.GetTitle(b.k.Track) != "p0", why);
+    Suspend(a, true);
+    Go(17);
+    Add(h + "lost last item", !Owns(b) || !Plays(b, "q1") || b.q.TrackCount != 0 || b.h.TrackCount != 1, why);
+  }
+
   // Let a queue update arrive while the reply and the player's next track
   // are still missing. This must not take both q1 and q2 for the same end.
   void ForwardRace()

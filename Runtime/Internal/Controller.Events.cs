@@ -291,7 +291,10 @@ namespace Yamadev.YamaStream
     // The track is over for everyone once the owner's video has ended.
     private void FinishTrack()
     {
-      if (_forwardInterval >= 0 && HasNextTrack) ScheduleAutoForward();
+      // The old video can end in the frame we take over. The previous owner
+      // already waited and picked this queue row, even if no rows remain.
+      if (Utilities.IsValid(TakenTrack)) ScheduleAutoForward(0f);
+      else if (_forwardInterval >= 0 && HasNextTrack) ScheduleAutoForward(_forwardInterval);
       else SetPlaylistPlace(-1, -1, string.Empty);
       ActiveHandler.Stop();
     }

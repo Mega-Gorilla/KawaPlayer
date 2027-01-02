@@ -20,7 +20,9 @@ namespace Yamadev.YamaStream
 
     private VRCPlayerApi[] _ownerCandidates;
     private float _lastOwnerContact;
-    private float _suspendedSince = -1f;
+    private float _firstTurnAt;
+    private bool _watchingSleep;
+    private int _otherCandidateId = -1;
     private float _checkScheduledAt = -1f;
     private int _watchedOwnerId = -1;
     private int _watchedTrack;
@@ -31,36 +33,45 @@ namespace Yamadev.YamaStream
 
     private bool NeedsOwner => !_isLocal && (SyncedState != PlayerState.Idle || HasPendingForward);
 
-    // Only the first two awake peers monitor the owner. Their turns are measured
-    // from owner activity, never from the end of a local network stall.
-    private bool IsOwnerCandidate(VRCPlayerApi owner, out bool hasTurn)
+    // For either of the first two awake peers, the other is the smallest
+    // eligible ID apart from its own. Changes further down do not affect us.
+    private bool IsOwnerCandidate(VRCPlayerApi owner, out int otherId)
     {
-      hasTurn = false;
+      otherId = -1;
       int count = VRCPlayerApi.GetPlayerCount();
-      if (count < 2 || !IsLocalPlayerValid || LocalPlayer.isSuspended || !Utilities.IsValid(owner) || owner.isLocal) return false;
+      if (count < 2 || !IsLocalPlayerValid || !Utilities.IsValid(owner) || owner.isLocal) return false;
       if (_ownerCandidates == null || _ownerCandidates.Length < count)
         _ownerCandidates = new VRCPlayerApi[count];
       VRCPlayerApi.GetPlayers(_ownerCandidates);
-      int rank = 0;
-      int peers = 0;
       int localId = LocalPlayer.playerId;
       for (int i = 0; i < count; i++)
       {
         var player = _ownerCandidates[i];
-        if (!Utilities.IsValid(player) || player.playerId == owner.playerId || player.isSuspended) continue;
-        peers++;
-        if (player.playerId < localId && ++rank >= 2) return false;
+        if (!Utilities.IsValid(player) || player.isLocal || player.playerId == owner.playerId || player.isSuspended) continue;
+        int id = player.playerId;
+        if (id < localId && otherId >= 0 && otherId < localId) return false;
+        if (otherId < 0 || id < otherId) otherId = id;
       }
-
-      // The first peer can act on confirmed sleep immediately. Allow for
-      // outstanding lists and leave two checks clear before switching peers.
-      bool sleeping = _suspendedSince >= 0f;
-      float start = sleeping ? _suspendedSince + OWNER_REPLY_SECONDS : _lastOwnerContact + OWNER_QUIET_SECONDS;
-      float elapsed = Mathf.Max(0f, Time.realtimeSinceStartup - start);
-      int turn = (int)(elapsed / OWNER_TURN_SECONDS);
-      hasTurn = peers == 1 || (rank == turn % 2 &&
-        (!sleeping || elapsed % OWNER_TURN_SECONDS < OWNER_TURN_SECONDS - 2f * OWNER_CHECK_SECONDS));
       return true;
+    }
+
+    private bool HasOwnerTurn()
+    {
+      if (_otherCandidateId < 0) return true;
+      float elapsed = Mathf.Max(0f, Time.realtimeSinceStartup - _firstTurnAt);
+      bool first = (int)(elapsed / OWNER_TURN_SECONDS) % 2 == 0;
+      if (first != (LocalPlayer.playerId < _otherCandidateId)) return false;
+      // Leave two checks clear before switching peers during sleep.
+      return !_watchingSleep || elapsed % OWNER_TURN_SECONDS < OWNER_TURN_SECONDS - 2f * OWNER_CHECK_SECONDS;
+    }
+
+    // Replacing either candidate starts a fresh first turn. It does not
+    // count as a response or extend the wait for outstanding list data.
+    private void RestartTurns(bool sleeping)
+    {
+      _watchingSleep = sleeping;
+      _firstTurnAt = Time.realtimeSinceStartup + (sleeping ? OWNER_REPLY_SECONDS : OWNER_QUIET_SECONDS);
+      ResetProbes();
     }
 
     private void ResetProbes()
@@ -84,15 +95,20 @@ namespace Yamadev.YamaStream
     public override void OnPlayerSuspendChanged(VRCPlayerApi player)
     {
       // A wake between checks separates two short sleeps.
-      if (Utilities.IsValid(player) && player.playerId == _watchedOwnerId && !player.isSuspended) ObserveOwner();
+      if (Utilities.IsValid(player) && !player.isSuspended)
+      {
+        // A candidate can sleep and wake between ticks. Both peers must
+        // restart together even when they still see the same pair.
+        if (player.playerId == _watchedOwnerId) ObserveOwner();
+        else if (player.isLocal || player.playerId == _otherCandidateId) _watchedOwnerId = -1;
+      }
       ScheduleOwnerCheck();
     }
 
     private void ObserveOwner()
     {
       _lastOwnerContact = Time.realtimeSinceStartup;
-      _suspendedSince = -1f;
-      ResetProbes();
+      RestartTurns(false);
       ScheduleOwnerCheck();
     }
 
@@ -111,27 +127,25 @@ namespace Yamadev.YamaStream
       }
 
       var owner = Networking.GetOwner(gameObject);
-      if (!Utilities.IsValid(owner)) return;
-      if (_watchedOwnerId != owner.playerId || _watchedTrack != _trackVersion)
-      {
-        _watchedOwnerId = owner.playerId;
-        _watchedTrack = _trackVersion;
-        // Becoming a candidate is not evidence that the owner responded.
-        ResetProbes();
-      }
-      if (owner.isSuspended && _suspendedSince < 0f) _suspendedSince = now;
-      if (!owner.isSuspended && _suspendedSince >= 0f) ObserveOwner();
-      if (!IsOwnerCandidate(owner, out bool hasTurn))
+      if (!IsOwnerCandidate(owner, out int otherId))
       {
         _watchedOwnerId = -1;
         return;
+      }
+      if (_watchedOwnerId != owner.playerId || _watchedTrack != _trackVersion ||
+          _otherCandidateId != otherId || _watchingSleep != owner.isSuspended)
+      {
+        _watchedOwnerId = owner.playerId;
+        _watchedTrack = _trackVersion;
+        _otherCandidateId = otherId;
+        RestartTurns(owner.isSuspended);
       }
       // After a stall a timer can run before replies already in transit.
       if (interrupted || !Networking.IsNetworkSettled || Networking.IsClogged)
       {
         ResetProbes();
       }
-      else if (!hasTurn)
+      else if (!HasOwnerTurn())
       {
         _probesSent = 0;
         _sawSuspension = false;
@@ -190,7 +204,7 @@ namespace Yamadev.YamaStream
       var owner = Networking.GetOwner(gameObject);
       if (!NeedsOwner || !Utilities.IsValid(owner) || owner.playerId != _watchedOwnerId ||
           _trackVersion != _watchedTrack || owner.isSuspended != suspended ||
-          !IsOwnerCandidate(owner, out bool hasTurn) || !hasTurn)
+          !IsOwnerCandidate(owner, out int otherId) || otherId != _otherCandidateId || !HasOwnerTurn())
       {
         ResetProbes();
         ScheduleOwnerCheck();

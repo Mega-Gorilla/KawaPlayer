@@ -517,8 +517,10 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs)
     │       確かめ直す。オーナーなら、全員を開始待ちに戻す (HasSharedVideo) → return
     │
     ├── オーナー or ローカル:
+    │   ├── 交代前の担当がすでにキューから選曲済み
+    │   │   └── ScheduleAutoForward(0f) → 次のフレームでその曲を引き継ぐ
     │   ├── _forwardInterval >= 0 かつ HasNextTrack
-    │   │   └── ScheduleAutoForward() → _forwardAtMs を共有
+    │   │   └── ScheduleAutoForward(_forwardInterval) → _forwardAtMs を共有
     │   │       │
     │   │       └── AutoForward() → 期限に予約を解除。取り出し済みの曲があれば再利用し、それ以外は Forward()
     │   │           ├── キューにトラックあり → PlayTrackFromQueue()

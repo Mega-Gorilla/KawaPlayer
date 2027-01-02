@@ -96,6 +96,9 @@ public partial class Case
     ["picks"] = x => x.Picks(),
     ["owner-watch"] = x => x.OwnerWatch(),
     ["owner-recovery"] = x => x.OwnerRecovery(),
+    ["owner-pair"] = x => x.OwnerPair(),
+    ["queue-handover"] = x => x.QueueHandover(),
+    ["queue-last"] = x => x.QueueLast(),
     ["forward-deadline"] = x => x.ForwardDeadline(),
     ["forward-race"] = x => x.ForwardRace(),
   };

@@ -52,7 +52,7 @@ namespace Yamadev.YamaStream
     public bool HasNextTrack => (Utilities.IsValid(_queue) && _queue.TrackCount > 0) || HasPlaylistPlace;
 
     // Between two tracks. With no track to come, nothing is waited for.
-    private bool WaitingForNextTrack => HasPendingForward && HasNextTrack;
+    private bool WaitingForNextTrack => HasPendingForward && (HasNextTrack || Utilities.IsValid(TakenTrack));
 
     public QueueList Queue => _queue;
 
@@ -168,11 +168,11 @@ namespace Yamadev.YamaStream
       PlayTrack(playlist, index);
     }
 
-    private void ScheduleAutoForward()
+    private void ScheduleAutoForward(float seconds)
     {
-      _forwardAtMs = Networking.GetServerTimeInMilliseconds() + Mathf.RoundToInt(_forwardInterval * 1000f);
+      _forwardAtMs = Networking.GetServerTimeInMilliseconds() + Mathf.RoundToInt(seconds * 1000f);
       if (_forwardAtMs == 0) _forwardAtMs = 1;
-      WaitForAutoForward(_forwardInterval);
+      WaitForAutoForward(seconds);
     }
 
     private void WaitForAutoForward(float seconds)
@@ -207,11 +207,14 @@ namespace Yamadev.YamaStream
 
     // A queue update arrived but the Controller update was lost on transfer.
     // Reuse the selection, including shuffle, without taking another row.
+    private object[] TakenTrack => !_isLocal && Utilities.IsValid(_queue) ? _queue.TrackTakenFrom(_trackVersion) : null;
+
     private bool ResumeTakenTrack()
     {
-      if (_isLocal || !Utilities.IsValid(_queue)) return false;
-      object[] track = _queue.TrackTakenFrom(_trackVersion);
+      object[] track = TakenTrack;
       if (!Utilities.IsValid(track)) return false;
+      // A subsequent owner may receive this selection before the queue.
+      _queueVersion = _trackVersion;
       PlayTrack(track);
       return true;
     }
