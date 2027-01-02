@@ -50,9 +50,23 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
       // IsLoading is this player's own download. It says the save loads
       // nothing only where the load would run: on the owner, or on every
       // player when the player is local. Anyone else asks anyway, since
-      // their own download says nothing about the owner's.
-      if (_playlistLoader.IsLoading && _controller.OwnsPlayback) return null;
+      // their own download says nothing about the owner's. The load of the
+      // URL saved before is no reason either: saving another ends it.
+      if (_playlistLoader.IsLoading && _controller.OwnsPlayback && !_playlistLoader.HasOtherDefaultUrl(url)) return null;
       return _playlistLoader.GetSlotToBeReplaced(_playlistLoader.GetExpectedKey(url));
+    }
+
+    // While someone is asked about a URL to save: a retry of the one before
+    // would start playing meanwhile, and the new one would then not load
+    // (PlaylistLoader.HoldRetry).
+    public void HoldRetry()
+    {
+      if (_playlistLoader != null) _playlistLoader.HoldRetry();
+    }
+
+    public void ReleaseRetry()
+    {
+      if (_playlistLoader != null) _playlistLoader.ReleaseRetry();
     }
 
     public int PlaylistSlotCount => _playlistLoader == null ? 0 : _playlistLoader.UsableSlotCount;
@@ -81,6 +95,8 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
     private void TryAutoPlay()
     {
       if (_controller == null) return;
+      // Another URL was saved, or none.
+      if (_playlistLoader != null && _playlistLoader.HasOtherDefaultUrl(_defaultUrl)) _playlistLoader.CancelDefaultUrl();
       // The owner starts it, whoever saved it, so that nobody's place is taken
       // for what starts by itself.
       if (!_controller.OwnsPlayback) return;
@@ -115,7 +131,7 @@ namespace Yamadev.YamaStream.Modules.DefaultUrl
           PrintLog("The playlist list is full, and nobody agreed to replace its oldest playlist: the default playlist is not loaded.");
           return;
         }
-        _playlistLoader.LoadPlaylistWithFeedback(_defaultUrl, expectedKey, null, replaced, _replaceableKey, true);
+        _playlistLoader.LoadDefaultUrl(_defaultUrl, replaced, _replaceableKey);
       }
       else
       {
