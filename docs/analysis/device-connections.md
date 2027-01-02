@@ -110,7 +110,7 @@ KawaPlayer には、これからもタブレットやボタンのようなデバ
 
 | 順番 | 処理 | すること | 相手の見つけ方 |
 | --- | --- | --- | --- |
-| -3000 | `YamaPlayerModuleBuildProcess` | 有効なモジュールに `_controller` を入れる。モジュールの `uiSlots` を、同じ `Controller` を指す UIController に写す（§7）。無効なモジュールは `EditorOnly` にする | モジュール：親をたどって `Controller`。UI：シーン全体から `_controller` が同じ物。写す先は `transform.Find(targetPath)` |
+| -3000 | `YamaPlayerModuleBuildProcess` | 有効なモジュールに `_controller` を入れる。モジュールの `uiSlots` を、同じ `Controller` を指す UIController に写す（§7）。無効なモジュールは `EditorOnly` にする（Play では、`VRCPlayerObject` を持つものは無効のまま残す。#416） | モジュール：親をたどって `Controller`。UI：シーン全体から `_controller` が同じ物。写す先は `transform.Find(targetPath)` |
 | -2900 | `GlobalReloadBuildProcess` | ボタンに、そのプレイヤーの `GlobalReload` を入れる。見つからないボタンは外してログに出す | ボタンの親の `UIController` の `_controller` |
 | -2800 | `DeviceLinkBuildProcess` | 本体を指していない部品（`_controller`・`controller` が空）を、置いた部品ごとに 1 件、パスと直し方を付けてログに出す。ワールドから外される物（`EditorOnly`）は見ない。配線はしない | シーン全体の `UIController`・`YamaPlayerScreen`・`YamaPlayerSpeaker`。置いた部品は、親をたどった Sub Controller |
 | -2600 | `DynamicPlaylistBuildProcess` | 各 UIController に、有効な動的プレイリストの枠の一覧（`_dynamicPlaylists`）を入れる | UIController の `_controller` |
