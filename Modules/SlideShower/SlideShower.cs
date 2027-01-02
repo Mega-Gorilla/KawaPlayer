@@ -8,8 +8,8 @@ namespace Yamadev.YamaStream.Modules.SlideShower
   [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
   public class SlideShower : YamaPlayerModule
   {
-    [SerializeField, TranslationKey("module.slideshower.slideMode"), UdonSynced, FieldChangeCallback(nameof(SlideMode))] private bool _slideMode;
-    [SerializeField, TranslationKey("module.slideshower.slideSeconds"), UdonSynced, FieldChangeCallback(nameof(SlideSeconds))] private int _slideSeconds = 1;
+    [SerializeField, TranslationKey("module.slideshower.slideMode"), UdonSynced, FieldChangeCallback(nameof(SyncedSlideMode))] private bool _slideMode;
+    [SerializeField, TranslationKey("module.slideshower.slideSeconds"), UdonSynced, FieldChangeCallback(nameof(SyncedSlideSeconds))] private int _slideSeconds = 1;
     private YamaPlayerListener[] _listeners = new YamaPlayerListener[0];
     private int _lastSetPageFrame = 0;
 
@@ -45,9 +45,21 @@ namespace Yamadev.YamaStream.Modules.SlideShower
       {
         if (_slideMode == value) return;
 
-        _slideMode = value;
+        TakeOwnership();
+        SyncedSlideMode = value;
+        Share();
         if (_slideMode) _controller.Pause();
-        if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal) RequestSerialization();
+      }
+    }
+
+    // What follows from the value on every client, as the Controller's Synced
+    // settings do.
+    private bool SyncedSlideMode
+    {
+      get => _slideMode;
+      set
+      {
+        _slideMode = value;
 
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
@@ -66,8 +78,18 @@ namespace Yamadev.YamaStream.Modules.SlideShower
       {
         if (_slideSeconds == value || value < 1) return;
 
+        TakeOwnership();
+        SyncedSlideSeconds = value;
+        Share();
+      }
+    }
+
+    private int SyncedSlideSeconds
+    {
+      get => _slideSeconds;
+      set
+      {
         _slideSeconds = value;
-        if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal) RequestSerialization();
 
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
@@ -132,7 +154,8 @@ namespace Yamadev.YamaStream.Modules.SlideShower
 
     public override void AfterVideoStarted()
     {
-      if (_slideMode) _controller.Pause();
+      // The owner's pause reaches everyone.
+      if (_slideMode && _controller.OwnsPlayback) _controller.Pause();
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {

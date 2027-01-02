@@ -65,7 +65,6 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
         UpdateSemitonesDisplay();
         return;
       }
-      _pitchShifter.TakeOwnership();
       _pitchShifter.Semitones = _semitonesSlider.value;
     }
   }

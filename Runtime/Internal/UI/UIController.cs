@@ -221,15 +221,27 @@ namespace Yamadev.YamaStream.UI
     public void ToggleUI()
     {
       if (!Utilities.IsValid(_userUIAnimator)) return;
-      bool showing = !IsUserUIState("ToggleUI", "UIOn");
-      _userUIAnimator.SetTrigger("ToggleUI");
-      if (showing)
+      if (IsUserUIState("ToggleUI", "UIOn"))
       {
-        RefreshShownControls();
-        SwitchOffHiddenListPage();
-        OpenListWithControls();
-        TouchControls();
+        HideControls();
+        return;
       }
+      _userUIAnimator.SetTrigger("ToggleUI");
+      RefreshShownControls();
+      SwitchOffHiddenListPage();
+      OpenListWithControls();
+      TouchControls();
+    }
+
+    // What was opened over the controls closes with them, or it would be
+    // there again when they next show (#396): the volume panel, on an
+    // animator layer of its own, and the strip of a playlist's actions. The
+    // list keeps its place, as the controls also hide by themselves.
+    private void HideControls()
+    {
+      _userUIAnimator.SetTrigger("ToggleUI");
+      _userUIAnimator.SetTrigger("HideVolume");
+      if (Utilities.IsValid(_playlistActionStrip)) _playlistActionStrip.SetActive(false);
     }
 
     // When the controls were last shown or the screen last used, and whether
@@ -269,7 +281,7 @@ namespace Yamadev.YamaStream.UI
       }
       if (CanHideControls())
       {
-        _userUIAnimator.SetTrigger("ToggleUI");
+        HideControls();
         return;
       }
       TouchControls();
@@ -389,6 +401,8 @@ namespace Yamadev.YamaStream.UI
       UpdateReloadButton();
     }
 
+    private bool WaitsForStart => _controller.IsStarting && !_controller.IsLoading && !_controller.Stopped && !_controller.CanControl;
+
     // Read when the video's state changes: every track event that redraws
     // the view goes through UpdateUI, and an error and a retry, which do not,
     // read it themselves. The player in use, and so the video player read
@@ -396,9 +410,8 @@ namespace Yamadev.YamaStream.UI
     private void ReadPlaybackState()
     {
       _playbackStopped = _controller.Stopped;
-      _playbackLoading = _controller.IsLoading;
-      _waitingForStart = _controller.IsStarting && !_playbackLoading && !_playbackStopped;
-      _playbackLoading = _playbackLoading || _waitingForStart;
+      _waitingForStart = WaitsForStart;
+      _playbackLoading = _controller.IsLoading || _waitingForStart;
       _playbackImage = _controller.Handler.Type == VideoPlayerType.ImageViewer;
       _playbackLive = _controller.IsLive;
       _playbackDuration = _playbackLive ? 0f : _controller.Duration;
@@ -418,20 +431,21 @@ namespace Yamadev.YamaStream.UI
 
     // The bar's other buttons follow the same rule, pressable only when
     // pressing would do anything (#258 P5b): play and stop do nothing while
-    // stopped (stop still clears an error), back needs a place in a playlist,
-    // and next a place or a track in the queue. While stopped, the URL field
-    // is the main action and shows its filled ground (its child Emphasis).
+    // stopped (stop still clears an error, stops the others for one whose own
+    // screen has nothing, and calls off the next track between two), back needs
+    // a place in a playlist, and next a place or a track in the queue. While
+    // stopped, the URL field is the main action and shows its filled ground
+    // (its child Emphasis).
     private void UpdateControlsView()
     {
       bool stopped = _controller.Stopped;
-      var playlist = _controller.ActivePlaylist;
-      bool inPlaylist = Utilities.IsValid(playlist) && _controller.PlayingTrackIndex >= 0 && playlist.TrackCount > 0;
-      var queue = _controller.Queue;
-      bool queued = Utilities.IsValid(queue) && queue.TrackCount > 0;
-      SetPressable(_playButton, !stopped && !_controller.IsStarting);
-      SetPressable(_stopButton, !stopped || _controller.IsError || _controller.IsStarting);
-      SetPressable(_backwardButton, inPlaylist);
-      SetPressable(_forwardButton, inPlaylist || queued);
+      bool pause = _controller.OffersPause;
+      if (Utilities.IsValid(_playButton)) _playButton.gameObject.SetActive(!pause);
+      if (Utilities.IsValid(_pauseButton)) _pauseButton.gameObject.SetActive(pause);
+      SetPressable(_playButton, _controller.CanControl);
+      SetPressable(_stopButton, _controller.CanStop);
+      SetPressable(_backwardButton, _controller.HasPlaylistPlace);
+      SetPressable(_forwardButton, _controller.HasNextTrack);
       if (Utilities.IsValid(_urlInputField))
       {
         var emphasis = _urlInputField.transform.Find("Emphasis");
@@ -559,7 +573,7 @@ namespace Yamadev.YamaStream.UI
     public void SetAVProPlayer()
     {
       if (OfferedPlayerType() == VideoPlayerType.AVProVideoPlayer) return;
-      if (!Utilities.IsValid(_modalDialog) || (_controller.Stopped && !_controller.IsLoading))
+      if (!Utilities.IsValid(_modalDialog) || _controller.IsIdle)
       {
         SetAVProPlayerInternal();
         return;
@@ -574,7 +588,6 @@ namespace Yamadev.YamaStream.UI
         UpdateUI();
         return;
       }
-      _controller.TakeOwnership();
       _controller.SetPlayerType(VideoPlayerType.AVProVideoPlayer);
     }
 
@@ -583,7 +596,7 @@ namespace Yamadev.YamaStream.UI
     public void SetImageViewer()
     {
       if (OfferedPlayerType() == VideoPlayerType.ImageViewer) return;
-      if (!Utilities.IsValid(_modalDialog) || (_controller.Stopped && !_controller.IsLoading)
+      if (!Utilities.IsValid(_modalDialog) || _controller.IsIdle
         || _controller.Handler.Type == VideoPlayerType.ImageViewer)
       {
         SetImageViewerInternal();
@@ -599,7 +612,6 @@ namespace Yamadev.YamaStream.UI
         UpdateUI();
         return;
       }
-      _controller.TakeOwnership();
       _controller.SetPlayerType(VideoPlayerType.ImageViewer);
     }
 
@@ -654,7 +666,7 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      if (!Utilities.IsValid(_modalDialog) || (_controller.Stopped && !_controller.IsLoading))
+      if (!Utilities.IsValid(_modalDialog) || _controller.IsIdle)
       {
         PlayUrlInternal(OfferedPlayerType(), urlInputField.GetUrl());
         urlInputField.SetUrl(VRCUrl.Empty);
@@ -773,7 +785,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Queue.AddTrack(TrackUtils.NewTrack(playerType, "", url));
     }
 
@@ -820,33 +831,30 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.PlayTrack(TrackUtils.NewTrack(playerType, "", url));
     }
 
     public void Play()
     {
-      if (_controller.IsStarting) return;
+      if (!_controller.CanControl) return;
       if (!InvokeBeforeEvent("BeforeUserPlayTrack"))
       {
         UpdateUI();
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Play();
     }
 
     public void Pause()
     {
-      if (_controller.IsStarting) return;
+      if (!_controller.CanControl) return;
       if (!InvokeBeforeEvent("BeforeUserPauseVideo"))
       {
         UpdateUI();
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Pause();
     }
 
@@ -858,7 +866,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Stop();
     }
 
@@ -867,27 +874,25 @@ namespace Yamadev.YamaStream.UI
     public void SetTime()
     {
       _progressDrag = false;
-      if (!_progressSlider || _controller.Stopped || _controller.IsStarting) return;
+      if (!_progressSlider || !_controller.CanControl) return;
       if (!InvokeBeforeEvent("BeforeUserSetTime"))
       {
         UpdateUI();
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.SetTime(_controller.Duration * _progressSlider.value);
     }
 
     public void SetTimeByHelper()
     {
-      if (!_progressSliderHelper || _controller.IsStarting) return;
+      if (!_progressSliderHelper || !_controller.CanControl) return;
       if (!InvokeBeforeEvent("BeforeUserSetTime"))
       {
         UpdateUI();
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.SetTime(_controller.Duration * _progressSliderHelper.Percent);
     }
 
@@ -899,7 +904,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Loop = true;
     }
 
@@ -911,7 +915,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Loop = false;
     }
 
@@ -951,9 +954,17 @@ namespace Yamadev.YamaStream.UI
       var repeat = RepeatUtils.NewRepeatStatus(_controller.Repeat);
       if (!on)
       {
-        _controller.TakeOwnership();
         RepeatUtils.TurnOff(repeat);
         _controller.Repeat = RepeatUtils.GetPackedData(repeat);
+        return;
+      }
+
+      // A range is worked out from the video's length, which one still
+      // loading does not have: 0 to 0 would hold everyone at the start. Nor
+      // does a live stream.
+      if (!_controller.CanControl || _controller.IsLive)
+      {
+        UpdateUI();
         return;
       }
 
@@ -961,7 +972,6 @@ namespace Yamadev.YamaStream.UI
       var endTime = Mathf.Clamp(_controller.Duration * _repeatRangeSlider.RightValue, 0f, _controller.Duration);
 
       repeat = RepeatUtils.NewRepeatStatus(true, startTime, endTime);
-      _controller.TakeOwnership();
       _controller.Repeat = RepeatUtils.GetPackedData(repeat);
     }
 
@@ -1023,7 +1033,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.ShufflePlay = true;
     }
 
@@ -1035,7 +1044,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.ShufflePlay = false;
     }
 
@@ -1047,7 +1055,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Backward();
     }
 
@@ -1059,14 +1066,13 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Forward();
     }
 
     public void SetSpeed()
     {
       if (!Utilities.IsValid(_speedSlider)) return;
-      if (_controller.IsStarting || (_controller.SyncedState != PlayerState.Idle && (_controller.Stopped || _controller.IsLoading)))
+      if (_controller.SyncedState != PlayerState.Idle && !_controller.CanControl)
       {
         UpdateUI();
         return;
@@ -1077,7 +1083,6 @@ namespace Yamadev.YamaStream.UI
         return;
       }
 
-      _controller.TakeOwnership();
       _controller.Speed = _speedSlider.value / 20f;
     }
 
@@ -1286,8 +1291,6 @@ namespace Yamadev.YamaStream.UI
     {
       UpdateControlsView();
       var repeat = RepeatUtils.NewRepeatStatus(_controller.Repeat);
-      if (Utilities.IsValid(_playButton)) _playButton.gameObject.SetActive(!_controller.IsPlaying);
-      if (Utilities.IsValid(_pauseButton)) _pauseButton.gameObject.SetActive(_controller.IsPlaying);
       if (Utilities.IsValid(_loopOnButton)) _loopOnButton.gameObject.SetActive(!_controller.Loop);
       if (Utilities.IsValid(_loopOffButton)) _loopOffButton.gameObject.SetActive(_controller.Loop);
       if (Utilities.IsValid(_speedSlider)) _speedSlider.SetValueWithoutNotify((float)Math.Round(_controller.Speed * 20));
@@ -1658,7 +1661,13 @@ namespace Yamadev.YamaStream.UI
       if (_hasVideoTexture) SetSoundOnly(false);
     }
     public override void AfterVideoEnded() => RequestUpdateUI();
-    public override void AfterVideoPlayed() => RequestUpdateUI();
+    public override void AfterVideoPlayed()
+    {
+      RequestUpdateUI();
+      // One paused before it started is not told of as started, and AVPro
+      // tells of no second start when it plays on.
+      if (_controller.HasStarted) RequestSoundOnlyCheck();
+    }
     public override void AfterVideoPaused() => RequestUpdateUI();
     public override void AfterVideoStopped()
     {
@@ -1738,8 +1747,10 @@ namespace Yamadev.YamaStream.UI
     // playlist's own sync, so the card, back and next follow every sync too.
     public override void AfterTrackSynced()
     {
-      // A paused first snapshot may not produce a local play/pause event.
-      if (_waitingForStart && !_controller.IsStarting) RequestUpdateUI();
+      // Nothing else may tell of it: a video that has yet to play here tells of
+      // no play or pause, as the wait for the start ends or comes back.
+      // Nor does a live stream that gives way to a recording in a pause.
+      if (WaitsForStart != _waitingForStart || _controller.IsLive != _playbackLive) RequestUpdateUI();
       UpdateTrackView();
       UpdateControlsView();
     }

@@ -283,11 +283,11 @@ def fig_before():
         ("msg", 2, 3, "PlayerPermission を読む"),
         ("note", 2, ["Editor 未満なら", "CancelCurrentAction() と", "ShowMessage（権限がない）"]),
         ("note", 1, ["中止されたら、ここで戻る"]),
-        ("msg", 1, 4, "TakeOwnership()・Pause()", "blue"),
-        ("note", 4, ["オーナーとして", "状態を全員に送る"]),
+        ("msg", 1, 4, "Pause()", "blue"),
+        ("note", 4, ["オーナーになり、", "状態を全員に送る"]),
     ]
     return seq(820, "前の確認を通る操作（E5）", "UIController は操作の前に BeforeUserXxx を登録した全員へ送り、誰かが中止すれば Controller を呼ばない", people, steps,
-               "ボタンでPauseを押すと、UIControllerがBeforeUserPauseVideoを名前で送る。PermissionManagementUIは権限を読み、Editor未満なら中止して案内を出す。中止されなければ、UIControllerがControllerの所有者になって一時停止する。")
+               "ボタンでPauseを押すと、UIControllerがBeforeUserPauseVideoを名前で送る。PermissionManagementUIは権限を読み、Editor未満なら中止して案内を出す。中止されなければ、UIControllerがControllerのPauseを呼び、Controllerがオーナーになって一時停止する。")
 
 
 # Figure 6: the URL field handed to PlaylistLoader (E7).

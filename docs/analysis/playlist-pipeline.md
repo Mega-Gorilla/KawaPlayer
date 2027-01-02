@@ -221,6 +221,7 @@ public partial class Controller
     [SerializeField] Playlist[] _playlists;           // ビルド時注入
     [UdonSynced] int _activePlaylistIndex = -1;       // 再生中のプレイリスト
     [UdonSynced] int _playingTrackIndex = -1;         // 再生中のトラック番号
+    [UdonSynced] string _activePlaylistKey = "";      // 選んだときのプレイリストの識別 (Playlist.Key)
 
     // 動的リスト
     [SerializeField] QueueList _queue;
@@ -231,7 +232,7 @@ public partial class Controller
 
     // 自動進行
     [SerializeField] float _forwardInterval = 0;      // 0秒 = 即時進行
-    bool _autoForward;
+    [UdonSynced] int _forwardAtMs;                   // 次曲へ進むサーバー時刻（ミリ秒）
 }
 ```
 
@@ -266,13 +267,19 @@ Controller.PlayTrack(Playlist playlist, int index)
     │   ├── index が範囲内か
     │   └── URL が有効か
     │
-    ├── 再生中かつオーナー → Stop()
+    ├── ChooseTrack(...)                     停止の知らせの途中なら、知らせ終わるまで待つ
     │
-    ├── _activePlaylistIndex = Array.IndexOf(_playlists, playlist)
-    ├── _playingTrackIndex = index
-    │   └── この2つが UdonSynced → 全クライアントに同期
+    ├── PlayChosenTrack(): TakeOwnership() → Stop()（今の曲を終え、履歴に入れる）
     │
-    ├── _syncedState = Playing
+    ├── SetPlaylistPlace(...)
+    │   ├── _activePlaylistIndex = Array.IndexOf(_playlists, playlist)
+    │   ├── _playingTrackIndex = index
+    │   ├── _activePlaylistKey = playlist.Key
+    │   └── この3つが UdonSynced → 全クライアントに同期
+    │       (識別が枠の今のプレイリストと違えば、場所はないと扱う)
+    │
+    ├── _syncedState = Starting（時刻を合わせる動画。オーナーの再生が始まったら Playing）
+    │   └── 画像とローカルモードは Playing
     │
     └── LoadTrack(track)
         └── (url-to-playback-pipeline.md Phase 3 参照)
@@ -281,20 +288,21 @@ Controller.PlayTrack(Playlist playlist, int index)
 ### 2. キューからの再生
 
 ```
-Controller.PlayTrackFromQueue()              (Controller.Playlist.cs:78-82)
+Controller.PlayTrackFromQueue()              (Controller.Playlist.cs)
     │
     ├── _queue.TrackCount == 0 → return
     │
     └── PlayQueueTrack(シャッフルなら無作為、でなければ 0)
 
-Controller.PlayQueueTrack(int index)          (Controller.Playlist.cs:86-94、#354)
+Controller.PlayQueueTrack(int index)          (Controller.Playlist.cs、#354)
     │                                        キューの行を押したときは UIController.PressPlaylistTrack() からその行の番号で
-    ├── track = _queue.GetTrack(index)
-    ├── PlayTrack(track)                    再生開始
-    │   └── ClearPlaylistIndexes()          プレイリストインデックスクリア
+    ├── ChooseTrack(曲)                      停止の知らせの途中なら、知らせ終わるまで待つ
     │
-    └── _queue.RemoveTrack(index)           キューから削除
-        └── RequestSerialization()          他クライアントに同期
+    └── PlayChosenTrack()                   流すことが決まった
+        ├── _queue.RemoveTrack(...)         キューから外す（待つあいだに置き換わった曲は残る）
+        │   └── RequestSerialization()      他クライアントに同期
+        ├── SetPlaylistPlace(-1, -1)        プレイリストの中の場所をなくす
+        └── LoadTrackLocal(track)           読み込み
 ```
 
 ### 3. 履歴からの再生
@@ -319,14 +327,12 @@ Controller.PlayTrackFromHistory(int index)   (Controller.Playlist.cs:88-94)
     │
     ▼
 UIController.AddUrlToQueueEventInternal(playerType, url)
-                                            (UIController.cs:342-352)
+                                            (UIController.cs)
     │
     ├── InvokeBeforeEvent("BeforeUserAddTrackToQueue")
     │   └── 権限チェック等
     │
-    ├── _controller.TakeOwnership()
-    │
-    └── _controller.Queue.AddTrack(
+    └── _controller.Queue.AddTrack(          キューと Controller のオーナーになってから足す
             TrackUtils.NewTrack(playerType, "", url)
         )
             │
@@ -384,23 +390,24 @@ QueueList.RemoveTrack(index)                 (QueueList.cs:64-84)
 ## 履歴管理パイプライン
 
 ```
-動画停止時 (AfterVideoStopped)              (Controller.Events.cs:43-76)
+動画停止時 (AfterVideoStopped)
     │
-    ├── オーナーかつ非リロード:
-    │   ├── Track の URL が空でない場合:
-    │   │   └── _history.AddTrack(Track)     履歴に追加
-    │   │       │
-    │   │       └── HistoryList.AddTrack()   (HistoryList.cs:47-63)
-    │   │           ├── _tracks 末尾に追加
-    │   │           ├── RequestSerialization()
-    │   │           └── AfterHistoryUpdated イベント
+    ├── 読み込み直しでなければ:
+    │   ├── オーナーかつ同期する設定なら EndSharedTrack()  (Controller.Sync.cs)
+    │   │   ├── 共有の曲があれば _history.AddTrack(共有の値から作った曲)
+    │   │   │   ├── _tracks 末尾に追加
+    │   │   │   ├── RequestSerialization()
+    │   │   │   └── AfterHistoryUpdated イベント
+    │   │   └── 共有の曲と時刻を空にして送る
     │   │
-    │   ├── Track = CreateEmptyTrack()       トラッククリア
-    │   ├── ResetSyncedVideoTime()
-    │   └── RequestSerialization()
+    │   └── Track = CreateEmptyTrack()       手元の曲も空にする
     │
-    └── 全リスナーに AfterVideoStopped 通知
+    ├── 全リスナーに AfterVideoStopped 通知
+    │
+    └── 知らせのあいだに選ばれた曲があれば PlayChosenTrack()
 ```
+
+履歴に入れる曲は、手元の `Track` ではなく、全員に共有している値から作る。手元の動画がエラーで止まっていても、全員が見ていた曲が入る。オーナーの読み込みが最後まで失敗して再生を始められなかった曲も、`TellError` から同じ `EndSharedTrack` を通って入る (#391)。
 
 ---
 
@@ -411,17 +418,42 @@ QueueList.RemoveTrack(index)                 (QueueList.cs:64-84)
 ```
 OnVideoEnd() → AfterVideoEnded()
     │
-    ├── _forwardInterval >= 0:
-    │   ├── _autoForward = true
-    │   └── SendCustomEventDelayedSeconds("AutoForward", _forwardInterval)
+    ├── 全員の開始を待つあいだ (IsStarting) → return
     │
-    └── _forwardInterval < 0:
-        └── ClearPlaylistIndexes() (自動進行無効)
+    ├── 位置を合わせるのを待っているとき (PlaceBooked) → 知らせずに
+    │                     (EndNews.Held)、1 秒待ってから合わせる。そこも終わり
+    │                     なら、SettleEnd() が続きを決める。return
+    │
+    ├── 別の URL の答えが残っているとき (GivesWayUntil) → 知らせずに待つ
+    │                     (EndNews.Held)。最後の読み込みから 60 秒の時刻に
+    │                     確かめ直す。オーナーなら、全員を開始待ちに戻す
+    │                     (HasSharedVideo)。return
+    │
+    ├── オーナーでない → 知らせるだけ (動画は終わりにいるまま。そのあとオーナーになったら、
+    │                     そこで FinishTrack() を呼ぶ。共有の状態が Playing で
+    │                     ないときと、終わった生配信を録画として読み込んで、
+    │                     オーナーでないあいだに終わったとき (_endedAsOwner) は、呼ばない)
+    │
+    └── オーナー、ローカルモード → FinishTrack()
 
-AutoForward()                                (Controller.Playlist.cs:151-155)
+FinishTrack()                                (Controller.Events.cs)
     │
-    ├── _autoForward == false → return (キャンセル済み)
-    └── Forward()
+    ├── _forwardInterval >= 0 かつ HasNextTrack
+    │   └── ScheduleAutoForward()
+    │       ├── _forwardAtMs = サーバー時刻 + 曲間のミリ秒数
+    │       └── WaitForAutoForward() → _RunAutoForward()
+    │
+    ├── 自動送り無効または次曲なし
+    │   └── SetPlaylistPlace(-1, -1, string.Empty)
+    │
+    └── ActiveHandler.Stop() → 停止の知らせ (EndTrack)
+
+AutoForward()                                (Controller.Playlist.cs)
+    │
+    ├── 予約なし、停止状態以外、同期中の非オーナー → return
+    ├── 期限より早い → 残り時間だけ待つ
+    ├── _forwardAtMs = 0 → Share()
+    └── 取り出し済みの曲があれば再利用。なければ Forward()
 ```
 
 ### Forward() のトラック選択ロジック
@@ -500,17 +532,23 @@ public int GetRandomIndex(int trackCount, int exclude = -1)
 Controller (BehaviourSyncMode.Manual):
     [UdonSynced] int _activePlaylistIndex    // どのプレイリストか
     [UdonSynced] int _playingTrackIndex      // 何番目のトラックか
+    [UdonSynced] string _activePlaylistKey   // 選んだときのプレイリストの識別
+    [UdonSynced] int _forwardAtMs           // 0 は予約なし
+    [UdonSynced] int _queueVersion          // 取り出し元の版
+    [UdonSynced] int _historyVersion        // 終了した曲の版
     [UdonSynced] bool _shuffle               // シャッフルモード
     [UdonSynced] VRCUrl _url                 // 再生中URL
     [UdonSynced] string _title               // トラックタイトル
     [UdonSynced] VideoPlayerType _playerType  // プレイヤー種別
 
 QueueList (BehaviourSyncMode.Manual):
+    [UdonSynced] int _takenFromVersion
     [UdonSynced] VideoPlayerType[] _videoPlayerTypes
     [UdonSynced] string[] _titles
     [UdonSynced] VRCUrl[] _urls
 
 HistoryList (BehaviourSyncMode.Manual):
+    [UdonSynced] int _lastEndedVersion
     [UdonSynced] VideoPlayerType[] _videoPlayerTypes
     [UdonSynced] string[] _titles
     [UdonSynced] VRCUrl[] _urls
@@ -519,33 +557,15 @@ Playlist (BehaviourSyncMode.None):
     同期なし (全クライアントに同一データがビルド時に埋め込み済み)
 ```
 
-### QueueList/HistoryList のシリアライゼーション
+### キューと履歴の引き継ぎ
 
-```
-object[][] _tracks  ←─(ランタイム表現)─→  3つの[UdonSynced]配列
+`QueueList` と `HistoryList` は曲の配列を、プレイヤーの種類、タイトル、URL、拡張データとその境界に分けて同期する。所有権はリストを書き換えるときに取る。再生の担当が交代しただけで取得すると、前の人がすでに送ったリストの更新を受け取れなくなるため。
 
-OnPreSerialization():
-    _tracks[][] → _videoPlayerTypes[] + _titles[] + _urls[]
+- **キューが先に届いたとき**　取り出した曲を最大 1 件、同期配列の末尾に残す。画面の一覧や件数には含めない。取り出し元の曲の版（`_takenFromVersion`）が再生側の現在の版と一致したら、その曲を再利用する。シャッフルの再抽選や次の行の取り出しは行わない。初回の選曲では、直前の曲がないため取り出し用に版を発行する。手動削除や再生できない行の除去では印を付けない。
+- **履歴が先に届いたとき**　`_lastEndedVersion` で直前に記録した曲を区別し、同じ終了を二度記録しない。同一 URL を別の機会に再生したときは版が異なる。
+- **再生状態が先に届いたとき**　`Controller` はキューと履歴について、それぞれ最後の取り出し・終了の版を共有する。スリープによる自動取得時に未着と分かれば、通常の応答確認を始めるまでの猶予内で到着を待つ。全更新が永久に届かない場合や複数人による同時編集までは保証しない。
 
-OnDeserialization():
-    _videoPlayerTypes[] + _titles[] + _urls[] → _tracks[][]
-```
-
-UdonSharp の制約により `object[][]` は直接同期できないため、プリミティブ配列に分解して同期する。
-
-### オーナーシップ連動
-
-```csharp
-// QueueList.cs:138-150 / HistoryList.cs:87-99
-public override void AfterOwnerChanged()
-{
-    // Controller のオーナーが変わったら追随して取得を試みる
-    if (Networking.IsOwner(_controller.gameObject))
-        TakeOwnership();
-}
-```
-
-Controller のオーナーシップが移転すると、`OnOwnershipTransferred` → `AfterOwnerChanged` イベントを通じて QueueList / HistoryList も追随してオーナーシップを取得する。設計意図として Controller, QueueList, HistoryList は同一オーナーになるよう同期されるが、これは不変条件ではなくイベント駆動の追随取得である (`Controller.Events.cs:247-255`)。
+読み込んだプレイリストの枠 (`DynamicPlaylist`) は追随しない。書き換える人がその枠のオーナーにだけなり、Controller のオーナーは替わらない (#391)。
 
 ---
 
@@ -672,6 +692,6 @@ AutoPlayMode:
                    ビルド時に AutoPlayBuildProcess が、ワールドに入る Playlist の中の
                    番号に直す（無効・曲なしで入らなければ -1、ログに警告。issue #209）
 
-トリガー条件: Master or ローカルプレイヤー
+トリガー条件: 再生のオーナー or ローカルモード (OwnsPlayback)。遅延のあとにも、もう一度確かめる
 遅延: 設定可能な delay 後に PlayDefaultTrack() 実行
 ```
