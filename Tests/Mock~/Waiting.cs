@@ -44,7 +44,7 @@ public partial class Case
     Op(a, "delay", () => a.k.LocalDelay = 1f);
     Two(4, 30, (7, -1));
     Go(12);
-    int action = seed / 2 % 4;
+    int action = seed / 2 % 6;
     string what = $"seed {seed} action {action}";
     Add(h + "not waiting", !b.k.IsStarting || !b.k.CanControl || b.k.ActiveHandler.AtEnd, what);
 
@@ -53,31 +53,57 @@ public partial class Case
     r.sample = (x, ev) =>
     {
       sample(x, ev);
-      if (x != b || played) return;
+      if (x != b) return;
       if (ev == "Time" && !moved)
       {
         moved = true;
         if (action == 3) b.k.Pause();
       }
-      if (ev != "Played") return;
+      if (ev != "Played" || played) return;
       played = true;
-      Add(h + "played before seek", !moved, what);
+      Add(h + "seek not shared at play", !b.k.HasSharedVideoTime || Math.Abs(b.k.SharedVideoTime - 1.5) > .02, what);
       if (action == 0) b.k.Stop();
       else if (action == 1) b.k.PlayTrack(b.pl, 2);
       else if (action == 2) b.k.SetTime(3f); // A second seek in the same frame is ignored.
+      else if (action == 4) b.k.Pause();
+      else if (action == 5) b.k.LocalDelay = 1f;
     };
     Op(b, "seek during start", () => b.k.SetTime(1.5f));
-    if (action == 3)
-    {
-      Add(h + "ignored pause during seek", !moved || played || b.k.SyncedState != PS.Paused || b.k.IsPlaying, what);
-      return;
-    }
     Add(h + "no play callback", !played, what);
     Add(h + "stale seek", r.bad.Any(x => x.Contains("STALE Time") || x.Contains("STARTING-WITH-TIME")), what);
-    if (action == 2)
+    if (action == 5)
+      Add(h + "ignored new delay", !moved || Math.Abs(P(b) - 2.5) > .02, what);
+    else if (action >= 3)
+      Add(h + "ignored pause during seek", !moved || b.k.SyncedState != PS.Paused || b.k.IsPlaying || Math.Abs(P(b) - 1.5) > .02, what);
+    else if (action == 2)
       Add(h + "second seek replaced the first", Math.Abs(P(b) - 1.5) > .02, what);
     else
-      Add(h + "shared time survived stop or replacement", b.k.HasSharedVideoTime, what);
+      Add(h + "seek survived stop or replacement", moved || b.k.HasSharedVideoTime, what);
+  }
+
+  // In --stands Unity may rewind if Play follows a seek into the last frame.
+  void SeekDuringStartToEnd()
+  {
+    Begin(play: false, avpro: seed % 2 == 0);
+    BaseVRCVideoPlayer.StartF = BaseVRCVideoPlayer.SeekF = 0;
+    Op(a, "delay", () => a.k.LocalDelay = 1f);
+    bool late = seed / 2 % 2 == 0;
+    float target = seed / 4 % 2 == 0 ? 4f : 3.98f;
+    Two(4, 30, (7, late ? 60.5 : -1));
+    Go(late ? 59.6 : 12);
+    string what = $"seed {seed} target {target} late {late}";
+    Add(h + "not waiting", !b.k.IsStarting || !b.k.CanControl || b.k.ActiveHandler.AtEnd, what);
+    Op(b, "seek to end", () => b.k.SetTime(target));
+    if (!late)
+    {
+      Go(.4);
+      Add(h + "earlier video restarted", !b.k.IsStarting || P(b) < 3.97 || b.k.IsPlaying, what);
+      return;
+    }
+    Go(1.4);
+    Add(h + "late answer took over", b.k.SyncedState != PS.Idle || ends[1] != 1, what);
+    Go(3.5);
+    Add(h + "did not advance once", Cur() != "p2" || ends[1] != 1, what);
   }
 
   // One unanswered load alone never starts the overlap timeout.

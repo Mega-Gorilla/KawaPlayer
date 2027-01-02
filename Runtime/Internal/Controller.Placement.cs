@@ -175,28 +175,32 @@ namespace Yamadev.YamaStream
     {
       if (!CanControl || IsLive || IsPicture || Time.frameCount == _lastSetTimeFrame) return;
       _lastSetTimeFrame = Time.frameCount;
+      // In Udon even a rejected second call replaces the method argument.
+      float target = time;
 
       TakeOwnership();
-      bool resumeAfterSeek = false;
       if (SharesPlayback)
       {
-        if (IsStarting)
-        {
-          // MoveVideo already resumes a video moved back from its end.
-          resumeAfterSeek = !ActiveHandler.AtEnd;
-          _syncedState = (byte)PlayerState.Playing;
-        }
+        bool resume = IsStarting;
+        if (resume) _syncedState = (byte)PlayerState.Playing;
         // Chosen on this player's screen, whose delay the others do not have.
-        ShareVideoTime(time - _localDelay);
-        RememberPlace(time);
+        ShareVideoTime(target - _localDelay);
+        RememberPlace(target);
         _beforeBeginning = false;
         RequestSerialization();
+        if (resume)
+        {
+          // Play before seeking: Unity may rewind if started on its last frame.
+          // Respect a listener that stops, replaces, pauses or repositions
+          // the video by changing its local delay during Play.
+          int stops = _stopsTold;
+          float delay = _localDelay;
+          ApplySyncedState();
+          if (stops != _stopsTold || SyncedState != PlayerState.Playing || delay != _localDelay) return;
+        }
       }
-      PrintLog($"{ActiveHandler.Type.GetString()}: Set video time: {time}.");
-      MoveVideo(time);
-      // Finish the seek before Play can notify a listener that stops, selects
-      // another track or seeks again. Honor any pause made in AfterTimeChanged.
-      if (resumeAfterSeek && SyncedState == PlayerState.Playing) ApplySyncedState();
+      PrintLog($"{ActiveHandler.Type.GetString()}: Set video time: {target}.");
+      MoveVideo(target);
     }
 
     // Places this player's video by the shared time, without sharing a time:
