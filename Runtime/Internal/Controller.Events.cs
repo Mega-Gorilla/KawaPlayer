@@ -291,15 +291,11 @@ namespace Yamadev.YamaStream
     // The track is over for everyone once the owner's video has ended.
     private void FinishTrack()
     {
-      if (_forwardInterval >= 0)
-      {
-        _autoForward = true;
-        WaitForAutoForward();
-      }
-      else
-      {
-        SetPlaylistPlace(-1, -1, string.Empty);
-      }
+      // The old video can end in the frame we take over. The previous owner
+      // already waited and picked this queue row, even if no rows remain.
+      if (Utilities.IsValid(TakenTrack)) ScheduleAutoForward(0f);
+      else if (_forwardInterval >= 0 && HasNextTrack) ScheduleAutoForward(_forwardInterval);
+      else SetPlaylistPlace(-1, -1, string.Empty);
       ActiveHandler.Stop();
     }
 
@@ -402,14 +398,13 @@ namespace Yamadev.YamaStream
 
     public override void OnOwnershipTransferred(VRCPlayerApi player)
     {
+      _claimingOwnership = false;
+      ObserveOwner();
       if (IsStarting && _startRequested && !SharesPlayback)
       {
         _startRequested = false;
         ActiveHandler.Pause();
       }
-      // At once, or the event of an earlier wait of this player's own could
-      // come before the frame is over, and find its time gone by.
-      if (_autoForward && SharesPlayback) WaitForAutoForward();
       // Before the operation that takes the ownership goes on, and before the
       // video here ends.
       _tookOverLoading = SharesPlayback && !ActiveHandler.IsReady;
@@ -462,6 +457,14 @@ namespace Yamadev.YamaStream
     // first, or a start that all wait for.
     private void TakeOverPlayback()
     {
+      // A stop or a new selection during transfer already cleared the deadline.
+      if (HasPendingForward)
+      {
+        Share();
+        AutoForward();
+        return;
+      }
+      if (SyncedState != PlayerState.Idle && ResumeTakenTrack()) return;
       if (SyncedState == PlayerState.Playing) SettleEnd(false);
       // What was sent as the ownership moved may not have reached everyone. A
       // video whose start this player had not heard of may play already for

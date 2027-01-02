@@ -6,7 +6,7 @@ using VRC.SDKBase;
 namespace Yamadev.YamaStream
 {
   [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
-  public class QueueList : YamaPlayerListener
+  public class QueueList : YamaPlayerBehaviour
   {
     [SerializeField] private Controller _controller;
     [UdonSynced] private VideoPlayerType[] _videoPlayerTypes = new VideoPlayerType[0];
@@ -14,23 +14,31 @@ namespace Yamadev.YamaStream
     [UdonSynced] private VRCUrl[] _urls = new VRCUrl[0];
     [UdonSynced] private byte[] _extensionsBlob = new byte[0];
     [UdonSynced] private int[] _extensionOffsets = new int[0];
+    // The queue can arrive before the player's new selection. Keep the one
+    // row taken for playback at the end of the wire data, outside Tracks.
+    [UdonSynced] private int _takenFromVersion;
+    public int TakenFromVersion => _takenFromVersion;
+    private object[] _takenTrack;
     private object[][] _tracks = new object[0][];
+
+    public object[] TrackTakenFrom(int version)
+    {
+      return version != 0 && version == _takenFromVersion ? _takenTrack : null;
+    }
 
     private void Start()
     {
       if (!Utilities.IsValid(_controller))
-      {
         PrintError($"Controller is not assigned to QueueList: {gameObject.name}");
-        return;
-      }
-      _controller.AddListener(this);
     }
 
     private void GenerateTracks()
     {
       var trackCount = _urls.Length;
       bool extensionsValid = _extensionsBlob != null && _extensionOffsets != null && _extensionOffsets.Length == trackCount + 1;
-      _tracks = new object[trackCount][];
+      _takenTrack = null;
+      int visible = _takenFromVersion != 0 && trackCount > 0 ? trackCount - 1 : trackCount;
+      _tracks = new object[visible][];
       for (int i = 0; i < trackCount; i++)
       {
         byte[] extension = null;
@@ -44,9 +52,11 @@ namespace Yamadev.YamaStream
             Buffer.BlockCopy(_extensionsBlob, start, extension, 0, extension.Length);
           }
         }
-        _tracks[i] = extension == null
+        object[] track = extension == null
           ? TrackUtils.NewTrack(_videoPlayerTypes[i], _titles[i], _urls[i])
           : TrackUtils.NewTrackWithExtension(_videoPlayerTypes[i], _titles[i], _urls[i], extension);
+        if (i == visible) _takenTrack = track;
+        else _tracks[i] = track;
       }
     }
 
@@ -66,7 +76,7 @@ namespace Yamadev.YamaStream
       TakeOwnership();
       _tracks = tracks;
       if (!_controller.IsLocal) RequestSerialization();
-      _controller.SendCustomVideoEvent(nameof(AfterQueueUpdated));
+      _controller.SendCustomVideoEvent(nameof(YamaPlayerListener.AfterQueueUpdated));
     }
 
     public void AddTrack(object[] track)
@@ -96,9 +106,18 @@ namespace Yamadev.YamaStream
       ChangeTracks(newTracks);
     }
 
-    public void RemoveTrack(int index)
+    public void RemoveTrack(int index) => RemoveAt(index, 0);
+
+    public void RemovePlayedTrack(int index, int version) => RemoveAt(index, version);
+
+    private void RemoveAt(int index, int version)
     {
       if (index < 0 || index >= _tracks.Length) return;
+      if (version != 0)
+      {
+        _takenFromVersion = version;
+        _takenTrack = _tracks[index];
+      }
 
       object[][] newTracks = new object[_tracks.Length - 1][];
       for (int i = 0, j = 0; i < _tracks.Length; i++)
@@ -130,9 +149,11 @@ namespace Yamadev.YamaStream
       ChangeTracks(newTracks);
     }
 
+    private object[] RowToSend(int index) => index == _tracks.Length ? _takenTrack : _tracks[index];
+
     public override void OnPreSerialization()
     {
-      int trackCount = _tracks.Length;
+      int trackCount = _tracks.Length + (_takenFromVersion != 0 ? 1 : 0);
       _videoPlayerTypes = new VideoPlayerType[trackCount];
       _titles = new string[trackCount];
       _urls = new VRCUrl[trackCount];
@@ -141,7 +162,7 @@ namespace Yamadev.YamaStream
       int totalLength = 0;
       for (int i = 0; i < trackCount; i++)
       {
-        object[] track = _tracks[i];
+        object[] track = RowToSend(i);
         _videoPlayerTypes[i] = TrackUtils.GetPlayerType(track);
         _titles[i] = TrackUtils.GetTitle(track);
         _urls[i] = TrackUtils.GetUrl(track);
@@ -153,7 +174,7 @@ namespace Yamadev.YamaStream
       for (int i = 0; i < trackCount; i++)
       {
         _extensionOffsets[i] = cursor;
-        byte[] extension = TrackUtils.GetExtension(_tracks[i]);
+        byte[] extension = TrackUtils.GetExtension(RowToSend(i));
         Buffer.BlockCopy(extension, 0, _extensionsBlob, cursor, extension.Length);
         cursor += extension.Length;
       }
@@ -163,23 +184,16 @@ namespace Yamadev.YamaStream
     public override void OnDeserialization()
     {
       GenerateTracks();
-      _controller.SendCustomVideoEvent(nameof(AfterQueueUpdated));
+      _controller.SendCustomVideoEvent(nameof(YamaPlayerListener.AfterQueueUpdated));
     }
 
-    // With the Controller, and like it, not in local mode.
+    // Take only on a write. Taking the queue with the Controller would
+    // discard a queued update still on its way from the former owner.
     public override void TakeOwnership()
     {
       if (!Utilities.IsValid(_controller) || _controller.IsLocal) return;
       base.TakeOwnership();
       _controller.TakeOwnership();
-    }
-
-    public override void AfterOwnerChanged()
-    {
-      if (Utilities.IsValid(_controller) && Networking.IsOwner(_controller.gameObject))
-      {
-        TakeOwnership();
-      }
     }
   }
 }

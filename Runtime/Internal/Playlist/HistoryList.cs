@@ -6,7 +6,7 @@ using System;
 namespace Yamadev.YamaStream
 {
   [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
-  public class HistoryList : YamaPlayerListener
+  public class HistoryList : YamaPlayerBehaviour
   {
     [SerializeField] private Controller _controller;
     [UdonSynced] private VideoPlayerType[] _videoPlayerTypes = new VideoPlayerType[0];
@@ -14,16 +14,14 @@ namespace Yamadev.YamaStream
     [UdonSynced] private VRCUrl[] _urls = new VRCUrl[0];
     [UdonSynced] private byte[] _extensionsBlob = new byte[0];
     [UdonSynced] private int[] _extensionOffsets = new int[0];
+    [UdonSynced] private int _lastEndedVersion;
+    public int LastEndedVersion => _lastEndedVersion;
     private object[][] _tracks = new object[0][];
 
     private void Start()
     {
       if (!Utilities.IsValid(_controller))
-      {
         PrintError($"Controller is not assigned to HistoryList: {gameObject.name}");
-        return;
-      }
-      _controller.AddListener(this);
     }
 
     private void GenerateTracks()
@@ -60,6 +58,14 @@ namespace Yamadev.YamaStream
       return _tracks[index];
     }
 
+    // An end may reach history before the corresponding player state.
+    public void RecordEnd(object[] track, int version)
+    {
+      if (version != 0 && version == _lastEndedVersion) return;
+      _lastEndedVersion = version;
+      AddTrack(track);
+    }
+
     public void AddTrack(object[] track)
     {
       TakeOwnership();
@@ -73,7 +79,7 @@ namespace Yamadev.YamaStream
       _tracks = newTracks;
 
       if (!_controller.IsLocal) RequestSerialization();
-      _controller.SendCustomVideoEvent(nameof(AfterHistoryUpdated));
+      _controller.SendCustomVideoEvent(nameof(YamaPlayerListener.AfterHistoryUpdated));
     }
 
     public override void OnPreSerialization()
@@ -109,23 +115,15 @@ namespace Yamadev.YamaStream
     public override void OnDeserialization()
     {
       GenerateTracks();
-      _controller.SendCustomVideoEvent(nameof(AfterHistoryUpdated));
+      _controller.SendCustomVideoEvent(nameof(YamaPlayerListener.AfterHistoryUpdated));
     }
 
-    // With the Controller, and like it, not in local mode.
+    // As with the queue, take only on a write so an end in transit can arrive.
     public override void TakeOwnership()
     {
       if (!Utilities.IsValid(_controller) || _controller.IsLocal) return;
       base.TakeOwnership();
       _controller.TakeOwnership();
-    }
-
-    public override void AfterOwnerChanged()
-    {
-      if (Utilities.IsValid(_controller) && Networking.IsOwner(_controller.gameObject))
-      {
-        TakeOwnership();
-      }
     }
   }
 }

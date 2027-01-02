@@ -122,8 +122,8 @@ namespace Yamadev.YamaStream
 
     // Whether this player's playback is the one that counts: the owner's, or
     // a local player's own.
-    public bool OwnsPlayback => _isLocal || Networking.IsOwner(gameObject);
-    private bool SharesPlayback => !_isLocal && Networking.IsOwner(gameObject);
+    public bool OwnsPlayback => _isLocal || SharesPlayback;
+    private bool SharesPlayback => !_isLocal && !_claimingOwnership && Networking.IsOwner(gameObject);
 
     private void Share()
     {
@@ -454,7 +454,7 @@ namespace Yamadev.YamaStream
     // track, a retry, or a reload, which would start the video again.
     public void Stop()
     {
-      bool canStop = CanStop || _autoForward;
+      bool canStop = CanStop || HasPendingForward;
       _reloadRequestedAt = 0f;
       _chosenTrack = null;
       if (!canStop) return;
@@ -805,9 +805,19 @@ namespace Yamadev.YamaStream
       var track = _chosenTrack;
       _chosenTrack = null;
       _replacing = true;
-      if (Utilities.IsValid(_chosenQueueTrack)) _queue.RemoveTrack(Array.IndexOf(_queue.Tracks, _chosenQueueTrack));
-
       int index = ResolveHandlerIndexForTrack(track);
+      if (Utilities.IsValid(_chosenQueueTrack))
+      {
+        int row = Array.IndexOf(_queue.Tracks, _chosenQueueTrack);
+        // Even the first selection in an instance can come from the queue.
+        if (row >= 0 && index >= 0)
+        {
+          _queueVersion = _trackVersion == 0 ? NextTrackVersion() : _trackVersion;
+          _queue.RemovePlayedTrack(row, _queueVersion);
+        }
+        else if (row >= 0) _queue.RemoveTrack(row);
+      }
+
       if (index < 0)
       {
         _replacing = false;
@@ -818,7 +828,7 @@ namespace Yamadev.YamaStream
       TakeOwnership();
       // Between two tracks there is nothing left to stop: the end of the last
       // one has been told.
-      _autoForward = false;
+      _forwardAtMs = 0;
       // The track that everyone had ends here and goes into the history, also
       // when this player's own video of it had failed.
       Stop();

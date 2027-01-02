@@ -371,7 +371,7 @@ private void Update()
 [UdonSynced] int _activePlaylistIndex;    // アクティブプレイリスト
 [UdonSynced] int _playingTrackIndex;      // 再生中トラック番号
 [UdonSynced] string _activePlaylistKey;   // 選んだときのプレイリストの識別
-[UdonSynced] bool _autoForward;           // 次の曲までの待ち時間のあいだ
+[UdonSynced] int _forwardAtMs;           // 次曲へ進むサーバー時刻（ミリ秒）。0 は予約なし
 [UdonSynced] bool _shuffle;               // シャッフルフラグ
 ```
 
@@ -517,16 +517,17 @@ Controller.AfterVideoEnded()                 (Controller.Events.cs)
     │       確かめ直す。オーナーなら、全員を開始待ちに戻す (HasSharedVideo) → return
     │
     ├── オーナー or ローカル:
-    │   ├── _forwardInterval >= 0:
-    │   │   ├── _autoForward = true
-    │   │   └── AutoForward() を _forwardInterval秒後にスケジュール
+    │   ├── 交代前の担当がすでにキューから選曲済み
+    │   │   └── ScheduleAutoForward(0f) → 次のフレームでその曲を引き継ぐ
+    │   ├── _forwardInterval >= 0 かつ HasNextTrack
+    │   │   └── ScheduleAutoForward(_forwardInterval) → _forwardAtMs を共有
     │   │       │
-    │   │       └── Forward() を呼び出し
+    │   │       └── AutoForward() → 期限に予約を解除。取り出し済みの曲があれば再利用し、それ以外は Forward()
     │   │           ├── キューにトラックあり → PlayTrackFromQueue()
     │   │           ├── プレイリスト内 + シャッフル → ランダム選択
     │   │           └── プレイリスト内 → 次のトラック (循環)
     │   │
-    │   └── _forwardInterval < 0:
+    │   └── 自動送り無効または次曲なし
     │       └── SetPlaylistPlace(-1, -1) (自動進行なし)
     │
     ├── _syncedState = Idle

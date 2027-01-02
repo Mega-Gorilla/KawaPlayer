@@ -27,6 +27,9 @@ namespace Yamadev.YamaStream
     [UdonSynced] private bool _syncedLive = false;
     // Which selection of a track this is; only compared for being the same.
     [UdonSynced] private int _trackVersion = 0;
+    // Last writes to the two lists that belong to this playback state.
+    [UdonSynced] private int _queueVersion;
+    [UdonSynced] private int _historyVersion;
     // The track last taken from what is shared, or shared from here.
     private int _appliedTrackVersion = 0;
     private string _appliedUrl = string.Empty;
@@ -186,7 +189,11 @@ namespace Yamadev.YamaStream
     private int NextTrackVersion()
     {
       int version = (Networking.GetServerTimeInMilliseconds() << 7) | (Networking.LocalPlayer.playerId & 127);
-      return version == _trackVersion ? version + 128 : version;
+      // Several choices can share a frame. Do not mistake the newest one
+      // for a track already removed from the queue or added to history.
+      while (version == 0 || version == _trackVersion || version == _queueVersion || version == _historyVersion)
+        version += 128;
+      return version;
     }
 
     private bool HasSyncedVideoTime => _syncedServerTimeMs != 0;
@@ -229,7 +236,11 @@ namespace Yamadev.YamaStream
       ShareTrack(TrackUtils.CreateEmptyTrack());
       ResetSyncedVideoTime();
       RequestSerialization();
-      if (ended && Utilities.IsValid(_history)) _history.AddTrack(track);
+      if (ended && Utilities.IsValid(_history))
+      {
+        _historyVersion = _trackVersion;
+        _history.RecordEnd(track, _trackVersion);
+      }
     }
 
     // A title can be found after its track was shared. One shared already is
@@ -240,7 +251,11 @@ namespace Yamadev.YamaStream
       if (!string.IsNullOrEmpty(title) && TrackUtils.GetUrl(Track).Get() == SharedUrl) _title = title;
     }
 
-    public override void OnPreSerialization() => UpdateSharedTitle();
+    public override void OnPreSerialization()
+    {
+      UpdateSharedTitle();
+      ObserveOwner();
+    }
 
     // The player the owner shares, or the one in use when the shared index
     // is not one of ours.
@@ -266,6 +281,7 @@ namespace Yamadev.YamaStream
 
     public override void OnDeserialization()
     {
+      ObserveOwner();
       if (_syncedServerTimeMs != _appliedSyncedServerTimeMs) ForgetPlaceChosen();
       if (SyncedState == PlayerState.Idle)
       {

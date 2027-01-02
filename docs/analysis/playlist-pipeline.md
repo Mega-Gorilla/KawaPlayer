@@ -232,7 +232,7 @@ public partial class Controller
 
     // 自動進行
     [SerializeField] float _forwardInterval = 0;      // 0秒 = 即時進行
-    [UdonSynced] bool _autoForward;                   // 次の曲までの待ち時間のあいだ
+    [UdonSynced] int _forwardAtMs;                   // 次曲へ進むサーバー時刻（ミリ秒）
 }
 ```
 
@@ -438,25 +438,25 @@ OnVideoEnd() → AfterVideoEnded()
 
 FinishTrack()                                (Controller.Events.cs)
     │
-    ├── _forwardInterval >= 0:
-    │   ├── _autoForward = true
-    │   └── WaitForAutoForward()
-    │       ├── _autoForwardAt = 進める時刻
-    │       └── SendCustomEventDelayedSeconds("AutoForward", _forwardInterval)
+    ├── 前の担当がすでに選んだキューの曲がある
+    │   └── ScheduleAutoForward(0f) → 曲間を再度待たずに選択を引き継ぐ
     │
-    ├── _forwardInterval < 0:
-    │   └── SetPlaylistPlace(-1, -1) (自動進行無効)
+    ├── _forwardInterval >= 0 かつ HasNextTrack
+    │   └── ScheduleAutoForward(_forwardInterval)
+    │       ├── _forwardAtMs = サーバー時刻 + 曲間のミリ秒数
+    │       └── WaitForAutoForward() → _RunAutoForward()
+    │
+    ├── 自動送り無効または次曲なし
+    │   └── SetPlaylistPlace(-1, -1, string.Empty)
     │
     └── ActiveHandler.Stop() → 停止の知らせ (EndTrack)
 
 AutoForward()                                (Controller.Playlist.cs)
     │
-    ├── _autoForward == false → return (キャンセル済み)
-    ├── オーナーでない → return (待つあいだに替わった。新しいオーナーが
-    │                          OnOwnershipTransferred から予約し直す)
-    ├── _autoForwardAt より 0.05 秒を超えて早い → return (前の待ち時間の予約が残っていたもの)
-    ├── _autoForward = false → Share()
-    └── Forward()
+    ├── 予約なし、停止状態以外、同期中の非オーナー → return
+    ├── 期限より早い → 残り時間だけ待つ
+    ├── _forwardAtMs = 0 → Share()
+    └── 取り出し済みの曲があれば再利用。なければ Forward()
 ```
 
 ### Forward() のトラック選択ロジック
@@ -536,18 +536,22 @@ Controller (BehaviourSyncMode.Manual):
     [UdonSynced] int _activePlaylistIndex    // どのプレイリストか
     [UdonSynced] int _playingTrackIndex      // 何番目のトラックか
     [UdonSynced] string _activePlaylistKey   // 選んだときのプレイリストの識別
-    [UdonSynced] bool _autoForward           // 次の曲までの待ち時間のあいだ
+    [UdonSynced] int _forwardAtMs           // 0 は予約なし
+    [UdonSynced] int _queueVersion          // 取り出し元の版
+    [UdonSynced] int _historyVersion        // 終了した曲の版
     [UdonSynced] bool _shuffle               // シャッフルモード
     [UdonSynced] VRCUrl _url                 // 再生中URL
     [UdonSynced] string _title               // トラックタイトル
     [UdonSynced] VideoPlayerType _playerType  // プレイヤー種別
 
 QueueList (BehaviourSyncMode.Manual):
+    [UdonSynced] int _takenFromVersion
     [UdonSynced] VideoPlayerType[] _videoPlayerTypes
     [UdonSynced] string[] _titles
     [UdonSynced] VRCUrl[] _urls
 
 HistoryList (BehaviourSyncMode.Manual):
+    [UdonSynced] int _lastEndedVersion
     [UdonSynced] VideoPlayerType[] _videoPlayerTypes
     [UdonSynced] string[] _titles
     [UdonSynced] VRCUrl[] _urls
@@ -556,33 +560,13 @@ Playlist (BehaviourSyncMode.None):
     同期なし (全クライアントに同一データがビルド時に埋め込み済み)
 ```
 
-### QueueList/HistoryList のシリアライゼーション
+### キューと履歴の引き継ぎ
 
-```
-object[][] _tracks  ←─(ランタイム表現)─→  3つの[UdonSynced]配列
+`QueueList` と `HistoryList` は曲の配列を、プレイヤーの種類、タイトル、URL、拡張データとその境界に分けて同期する。所有権はリストを書き換えるときに取る。再生の担当が交代しただけで取得すると、前の人がすでに送ったリストの更新を受け取れなくなるため。
 
-OnPreSerialization():
-    _tracks[][] → _videoPlayerTypes[] + _titles[] + _urls[]
-
-OnDeserialization():
-    _videoPlayerTypes[] + _titles[] + _urls[] → _tracks[][]
-```
-
-UdonSharp の制約により `object[][]` は直接同期できないため、プリミティブ配列に分解して同期する。
-
-### オーナーシップ連動
-
-```csharp
-// QueueList.cs:138-150 / HistoryList.cs:87-99
-public override void AfterOwnerChanged()
-{
-    // Controller のオーナーが変わったら追随して取得を試みる
-    if (Networking.IsOwner(_controller.gameObject))
-        TakeOwnership();
-}
-```
-
-Controller のオーナーシップが移転すると、`OnOwnershipTransferred` → 次のフレームの `AfterOwnerChanged` イベントを通じて QueueList / HistoryList も追随してオーナーシップを取得する。設計意図として Controller, QueueList, HistoryList は同一オーナーになるよう同期されるが、これは不変条件ではなくイベント駆動の追随取得である (`Controller.Events.cs`)。
+- **キューが先に届いたとき**　取り出した曲を最大 1 件、同期配列の末尾に残す。画面の一覧や件数には含めない。取り出し元の曲の版（`_takenFromVersion`）が再生側の現在の版と一致したら、その曲を再利用する。シャッフルの再抽選や次の行の取り出しは行わない。再利用時にも取り出し元の版を `_queueVersion` に残し、さらに交代した人がキューの未着に気づけるようにする。交代と曲の終了が同じフレームに重なっても、すでに選択した曲は表示上のキューが空でも再生する。初回の選曲では、直前の曲がないため取り出し用に版を発行する。手動削除や再生できない行の除去では印を付けない。
+- **履歴が先に届いたとき**　`_lastEndedVersion` で直前に記録した曲を区別し、同じ終了を二度記録しない。同一 URL を別の機会に再生したときは版が異なる。
+- **再生状態が先に届いたとき**　`Controller` はキューと履歴について、それぞれ最後の取り出し・終了の版を共有する。スリープによる自動取得時に未着と分かれば、通常の応答確認を始めるまでの猶予内で到着を待つ。全更新が永久に届かない場合や複数人による同時編集までは保証しない。
 
 読み込んだプレイリストの枠 (`DynamicPlaylist`) は追随しない。書き換える人がその枠のオーナーにだけなり、Controller のオーナーは替わらない (#391)。
 

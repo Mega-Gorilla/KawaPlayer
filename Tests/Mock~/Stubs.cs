@@ -28,7 +28,7 @@ public class World
     frame++;
     if (delayedFirst)
       foreach (var c in clients)
-        if (!c.gone) c.In(c.RunDelayed);
+        if (!c.gone && !c.player.isSuspended) c.In(c.RunDelayed);
     while (net.TryPeek(out _, out var k) && k.Item1 <= now)
     {
       var a = net.Dequeue();
@@ -36,7 +36,7 @@ public class World
     }
 
     foreach (var c in clients)
-      if (!c.gone)
+      if (!c.gone && !c.player.isSuspended)
         c.Step();
     stepped?.Invoke();
   }
@@ -77,6 +77,12 @@ public class Client
   }
 
   public bool gone;
+  public bool clogged;
+  public int sentEvents;
+  public int ownerClaims;
+  public double eventDelay;
+  public bool dropHeartbeats;
+  public int dropEvents;
   public Action<string> log;
   public double lastLoad = -99;
   public Func<string, double> LoadTime = s => 2;
@@ -182,6 +188,7 @@ public class Client
   {
     if (owner[o] == id)
       return;
+    if (o == "C") ownerClaims++;
     owner[o] = id;
     foreach (var b in objs[o])
       b.OnOwnershipTransferred(player);
@@ -353,11 +360,13 @@ namespace UnityEngine
   public static class Time
   {
     public static float time => (float)World.W.now;
+    public static float realtimeSinceStartup => time;
     public static int frameCount => World.W.frame;
   }
 
   public static class Mathf
   {
+    public static int RoundToInt(float a) => (int)Math.Round(a);
     public static float Max(float a, float b) => Math.Max(a, b);
     public static int Max(int a, int b) => Math.Max(a, b);
     public static float Min(float a, float b) => a < b ? a : b;
@@ -545,6 +554,30 @@ namespace UdonSharp
     }
 
     public void SendCustomEventDelayedFrames(string n, int f, VRC.Udon.Common.Enums.EventTiming t = 0) => client.delayed.Add((0, World.W.frame + Math.Max(1, f), this, n));
+    public void SendCustomNetworkEvent(VRC.Udon.Common.Interfaces.NetworkEventTarget target, string name, params object[] args)
+    {
+      var w = client.w;
+      if (client.dropHeartbeats && name == "PlaybackOwnerAlive" &&
+          VRC.SDK3.UdonNetworkCalling.NetworkCalling.CallingPlayer == null) return;
+      client.sentEvents++;
+      if (client.dropEvents > 0) { client.dropEvents--; return; }
+      string o = gameObject.name;
+      int index = client.objs[o].IndexOf(this);
+      foreach (var peer in w.clients)
+      {
+        if (target == VRC.Udon.Common.Interfaces.NetworkEventTarget.Owner ? peer.id != client.owner[o] : peer == client) continue;
+        w.At(w.now + 2 * w.Latency + client.eventDelay, () =>
+        {
+          if (peer.gone || peer.player.isSuspended) return;
+          peer.In(() =>
+          {
+            VRC.SDK3.UdonNetworkCalling.NetworkCalling.CallingPlayer = client.player;
+            try { GetType().GetMethod(name).Invoke(peer.objs[o][index], args); }
+            finally { VRC.SDK3.UdonNetworkCalling.NetworkCalling.CallingPlayer = null; }
+          });
+        });
+      }
+    }
     public void RequestSerialization()
     {
       if (client.owner[gameObject.name] == client.id)
@@ -566,6 +599,9 @@ namespace UdonSharp
     public virtual void OnOwnershipTransferred(VRC.SDKBase.VRCPlayerApi p)
     {
     }
+    public virtual void OnPlayerJoined(VRC.SDKBase.VRCPlayerApi p) { }
+    public virtual void OnPlayerLeft(VRC.SDKBase.VRCPlayerApi p) { }
+    public virtual void OnPlayerSuspendChanged(VRC.SDKBase.VRCPlayerApi p) { }
 
     public virtual void OnVideoReady()
     {
@@ -602,6 +638,16 @@ namespace VRC.SDKBase
   public class VRCPlayerApi
   {
     public int playerId;
+    public bool isSuspended;
+    public bool isLocal => this == World.Cur.player;
+    public static int GetPlayerCount() => World.W.clients.Count(c => !c.gone);
+    public static VRCPlayerApi[] GetPlayers(VRCPlayerApi[] players)
+    {
+      int i = 0;
+      foreach (var c in World.W.clients)
+        if (!c.gone) players[i++] = c.player;
+      return players;
+    }
     public bool isInstanceOwner, isMaster;
     public bool IsUserInVR() => false;
   }
@@ -644,6 +690,10 @@ namespace VRC.SDKBase
   public static class Networking
   {
     public static VRCPlayerApi LocalPlayer => World.Cur.player;
+    public static bool IsNetworkSettled => true;
+    public static bool IsClogged => World.Cur.clogged;
+    public static VRCPlayerApi GetOwner(UnityEngine.GameObject g) => World.W.clients[World.Cur.owner[g.name]].player;
+    public static bool IsOwner(VRCPlayerApi p, UnityEngine.GameObject g) => GetOwner(g) == p;
 
     public static bool IsOwner(UnityEngine.GameObject g) => World.Cur.owner[g.name] == World.Cur.id;
     public static void SetOwner(VRCPlayerApi p, UnityEngine.GameObject g) => World.Cur.SetOwner(g.name);
@@ -673,8 +723,21 @@ namespace VRC.Udon.Common.Enums
 
 namespace VRC.Udon.Common.Interfaces
 {
+  public enum NetworkEventTarget { Owner, Others }
   public interface IUdonEventReceiver
   {
+  }
+}
+
+namespace VRC.SDK3.UdonNetworkCalling
+{
+  public class NetworkCallableAttribute : Attribute
+  {
+    public NetworkCallableAttribute(int maxEventsPerSecond) { }
+  }
+  public static class NetworkCalling
+  {
+    [ThreadStatic] public static VRC.SDKBase.VRCPlayerApi CallingPlayer;
   }
 }
 

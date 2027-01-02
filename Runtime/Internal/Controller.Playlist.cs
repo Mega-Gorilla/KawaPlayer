@@ -17,12 +17,11 @@ namespace Yamadev.YamaStream
     // Which playlist the track was chosen from, where the index names only a
     // slot that another playlist can take (Playlist.Key).
     [UdonSynced] private string _activePlaylistKey = string.Empty;
-    // The video ended, and the next track starts after the interval. Synced,
-    // so that a new owner goes on with it and nothing starts by itself
-    // meanwhile.
-    [UdonSynced] private bool _autoForward = false;
-    // When this player, as the owner, starts the next track.
-    private float _autoForwardAt;
+    // Server deadline, including the wait between tracks. Zero cancels it.
+    [UdonSynced] private int _forwardAtMs;
+    private bool HasPendingForward => _forwardAtMs != 0;
+    private int ForwardRemainingMs => _forwardAtMs - Networking.GetServerTimeInMilliseconds();
+    private int _scheduledForwardMs;
 
     public Playlist[] Playlists => _playlists;
 
@@ -53,7 +52,7 @@ namespace Yamadev.YamaStream
     public bool HasNextTrack => (Utilities.IsValid(_queue) && _queue.TrackCount > 0) || HasPlaylistPlace;
 
     // Between two tracks. With no track to come, nothing is waited for.
-    private bool WaitingForNextTrack => _autoForward && HasNextTrack;
+    private bool WaitingForNextTrack => HasPendingForward && (HasNextTrack || Utilities.IsValid(TakenTrack));
 
     public QueueList Queue => _queue;
 
@@ -90,7 +89,7 @@ namespace Yamadev.YamaStream
     // for the next track after the old one.
     private void SetPlaylistPlace(int playlistIndex, int trackIndex, string playlistKey)
     {
-      _autoForward = false;
+      _forwardAtMs = 0;
       _activePlaylistIndex = playlistIndex;
       _playingTrackIndex = trackIndex;
       _activePlaylistKey = playlistKey;
@@ -169,21 +168,55 @@ namespace Yamadev.YamaStream
       PlayTrack(playlist, index);
     }
 
-    private void WaitForAutoForward()
+    private void ScheduleAutoForward(float seconds)
     {
-      _autoForwardAt = Time.time + _forwardInterval;
-      SendCustomEventDelayedSeconds(nameof(AutoForward), _forwardInterval);
+      _forwardAtMs = Networking.GetServerTimeInMilliseconds() + Mathf.RoundToInt(seconds * 1000f);
+      if (_forwardAtMs == 0) _forwardAtMs = 1;
+      WaitForAutoForward(seconds);
     }
 
-    // Someone else may have become the owner since the video ended: the wait
-    // is theirs then (OnOwnershipTransferred). An event left from an earlier
-    // wait finds the time of this one still ahead.
+    private void WaitForAutoForward(float seconds)
+    {
+      if (_scheduledForwardMs != 0 && _scheduledForwardMs - _forwardAtMs <= 0) return;
+      _scheduledForwardMs = _forwardAtMs;
+      SendCustomEventDelayedSeconds(nameof(_RunAutoForward), seconds);
+    }
+
+    public void _RunAutoForward()
+    {
+      _scheduledForwardMs = 0;
+      AutoForward();
+    }
+
+    // Called by the timer or by the new owner. Signed subtraction also works
+    // across the millisecond clock's wrap for this short interval.
     public void AutoForward()
     {
-      if (!_autoForward || !OwnsPlayback || Time.time < _autoForwardAt - DELAYED_EVENT_MARGIN) return;
-      _autoForward = false;
+      if (!HasPendingForward || SyncedState != PlayerState.Idle || !OwnsPlayback) return;
+      int remaining = ForwardRemainingMs;
+      if (remaining > 0)
+      {
+        WaitForAutoForward(remaining * 0.001f);
+        return;
+      }
+      // Clear before any queue, history or selection callback can re-enter.
+      _forwardAtMs = 0;
       Share();
-      Forward();
+      if (!ResumeTakenTrack()) Forward();
+    }
+
+    // A queue update arrived but the Controller update was lost on transfer.
+    // Reuse the selection, including shuffle, without taking another row.
+    private object[] TakenTrack => !_isLocal && Utilities.IsValid(_queue) ? _queue.TrackTakenFrom(_trackVersion) : null;
+
+    private bool ResumeTakenTrack()
+    {
+      object[] track = TakenTrack;
+      if (!Utilities.IsValid(track)) return false;
+      // A subsequent owner may receive this selection before the queue.
+      _queueVersion = _trackVersion;
+      PlayTrack(track);
+      return true;
     }
 
     public void Forward()
