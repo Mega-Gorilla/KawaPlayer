@@ -58,6 +58,7 @@ public partial class Case
     ["limit-edge"] = x => x.LimitEdge(),
     ["f43"] = x => x.ResumeWithDelay(.5f),
     ["delay"] = x => x.ResumeWithDelay(6f),
+    ["seek-start"] = x => x.SeekDuringStart(),
     ["f44"] = x => x.F44(),
     ["held"] = x => x.HeldAnswer(),
     ["single"] = x => x.SingleLoad(),

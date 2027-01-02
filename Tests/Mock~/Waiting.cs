@@ -35,6 +35,51 @@ public partial class Case
     Op(a, "p1", () => a.k.PlayTrack(a.pl, 1));
   }
 
+  // The owner reached the end first. The other player seeks while waiting
+  // for the selected video. A listener can respond to Play immediately.
+  void SeekDuringStart()
+  {
+    Begin(play: false, avpro: seed % 2 == 0);
+    BaseVRCVideoPlayer.StartF = BaseVRCVideoPlayer.SeekF = 0;
+    Op(a, "delay", () => a.k.LocalDelay = 1f);
+    Two(4, 30, (7, -1));
+    Go(12);
+    int action = seed / 2 % 4;
+    string what = $"seed {seed} action {action}";
+    Add(h + "not waiting", !b.k.IsStarting || !b.k.CanControl || b.k.ActiveHandler.AtEnd, what);
+
+    bool played = false, moved = false;
+    var sample = r.sample;
+    r.sample = (x, ev) =>
+    {
+      sample(x, ev);
+      if (x != b || played) return;
+      if (ev == "Time" && !moved)
+      {
+        moved = true;
+        if (action == 3) b.k.Pause();
+      }
+      if (ev != "Played") return;
+      played = true;
+      Add(h + "played before seek", !moved, what);
+      if (action == 0) b.k.Stop();
+      else if (action == 1) b.k.PlayTrack(b.pl, 2);
+      else if (action == 2) b.k.SetTime(3f); // A second seek in the same frame is ignored.
+    };
+    Op(b, "seek during start", () => b.k.SetTime(1.5f));
+    if (action == 3)
+    {
+      Add(h + "ignored pause during seek", !moved || played || b.k.SyncedState != PS.Paused || b.k.IsPlaying, what);
+      return;
+    }
+    Add(h + "no play callback", !played, what);
+    Add(h + "stale seek", r.bad.Any(x => x.Contains("STALE Time") || x.Contains("STARTING-WITH-TIME")), what);
+    if (action == 2)
+      Add(h + "second seek replaced the first", Math.Abs(P(b) - 1.5) > .02, what);
+    else
+      Add(h + "shared time survived stop or replacement", b.k.HasSharedVideoTime, what);
+  }
+
   // One unanswered load alone never starts the overlap timeout.
   void SingleLoad()
   {

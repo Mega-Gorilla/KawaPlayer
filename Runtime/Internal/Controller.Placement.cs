@@ -177,12 +177,14 @@ namespace Yamadev.YamaStream
       _lastSetTimeFrame = Time.frameCount;
 
       TakeOwnership();
+      bool resumeAfterSeek = false;
       if (SharesPlayback)
       {
         if (IsStarting)
         {
+          // MoveVideo already resumes a video moved back from its end.
+          resumeAfterSeek = !ActiveHandler.AtEnd;
           _syncedState = (byte)PlayerState.Playing;
-          ApplySyncedState();
         }
         // Chosen on this player's screen, whose delay the others do not have.
         ShareVideoTime(time - _localDelay);
@@ -192,6 +194,9 @@ namespace Yamadev.YamaStream
       }
       PrintLog($"{ActiveHandler.Type.GetString()}: Set video time: {time}.");
       MoveVideo(time);
+      // Finish the seek before Play can notify a listener that stops, selects
+      // another track or seeks again. Honor any pause made in AfterTimeChanged.
+      if (resumeAfterSeek && SyncedState == PlayerState.Playing) ApplySyncedState();
     }
 
     // Places this player's video by the shared time, without sharing a time:
