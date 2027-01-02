@@ -7,15 +7,6 @@ namespace Yamadev.YamaStream
 {
   public partial class Controller
   {
-    // Every client checks its video against the shared time once a second,
-    // and seeks only when it is 0.9 s of real time off (issue #235). The 0.9 s
-    // is VizVid's, though VizVid checks every 0.5 s and measures the 0.9 s in
-    // video time, not real time. The 0.3 s used before was less than what a
-    // seek itself costs, so a client that seeked was off again by the next
-    // check. They were fields, but no inspector showed them, and a value saved
-    // in a world would have kept the old timing.
-    private const float SYNC_INTERVAL = 1f;
-    private const float SYNC_MARGIN = 0.9f;
     [UdonSynced] private float _syncedVideoTime = 0;
     // The server time (Networking.GetServerTimeInMilliseconds) when
     // _syncedVideoTime was taken, or 0 while there is none. GetNetworkDateTime,
@@ -24,66 +15,178 @@ namespace Yamadev.YamaStream
     // The value wraps, so it is only compared through CalculateServerDeltaTime.
     // Its type changed with it, so VRChat keeps instances of older builds apart.
     [UdonSynced] private int _syncedServerTimeMs = 0;
+    // How long the video is that the shared time was taken from, while it may be
+    // the one of the track chosen before (MayBeEarlier), also once that one is
+    // over and all wait for the next. 0: a time to go by as it is.
+    [UdonSynced] private float _syncedLength = 0;
+    // How long the owner's own video is, once an owner has taken that time over
+    // for whatever they have open (TakeSharedTime). 0: the time is their own.
+    [UdonSynced] private float _ownerLength = 0;
+    // The shared time is that of a live stream, told by the owner's video as it
+    // began: a player whose own is still loading, or has failed, cannot tell.
+    [UdonSynced] private bool _syncedLive = false;
+    // Which selection of a track this is; only compared for being the same.
     [UdonSynced] private int _trackVersion = 0;
+    // The track last taken from what is shared, or shared from here.
     private int _appliedTrackVersion = 0;
-    private float _lastSync = 0;
-    // Where the video was at the last check, or where it was sent by a seek.
-    private float _lastCheckedVideoTime = -1f;
+    private string _appliedUrl = string.Empty;
+    private int _appliedHandlerIndex = 0;
     // The shared time last placed by: a new one is the owner's seek, pause or
     // play, and is followed exactly, while other synced changes are not.
     private int _appliedSyncedServerTimeMs = 0;
-    private float _localDelay = 0;
+
+    // A load can finish before or after the owner's state arrives. Both
+    // paths use this decision, as does a new owner already ready to start.
+    private bool _startRequested;
 
     private void ApplySyncedState()
     {
       if (SyncedState == PlayerState.Idle)
       {
-        if (Stopped && !IsError) return;
-        StopLocal();
-        if (IsError) AfterVideoStopped();
+        if (Stopped && !IsError && !RetryWaiting) return;
+        StopAndReport();
         return;
       }
+      if (Stopped || IsLoading) return;
+      // The next video can already be opening. It cannot cancel the previous
+      // end until Ready arrives on time, even if the two callbacks race.
+      if (IsStarting && SharesPlayback && SettleAnswer(false)) return;
       if (!ActiveHandler.IsReady) return;
       switch (SyncedState)
       {
+        case PlayerState.Starting:
+          ApplyStartingState();
+          break;
         case PlayerState.Playing:
-          if (IsPlaying) return;
-          ActiveHandler.Play();
+          // One that ended here stays there until it is moved from its end.
+          if (!IsPlaying && !ActiveHandler.AtEnd) ActiveHandler.Play();
           break;
         case PlayerState.Paused:
-          if (Paused) return;
-          ActiveHandler.Pause();
+          if (!Paused) ActiveHandler.Pause();
           break;
       }
     }
 
-    public float LocalDelay
+    private void ApplyStartingState()
     {
-      get => _localDelay;
-      set
+      // A new owner may still be loading even if playback already began here.
+      if (!SharesPlayback)
       {
-        _localDelay = value;
-        EnsureVideoTime(true);
-        int len = _listeners.Length;
-        for (int i = 0; i < len; i++)
-        {
-          var listener = _listeners[i];
-          if (Utilities.IsValid(listener)) listener.AfterLocalDelayChanged(value);
-        }
+        if (IsPlaying) ActiveHandler.Pause();
+        return;
+      }
+      if (_startRequested) return;
+
+      // Do not replay the previous video while waiting for the selected one.
+      if (AwaitsChosen)
+      {
+        if (ActiveHandler.AtEnd) SettleEnd(false);
+        else if (!WaitForAnswer(false)) FinishTrack();
+        return;
+      }
+
+      // A second seek just after Ready may leave the player stuck.
+      if (Time.time < ActiveHandler.MovesLostUntil)
+      {
+        if (IsPlaying) ActiveHandler.Pause();
+        if (LookAgain(ActiveHandler.MovesLostUntil)) NotifyTrackSynced();
+        return;
+      }
+
+      _startRequested = true;
+      ActiveHandler.Play();
+      // Play may have called AfterVideoStarted already. AVPro can also
+      // resume a previously started video without a second start callback.
+      if (_startRequested && ActiveHandler.HasStarted) StartFromBeginning();
+    }
+
+    private void ShareVideoTime(float time)
+    {
+      ForgetPlaceChosen();
+      _syncedLength = MayBeEarlier ? Duration : 0f;
+      _ownerLength = 0f;
+      _syncedVideoTime = Mathf.Clamp(time, 0f, Duration);
+      MarkSharedTime(SharedClockNow());
+    }
+
+    // Where the video is for everyone. A live stream takes no speed.
+    private float SharedVideoPlace()
+    {
+      if (SyncedState != PlayerState.Playing) return _syncedVideoTime;
+      return _syncedVideoTime + SecondsSinceSyncedVideoTime() * (_syncedLive ? 1f : _speed);
+    }
+
+    // Local mode and a picture have no place but the video's own.
+    public bool HasSharedVideoTime => !_isLocal && !IsPicture && HasSyncedVideoTime;
+
+    // The shared time is the time since a live stream began for everyone. No
+    // video is moved by it, so nothing is told when it changes but
+    // AfterTrackSynced.
+    public bool HasSharedLiveTime => _syncedLive && HasSharedVideoTime;
+
+    // Where this player's video belongs by the shared time. The video itself is
+    // there only once a seek under way is done. One that failed gives no length
+    // to end at. A live stream is placed by nobody, and its own time tells the
+    // others nothing: what goes along with it goes by the time since it began
+    // for everyone, which no player's delay moves.
+    public float SharedVideoTime
+    {
+      get
+      {
+        if (!HasSharedVideoTime) return VideoTime;
+        float place = Mathf.Max(OwnVideoPlace(), 0f);
+        return Duration > 0f && !_syncedLive ? Mathf.Min(place, Duration) : place;
       }
     }
 
-    private void UpdateSyncedVideoTime(float time)
+    // Before a play, a pause or a change of speed: shares the same place as of
+    // now. It never comes from this player's own video, which may be loading,
+    // have failed, or still give the place it was at before a seek.
+    private void ShareVideoPlace()
     {
-      _syncedVideoTime = Mathf.Clamp(time - _localDelay, 0f, Duration);
+      if (!SharesPlayback || !HasSyncedVideoTime) return;
+      float place = SharedVideoPlace();
+      MovePlaceChosen(place - _syncedVideoTime);
+      _syncedVideoTime = place;
+      // While this player's video is held up, the shared time may run past the
+      // end of a repeated section, which it goes back at. A live stream has none.
+      if (RepeatUtils.IsOn(_repeat) && !_syncedLive)
+        _syncedVideoTime = Mathf.Min(_syncedVideoTime, RepeatUtils.GetEndTime(_repeat) - _localDelay);
+      MarkSharedTime(SharedClockNow());
+    }
+
+    // 0 means that there is no shared time.
+    private int SharedClockNow()
+    {
       int now = Networking.GetServerTimeInMilliseconds();
-      _syncedServerTimeMs = now == 0 ? 1 : now;
+      return now == 0 ? 1 : now;
     }
 
     private void ResetSyncedVideoTime()
     {
+      ForgetPlaceChosen();
       _syncedVideoTime = 0;
-      _syncedServerTimeMs = 0;
+      _syncedLength = 0;
+      _ownerLength = 0;
+      MarkSharedTime(0);
+    }
+
+    // A time shared from here is one this player goes by already: it is not
+    // placed by it again when someone else becomes the owner and sends it back.
+    private void MarkSharedTime(int serverTimeMs)
+    {
+      _syncedServerTimeMs = serverTimeMs;
+      _appliedSyncedServerTimeMs = serverTimeMs;
+    }
+
+    // Made of the time and of who selects: two players who each take the
+    // owner's place and select, before either hears of the other, would count
+    // up from the same version to the same one, and the player whose track
+    // was replaced would keep playing it.
+    private int NextTrackVersion()
+    {
+      int version = (Networking.GetServerTimeInMilliseconds() << 7) | (Networking.LocalPlayer.playerId & 127);
+      return version == _trackVersion ? version + 128 : version;
     }
 
     private bool HasSyncedVideoTime => _syncedServerTimeMs != 0;
@@ -94,47 +197,50 @@ namespace Yamadev.YamaStream
       return (float)Networking.CalculateServerDeltaTime(Networking.GetServerTimeInSeconds(), _syncedServerTimeMs * 0.001);
     }
 
-    private void EnsureVideoTime(bool force = false)
+    // What is shared changes only when the owner selects a track or stops,
+    // not with what plays here: whoever takes the owner's place, for whatever
+    // reason, passes on the track that everyone has.
+    private void ShareTrack(object[] track)
     {
-      if (IsLive || Stopped || !HasSyncedVideoTime)
-      {
-        _lastSync = Time.time;
-        return;
-      }
-
-      float offset = Paused ? 0 : SecondsSinceSyncedVideoTime() * Speed;
-      float targetTime = Mathf.Clamp(_syncedVideoTime + offset + _localDelay, 0, Duration);
-      if (force || Mathf.Abs(VideoTime - targetTime) / Mathf.Max(Speed, 0.1f) >= SYNC_MARGIN)
-      {
-        SeekLocal(targetTime);
-        _lastCheckedVideoTime = targetTime;
-      }
-
-      _lastSync = Time.time;
+      _title = TrackUtils.GetTitle(track);
+      _url = TrackUtils.GetUrl(track);
+      _trackExtension = TrackUtils.GetExtension(track);
+      MarkSharedTrackApplied();
     }
 
-    // The check made once a second while playing. A video that has not moved
-    // since the last check is buffering, or stuck at the place a seek sent it
-    // to: seeking again would throw away what has loaded and leave it stuck.
-    private void CheckVideoTime()
+    private void MarkSharedTrackApplied()
     {
-      float videoTime = VideoTime;
-      bool moving = videoTime != _lastCheckedVideoTime;
-      _lastCheckedVideoTime = videoTime;
-      if (!moving)
-      {
-        _lastSync = Time.time;
-        return;
-      }
-      EnsureVideoTime();
+      _appliedTrackVersion = _trackVersion;
+      _appliedUrl = SharedUrl;
+      _appliedHandlerIndex = _handlerIndex;
     }
 
-    public override void OnPreSerialization()
+    private string SharedUrl => Utilities.IsValid(_url) ? _url.Get() : string.Empty;
+
+    private bool HasSharedTrack => !string.IsNullOrEmpty(SharedUrl);
+
+    // The history gets the track that everyone had, made from what is shared:
+    // this player's own copy may be gone, as after an error.
+    private void EndSharedTrack()
     {
-      _title = TrackUtils.GetTitle(Track);
-      _url = TrackUtils.GetUrl(Track);
-      _trackExtension = TrackUtils.GetExtension(Track);
+      bool ended = HasSharedTrack;
+      UpdateSharedTitle();
+      object[] track = BuildSyncedTrack(SyncedHandlerIndex());
+      ShareTrack(TrackUtils.CreateEmptyTrack());
+      ResetSyncedVideoTime();
+      RequestSerialization();
+      if (ended && Utilities.IsValid(_history)) _history.AddTrack(track);
     }
+
+    // A title can be found after its track was shared. One shared already is
+    // kept by a player whose own copy has none.
+    private void UpdateSharedTitle()
+    {
+      string title = TrackUtils.GetTitle(Track);
+      if (!string.IsNullOrEmpty(title) && TrackUtils.GetUrl(Track).Get() == SharedUrl) _title = title;
+    }
+
+    public override void OnPreSerialization() => UpdateSharedTitle();
 
     // The player the owner shares, or the one in use when the shared index
     // is not one of ours.
@@ -154,37 +260,65 @@ namespace Yamadev.YamaStream
         : TrackUtils.NewTrack(_videoPlayerHandlers[handlerIndex].Type, _title, _url);
     }
 
+    // What a retry or a reload loads: the track that everyone has, also when
+    // this player's own copy is gone.
+    private object[] TrackToLoadAgain => _isLocal ? Track : BuildSyncedTrack(SyncedHandlerIndex());
+
     public override void OnDeserialization()
     {
+      if (_syncedServerTimeMs != _appliedSyncedServerTimeMs) ForgetPlaceChosen();
+      if (SyncedState == PlayerState.Idle)
+      {
+        // Stopped to change the player: as where it was changed, no listener
+        // may answer that stop with a track.
+        _replacing = _videoPlayerHandlers[SyncedHandlerIndex()] != Handler;
+        ApplySyncedState();
+        _replacing = false;
+        // A listener answered the stop with a track: that is the newer choice.
+        if (SyncedState != PlayerState.Idle) return;
+      }
+
+      // Read after that stop: a listener may have chosen another player.
       int handlerIndex = SyncedHandlerIndex();
+      bool handlerChanged = _videoPlayerHandlers[handlerIndex] != Handler;
       object[] track = BuildSyncedTrack(handlerIndex);
 
+      // The URL and the player as well: two selections made in the same
+      // millisecond can still have the same version (NextTrackVersion keeps
+      // seven bits of the player's number).
+      bool trackChanged = _trackVersion != _appliedTrackVersion
+        || SharedUrl != _appliedUrl || _handlerIndex != _appliedHandlerIndex;
+      MarkSharedTrackApplied();
+
+      // Switching the player tells the listeners; the same player now chosen,
+      // or now switched to by a track, has to be told on its own.
+      bool fromTrackChanged = _handlerFromTrack != _appliedHandlerFromTrack;
+      _appliedHandlerFromTrack = _handlerFromTrack;
+      bool newTrack = SyncedState != PlayerState.Idle && trackChanged && HasSharedTrack;
+      _replacing = newTrack;
+      _receiving = newTrack;
+      SwitchToHandlerIndex(handlerIndex);
+      if (fromTrackChanged && !handlerChanged) NotifyPlayerHandlerChanged();
+      if (newTrack) LoadTrackLocal(track, false);
+
+      ApplySyncedState();
+      if (_syncedServerTimeMs != _appliedSyncedServerTimeMs)
+      {
+        _appliedSyncedServerTimeMs = _syncedServerTimeMs;
+        FollowSharedTime();
+      }
+      if (SyncedState == PlayerState.Playing) SettleEnd(false);
+      NotifyTrackSynced();
+    }
+
+    private void NotifyTrackSynced()
+    {
       int len = _listeners.Length;
       for (int i = 0; i < len; i++)
       {
         var listener = _listeners[i];
         if (Utilities.IsValid(listener)) listener.AfterTrackSynced();
       }
-
-      bool trackChanged = _trackVersion != _appliedTrackVersion;
-      _appliedTrackVersion = _trackVersion;
-
-      // Switching the player tells the listeners; the same player now chosen,
-      // or now switched to by a track, has to be told on its own.
-      bool fromTrackChanged = _handlerFromTrack != _appliedHandlerFromTrack;
-      _appliedHandlerFromTrack = _handlerFromTrack;
-      bool handlerChanged = _videoPlayerHandlers[handlerIndex] != Handler;
-      SwitchToHandlerIndex(handlerIndex);
-      if (fromTrackChanged && !handlerChanged) NotifyPlayerHandlerChanged();
-      if (SyncedState != PlayerState.Idle && trackChanged)
-      {
-        LoadTrackLocal(track, false);
-      }
-
-      ApplySyncedState();
-      bool newSharedTime = _syncedServerTimeMs != _appliedSyncedServerTimeMs;
-      _appliedSyncedServerTimeMs = _syncedServerTimeMs;
-      EnsureVideoTime(newSharedTime);
     }
   }
 }

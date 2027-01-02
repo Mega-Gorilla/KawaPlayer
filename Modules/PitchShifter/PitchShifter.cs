@@ -8,7 +8,7 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
   [UdonBehaviourSyncMode(BehaviourSyncMode.Manual)]
   public class PitchShifter : YamaPlayerModule
   {
-    [SerializeField, Range(-12f, 12f), TranslationKey("module.pitchshifter.semitones"), UdonSynced, FieldChangeCallback(nameof(Semitones))] private float _semitones = 0f;
+    [SerializeField, Range(-12f, 12f), TranslationKey("module.pitchshifter.semitones"), UdonSynced, FieldChangeCallback(nameof(SyncedSemitones))] private float _semitones = 0f;
     [SerializeField, TranslationKey("module.pitchshifter.bufferLength")] private int _bufferLength = 1024 * 2;
     [SerializeField, HideInInspector] private AudioSource[] _outputSources;
 
@@ -50,9 +50,22 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
         float newValue = Mathf.Clamp(value, -12f, 12f);
         if (Mathf.Approximately(_semitones, newValue)) return;
 
+        TakeOwnership();
+        SyncedSemitones = newValue;
+        Share();
+      }
+    }
+
+    // What follows from the value on every client, as the Controller's Synced
+    // settings do.
+    private float SyncedSemitones
+    {
+      get => _semitones;
+      set
+      {
         bool wasZero = Mathf.Approximately(_semitones, 0f);
-        bool isZero = Mathf.Approximately(newValue, 0f);
-        _semitones = newValue;
+        bool isZero = Mathf.Approximately(value, 0f);
+        _semitones = value;
 
         if (wasZero && !isZero)
         {
@@ -63,7 +76,6 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
           DeactivatePitchShift();
         }
 
-        if (Networking.IsOwner(_controller.gameObject) && !_controller.IsLocal) RequestSerialization();
         int len = _listeners.Length;
         for (int i = 0; i < len; i++)
         {
@@ -137,14 +149,17 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
     {
       if (!_isInitialized) return;
 
-      SetInputSourcesVolume(false, VOLUME_SCALE);
+      SetInputSourcesVolume(VOLUME_SCALE);
       ApplyVolumeToOutputs();
     }
 
-    private void SetInputSourcesVolume(bool mute, float volume)
+    // The input is muted as the player is, whatever the pitch: at VOLUME_SCALE
+    // it could still be heard, faintly.
+    private void SetInputSourcesVolume(float volume)
     {
       if (!Utilities.IsValid(_controller) || !Utilities.IsValid(_controller.AudioSources)) return;
 
+      bool mute = _controller.Mute;
       var audioSources = _controller.AudioSources;
       int len = audioSources.Length;
       for (int i = 0; i < len; i++)
@@ -162,10 +177,7 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
     {
       if (!_isInitialized) return;
 
-      float volume = Utilities.IsValid(_controller) ? _controller.Volume : 1f;
-      bool mute = Utilities.IsValid(_controller) && _controller.Mute;
-
-      SetInputSourcesVolume(mute, volume);
+      SetInputSourcesVolume(Utilities.IsValid(_controller) ? _controller.Volume : 1f);
 
       for (int i = 0; i < _outputSources.Length; i++)
       {
@@ -368,7 +380,7 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
     {
       if (!IsPitchActive) return;
 
-      SetInputSourcesVolume(false, VOLUME_SCALE);
+      SetInputSourcesVolume(VOLUME_SCALE);
       ApplyVolumeToOutputs();
     }
 
@@ -382,7 +394,7 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
       }
       else
       {
-        SetInputSourcesVolume(false, VOLUME_SCALE);
+        SetInputSourcesVolume(VOLUME_SCALE);
         ApplyVolumeToOutputs();
       }
     }
@@ -413,6 +425,10 @@ namespace Yamadev.YamaStream.Modules.PitchShifter
         ActivatePitchShift();
       }
     }
+
+    // A start given just as the owner's place went to someone else is not told
+    // of, and AVPro tells of none when that video plays on.
+    public override void AfterVideoPlayed() => AfterVideoStarted();
 
     public override void AfterTimeChanged(float time)
     {

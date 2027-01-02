@@ -12,6 +12,7 @@ namespace Yamadev.YamaStream
     [SerializeField] private VideoPlayerType[] _videoPlayerTypes = new VideoPlayerType[0];
     [SerializeField] private string[] _titles = new string[0];
     [SerializeField] private VRCUrl[] _urls = new VRCUrl[0];
+    private string _key = string.Empty;
     private object[][] _tracks;
     private bool _initialized;
 
@@ -43,6 +44,10 @@ namespace Yamadev.YamaStream
 
     public string PlaylistName => _playlistName;
 
+    // Which playlist this holds, for one filled at runtime: another can take
+    // its place (DynamicPlaylist). Empty for one made with the world.
+    public string Key => _key;
+
     public int TrackCount
     {
       get
@@ -59,9 +64,10 @@ namespace Yamadev.YamaStream
       return _tracks[index];
     }
 
-    public void SetTracks(string playlistName, object[][] tracks)
+    public void SetTracks(string playlistName, object[][] tracks, string key = "")
     {
       _playlistName = playlistName;
+      _key = key;
       _tracks = tracks == null ? new object[0][] : tracks;
       _initialized = true;
     }

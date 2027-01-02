@@ -21,6 +21,39 @@ namespace Yamadev.YamaStream
       return new object[] { (int)player, title, url, bytes };
     }
 
+    public static object[] Copy(object[] track) => Copy(track, GetRow(track));
+
+    // A copy of a row of a list, which it remembers, so that a title found
+    // while it is queued or plays goes into the row too (FillTitle).
+    public static object[] CopyRow(object[] row) => Copy(row, row);
+
+    private static object[] Copy(object[] track, object[] row)
+    {
+      return new object[] { (int)GetPlayerType(track), GetTitle(track), GetUrl(track), GetExtension(track), row };
+    }
+
+    private static object[] GetRow(object[] track)
+    {
+      if (track == null || track.Length < 5 || track[4] == null) return null;
+      if (track[4].GetType() != typeof(object[])) return null;
+      return (object[])track[4];
+    }
+
+    // Names a track, and the row it was copied from, where there is no title.
+    // One that has a title, or another URL by now, is left as it is.
+    public static bool FillTitle(object[] track, string url, string title)
+    {
+      bool filled = FillOwnTitle(track, url, title);
+      return FillOwnTitle(GetRow(track), url, title) || filled;
+    }
+
+    private static bool FillOwnTitle(object[] track, string url, string title)
+    {
+      if (track == null || GetUrl(track).Get() != url || !string.IsNullOrEmpty(GetTitle(track))) return false;
+      SetTitle(track, title);
+      return true;
+    }
+
     public static object[] CreateEmptyTrack()
     {
       return new object[] { 0, string.Empty, VRCUrl.Empty };

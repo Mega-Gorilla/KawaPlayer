@@ -234,6 +234,7 @@ namespace Yamadev.YamaStream.UI
       UpdateFont(_currentLanguage);
       GeneratePlaylistView();
       UpdateTranslationToggles();
+      if (_waitingForStart) RequestUpdateUI();
 
       int len = _listeners.Length;
       for (int i = 0; i < len; i++) _listeners[i].SendCustomEvent("AfterLanguageChanged");

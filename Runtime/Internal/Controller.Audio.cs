@@ -80,7 +80,7 @@ namespace Yamadev.YamaStream
 
     private void UpdateAudioPitch()
     {
-      var pitch = IsLive || ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer ? 1f : _speed;
+      var pitch = HasNoLength || ActiveHandler.Type == VideoPlayerType.UnityVideoPlayer ? 1f : _speed;
       int len = _audioSources.Length;
       for (int i = 0; i < len; i++)
       {
