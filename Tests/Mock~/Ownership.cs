@@ -20,6 +20,8 @@ public partial class Case
     Begin(people: 3, play: false, avpro: seed % 2 == 0);
     var next = r.cl[1];
     string why = $"seed {seed} mode {mode}";
+    // Exercise probes even when the periodic notice is lost.
+    a.c.dropHeartbeats = mode == 0 || mode == 1 || mode == 5 || mode == 10;
     if (mode == 0 || mode == 1) a.c.LoadTime = _ => 40;
     Op(a, "play", () => a.k.PlayTrack(a.pl, 0));
     Go(4);
@@ -113,7 +115,77 @@ public partial class Case
         break;
     }
     Add(h + "wrong owner", r.w.serverOwner["C"] != expected.c.id, why);
-    Add(h + "two candidates", mode != 10 && b.c.sentEvents != 0, why);
+    Add(h + "second peer probed early", mode != 10 && b.c.sentEvents != 0, why);
+  }
+
+  // Count requests, not just the final owner. A quick second transfer can
+  // otherwise hide a race when the first peer recovers near the turn change.
+  void OwnerRecovery()
+  {
+    int mode = seed / 2 % 14;
+    Begin(people: 3, play: false, dur: 180, avpro: seed % 2 == 0);
+    var first = r.cl[1];
+    // 0–5: healthy owner, 6–9: first peer congested, 10–13: staggered contact.
+    bool waiting = (mode >= 4 && mode <= 7) || (mode >= 10 && mode % 2 == 1);
+    if (waiting) a.c.LoadTime = _ => 115;
+    if (mode >= 12) Suspend(first, true);
+    Op(a, "playlist", () => a.k.PlayTrack(a.pl, 0));
+    Go(4);
+    if (mode == 2 || mode == 3) Op(a, "pause", () => a.k.Pause());
+    foreach (var x in r.cl) x.c.ownerClaims = 0;
+    string why = $"seed {seed} mode {mode}";
+    if (mode < 6)
+    {
+      if (mode % 2 == 0) first.c.eventDelay = 8.5;
+      else first.c.dropEvents = 100;
+      Go(100);
+      Add(h + "healthy owner replaced", !Owns(a) || r.cl.Any(x => x.c.ownerClaims != 0), why);
+      Add(h + "quiet owner not heard", a.c.sentEvents == 0 || first.c.sentEvents + b.c.sentEvents != 0, why);
+      Add(h + "too many notices", a.c.sentEvents > 13, why);
+      Add(h + "playback changed", mode < 2 ? !Plays(b, "p0") :
+        mode < 4 ? b.k.SyncedState != PS.Paused : !b.k.IsStarting, why);
+      return;
+    }
+
+    if (mode >= 12)
+    {
+      // A candidate wakes while its peer is already probing the silent owner.
+      a.c.dropEvents = 100;
+      // The initial playback sync shifts the first probe by one check.
+      Go(waiting ? 9.42 : 10.44);
+      Suspend(first, false);
+      Go(35);
+      Add(h + "peers disagreed after wake", Owns(a) || r.cl.Sum(x => x.c.ownerClaims) != 1, why);
+      return;
+    }
+
+    if (mode >= 10)
+    {
+      // Lose the first notice, deliver the first reply, then lose the owner.
+      // Counting the reply only on the asking peer separates the two clocks
+      // by a full turn, so both peers would claim at the same time.
+      a.c.dropHeartbeats = true;
+      Go(13);
+      Add(h + "first probe not answered", a.c.sentEvents != 1 || first.c.sentEvents != 1, why);
+      a.c.dropEvents = 100;
+      Go(25);
+      Add(h + "peers disagreed after reply", !Owns(first) || r.cl.Sum(x => x.c.ownerClaims) != 1, why);
+      return;
+    }
+
+    bool sleep = mode % 2 == 0;
+    first.c.clogged = true;
+    if (sleep) Suspend(a, true);
+    else a.c.dropEvents = 100;
+    if (mode >= 8)
+    {
+      // Vary congestion recovery across both turns.
+      Go((sleep ? 11 : 17) + seed / 28 % 20 * .8);
+      first.c.clogged = false;
+    }
+    Go(40);
+    Add(h + "missing or duplicate claim", r.cl.Sum(x => x.c.ownerClaims) != 1, why);
+    Add(h + "stalled handover", Owns(a) || (mode < 8 && (!Owns(b) || !Plays(b, "p0"))) || Cur() != "p0", why);
   }
 
   // Let a queue update arrive while the reply and the player's next track
@@ -124,11 +196,11 @@ public partial class Case
     // or history late, 5 bad row, 6/7 late lists and a short second track,
     // 8 same-frame choices, 9 first selection from a queue.
     int mode = seed % 10;
-    r = new Run(new Sc { people = 2, fwd = mode == 0 ? 21 : mode == 1 || mode == 6 ? 1 : 0 });
+    r = new Run(new Sc { people = 2, fwd = mode == 0 ? 24 : mode == 1 || mode == 6 ? 1 : 0 });
     a = r.cl[0];
     b = r.cl[1];
     r.w.Dur = url => url.EndsWith("p0") || (mode == 6 || mode == 7 || mode == 9) && url.EndsWith("q1") ? 4 : 100;
-    a.c.dropEvents = 2;
+    if (mode == 0) a.c.dropEvents = 100;
     a.c.In(() => {
       if (mode == 5) a.q.AddTrack(TrackUtils.NewTrack(VideoPlayerType.AVProVideoPlayer, "bad", new VRCUrl("bad://foo")));
       a.q.AddTracks(new[] { T("q1", true), T("q2", true) });
@@ -163,7 +235,8 @@ public partial class Case
     if (mode == 0)
     {
       b.c.Lag = .06;
-      Go(22);
+      Go(26);
+      Add("silent owner kept deadline", !Owns(b), $"seed {seed}");
     }
     else if (mode == 5)
     {

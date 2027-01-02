@@ -251,7 +251,11 @@ namespace Yamadev.YamaStream
       if (!string.IsNullOrEmpty(title) && TrackUtils.GetUrl(Track).Get() == SharedUrl) _title = title;
     }
 
-    public override void OnPreSerialization() => UpdateSharedTitle();
+    public override void OnPreSerialization()
+    {
+      UpdateSharedTitle();
+      ObserveOwner();
+    }
 
     // The player the owner shares, or the one in use when the shared index
     // is not one of ours.

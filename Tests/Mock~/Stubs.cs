@@ -79,6 +79,9 @@ public class Client
   public bool gone;
   public bool clogged;
   public int sentEvents;
+  public int ownerClaims;
+  public double eventDelay;
+  public bool dropHeartbeats;
   public int dropEvents;
   public Action<string> log;
   public double lastLoad = -99;
@@ -185,6 +188,7 @@ public class Client
   {
     if (owner[o] == id)
       return;
+    if (o == "C") ownerClaims++;
     owner[o] = id;
     foreach (var b in objs[o])
       b.OnOwnershipTransferred(player);
@@ -553,6 +557,8 @@ namespace UdonSharp
     public void SendCustomNetworkEvent(VRC.Udon.Common.Interfaces.NetworkEventTarget target, string name, params object[] args)
     {
       var w = client.w;
+      if (client.dropHeartbeats && name == "PlaybackOwnerAlive" &&
+          VRC.SDK3.UdonNetworkCalling.NetworkCalling.CallingPlayer == null) return;
       client.sentEvents++;
       if (client.dropEvents > 0) { client.dropEvents--; return; }
       string o = gameObject.name;
@@ -560,7 +566,7 @@ namespace UdonSharp
       foreach (var peer in w.clients)
       {
         if (target == VRC.Udon.Common.Interfaces.NetworkEventTarget.Owner ? peer.id != client.owner[o] : peer == client) continue;
-        w.At(w.now + 2 * w.Latency, () =>
+        w.At(w.now + 2 * w.Latency + client.eventDelay, () =>
         {
           if (peer.gone || peer.player.isSuspended) return;
           peer.In(() =>

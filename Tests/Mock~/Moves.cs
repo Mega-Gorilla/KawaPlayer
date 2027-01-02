@@ -95,6 +95,7 @@ public partial class Case
     ["moves"] = x => x.Moves(),
     ["picks"] = x => x.Picks(),
     ["owner-watch"] = x => x.OwnerWatch(),
+    ["owner-recovery"] = x => x.OwnerRecovery(),
     ["forward-deadline"] = x => x.ForwardDeadline(),
     ["forward-race"] = x => x.ForwardRace(),
   };
